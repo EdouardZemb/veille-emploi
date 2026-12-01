@@ -1,6 +1,7 @@
-"""La documentation de la racine : la licence et la carte, deux contrôles qui refusent en CI, et
-quatre avertissements au démarrage d'une session : le gabarit resté vide, l'« État » trop long, la
-copie dans le README et l'issue citée.
+"""La documentation de la racine : la licence et la carte, deux contrôles qui refusent en CI, la
+mémoire de `CLAUDE.md`, un troisième contrôle de la CI, qui avertit, et cinq avertissements au
+démarrage d'une session : le gabarit resté vide, l'« État » trop long, la copie dans le README,
+l'issue citée et la mémoire de `CLAUDE.md`.
 
 La licence. En nature `code`, `LICENSE` doit être présent à la racine, sous ce nom exact, et non
 vide, et, à la racine d'un dépôt git, suivi par git, comme dans le commit que lit la CI : un
@@ -38,7 +39,8 @@ règles ; les fichiers d'ADR (sous `docs/decisions/` ou `docs/adr/`, sauf leur `
 deux premières, et leur dossier relève de la troisième. Les constats suivent l'ordre des liens, un
 par chemin. Rien à signaler ne donne rien, sauf un README qui ne lie aucun document du dépôt, ou
 pas de README. Ce contrôle ne refuse jamais et ne lance aucun sous-processus : `signaux.py` le
-lance au `SessionStart`, jamais la CI. Les trois suivants non plus.
+lance au `SessionStart`, jamais la CI. La CI ne lance pas non plus les trois suivants ; la mémoire
+a sa propre étape en CI (`--memoire`).
 
 L'« État » trop long. Dans `CLAUDE.md`, les sections « État » de niveau 2 (titre sans égard à la
 casse), jusqu'au titre suivant de même niveau ou d'un niveau supérieur, ont plus de 40 lignes non
@@ -82,6 +84,55 @@ d'une ligne et fermé plus bas, au-delà de son paragraphe, cache ce qui le sép
 que GitHub montre.
 
 `README.md` et `CLAUDE.md` se lisent sous ce nom exact, à la racine.
+
+La mémoire de `CLAUDE.md`. Claude Code charge au démarrage `CLAUDE.md`, `.claude/CLAUDE.md` et les
+`.md` de `.claude/rules/`, avec chaque fichier qu'ils importent par `@chemin`, imports d'imports
+compris. La porte part de ces trois départs (`CLAUDE.local.md` et les `CLAUDE.md` des sous-dossiers
+ne comptent pas), lit chaque fichier une fois, à toute profondeur (Claude Code s'arrête à cinq
+niveaux : la porte compte plus), et en additionne les octets. `--memoire` la lance, par le
+`documentation.py` du modèle ; c'est la dernière étape du job `confidentialite`, après la licence
+et la carte : un refus de l'une des deux la saute. Elle imprime, dans cet ordre : la ligne du total
+(`mémoire : <total> octets, budget 22000 : <chemin> <taille>, …`) ; une ligne par import absent,
+puis une par import hors du dépôt ; au-delà du budget (22 000 octets, franchi au sens strict),
+la ligne du dépassement, puis « avertissement seulement » : la porte refusera ce dépassement à la
+version suivante du modèle. Un import absent ou hors du dépôt avertit toujours, et ne refuse
+jamais : Claude Code les tait sans erreur, et un `@pseudo` en prose en donne de faux. Sous GitHub
+Actions, une annotation `::warning` reprend les constats. Sans `CLAUDE.md`, la seule ligne
+« mémoire : CLAUDE.md absent » : la carte le refuse déjà.
+
+Ce qui est un import, comme Claude Code le lit : un `@` en tête du texte, ou qui ne suit ni une
+lettre ni un chiffre, suivi d'un chemin sans blanc (les blancs de JavaScript : `\\ufeff` en est un,
+`\\x1c` et `\\x85` n'en sont pas), où `\\ ` est une espace ; le chemin s'arrête à un `#`, à une
+emphase, à une balise ou à un crochet fermant. Il commence par `./`, `~/` ou `/`, ou par une lettre
+ASCII, un chiffre, `.`, `_` ou `-`. Ni un bloc de code clôturé, ni un code en ligne, ni un
+commentaire HTML fermé n'en porte. Un import est hors du dépôt s'il commence par `~` ou `/`, porte
+un deux-points, ou sort de la racine une fois joint au dossier du fichier qui l'importe : il n'est
+pas lu, et sa lecture ne sort jamais de la racine (un segment lié, lien symbolique ou jonction,
+est refusé comme hors du dépôt). La casse se juge sur la liste du dossier, sous Windows comme sous
+Linux ; un segment fini par un point ou une espace est absent ; un dossier ou un fichier spécial
+est absent.
+
+Les formes rares que la porte ne compte pas, alors que Claude Code les charge si le fichier
+existe : un import dans un code en ligne d'un élément de liste (Claude Code lit le texte brut de
+l'élément) ; la suite d'un bloc clôturé jamais fermé dans un élément de liste (la porte vide
+jusqu'à la fin) ; un code en ligne qui franchit deux éléments de liste ou un titre, sans ligne
+vide ; un commentaire HTML ouvert en milieu de ligne et fermé après une ligne vide (la porte
+retire tout jusqu'à sa fin, Claude Code lit ce qui suit la ligne vide) ; un `@chemin` entre deux
+accents graves échappés, que la porte prend pour un code en ligne. À l'inverse, la porte compte ce
+que Claude Code ne charge pas : un import dans un bloc HTML qui n'est pas un commentaire, dans un
+tableau, dans un bloc indenté de quatre espaces, après un commentaire jamais fermé, après une
+ponctuation (`x.@a.md`). Un lien symbolique extrait en fichier texte sous Windows est lu comme un
+fichier ordinaire. Un départ lié (un `CLAUDE.md`, un `.claude/CLAUDE.md` ou une règle de
+`.claude/rules/` qui est un lien symbolique ou une jonction) est ignoré, sans constat, alors que
+Claude Code le charge : un `CLAUDE.md` lié donne « CLAUDE.md absent ». Une erreur inattendue de la
+porte donne « mémoire : non lue (erreur) », et le code 0.
+
+Le démarrage d'une session lance la même lecture, sans sous-processus, comme le cinquième
+avertissement (`avertissement_memoire`), après l'issue citée. Il ne dit rien sous le budget, sans
+import à signaler et sans `CLAUDE.md`. Sinon, un constat par sorte, et un par import : `mémoire :
+<total> octets, au-delà du budget de <budget> : <chemin> <taille>, …`, `mémoire : import absent :
+<chemin> (depuis <fichier>)`, `mémoire : import hors du dépôt : <texte> (depuis <fichier>)`. Son
+erreur donne `mémoire : non lue (erreur)`, à sa place.
 
 Ce qui est un lien : un lien en ligne, `[…](cible)` ou `![…](cible)`, avec un titre ou des
 chevrons, son texte sur plusieurs lignes ou entre crochets au besoin, une image cliquable donnant
@@ -170,28 +221,37 @@ pas de l'UTF-8) remplacé par `?`.
 
 Bibliothèque standard seule, Python 3.10 ou plus.
 
-Usage : documentation.py [--racine DOSSIER] [--avertissements | --gabarits-vides]
+Usage : documentation.py [--racine DOSSIER] [--avertissements | --gabarits-vides | --memoire]
         (racine par défaut : le dossier courant ; la CI lance la licence et la carte depuis la
         racine du dépôt. --racine change les fichiers lus, pas la nature : hors CI, c'est
         celle du `reglages.py` voisin du script ; en CI, celle de la branche par défaut, lue dans
         le dossier courant.
-        --avertissements lance les quatre avertissements, et imprime un constat par ligne ;
-        --gabarits-vides en est le synonyme)
+        --avertissements lance les cinq avertissements, et imprime un constat par ligne ;
+        --gabarits-vides en est le synonyme ;
+        --memoire lance la mémoire de CLAUDE.md : ses lignes, puis, sous GitHub Actions
+        (`GITHUB_ACTIONS` vaut `true`), une annotation `::warning` qui reprend les constats, joints
+        par « ; » ; elle est exclusive des deux autres)
 
 Retour : 0 rien à signaler, 1 refus, 64 erreur d'usage ; avec --avertissements, toujours 0, hors
-         d'une erreur d'usage.
+         d'une erreur d'usage ; avec --memoire, 1 seulement si `MEMOIRE_REFUSE` est vrai et le
+         budget franchi.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import posixpath
 import re
+import stat
 import subprocess
 import sys
 import unicodedata
 from bisect import bisect_right
+from collections import deque
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import unquote
 
 EXIT_USAGE = 64
@@ -872,8 +932,8 @@ def issues_citees(racine: Path) -> list[str]:
 
 def avertissements(racine: Path) -> list[str]:
     """Les avertissements de la documentation : le gabarit resté vide, l'« État » trop long, la
-    copie dans le README, l'issue citée, dans cet ordre. Chaque contrôle est gardé : une erreur
-    donne sa ligne « non lu(e) (erreur) » à sa place, et à elle seule."""
+    copie dans le README, l'issue citée, la mémoire de `CLAUDE.md`, dans cet ordre. Chaque contrôle
+    est gardé : une erreur donne sa ligne « non lu(e) (erreur) » à sa place, et à elle seule."""
     constats: list[str] = []
     # Les noms se lisent à l'appel, jamais dans une liste faite à l'import.
     for controle, erreur in (
@@ -881,12 +941,286 @@ def avertissements(racine: Path) -> list[str]:
         (lambda: etat_trop_long(racine), "« État » : non lu (erreur)"),
         (lambda: copies_du_readme(racine), "copie dans le README : non lue (erreur)"),
         (lambda: issues_citees(racine), "issue citée : non lue (erreur)"),
+        (lambda: avertissement_memoire(racine), "mémoire : non lue (erreur)"),
     ):
         try:
             constats.extend(controle())
         except Exception:  # noqa: BLE001 - un avertissement ne fait jamais échouer
             constats.append(erreur)
     return constats
+
+
+# --- la mémoire de CLAUDE.md -----------------------------------------------------------------
+
+# Le budget de la mémoire, en octets : franchi au sens strict.
+BUDGET_MEMOIRE = 22_000
+# Vrai, le budget franchi refuse ; faux, il avertit seulement. Un import absent ou hors du dépôt
+# avertit toujours, et ne refuse jamais.
+MEMOIRE_REFUSE = False
+MEMOIRE = "CLAUDE.md"
+# Ce qu'une lecture garde d'un fichier : au-delà, Claude Code ne le charge pas.
+_LECTURE_MAX = 4 * 1024 * 1024
+# Les blancs de JavaScript, comme les lit Claude Code : le `\s` de Python en diffère (il prend
+# `\x1c` à `\x1f` et `\x85`, et laisse `\ufeff`).
+_BLANC = "\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+# Un `@` en tête du texte, ou qui ne suit ni une lettre ni un chiffre, puis un chemin : des
+# caractères qui ne sont ni un blanc ni une barre oblique inverse, ou une barre oblique inverse
+# suivie d'une espace.
+_IMPORT = re.compile(rf"(?<![^\W_])@((?:[^{_BLANC}\\]|\\ )+)")
+# Le chemin s'arrête où s'arrêterait le texte d'un jeton Markdown : à un `#` (une ancre), à une
+# emphase (`*`), à une balise (`<`) ou à un crochet fermant. Un `_` final est une emphase.
+_FIN_DE_CHEMIN = re.compile(r"[#*<\]]")
+_DEBUT_DE_CHEMIN = re.compile(r"[A-Za-z0-9._-]")
+
+
+class HorsDuDepot(Exception):
+    """Un chemin qui sort de la racine, ou qui passe par un lien : il n'est pas lu."""
+
+
+class Memoire(NamedTuple):
+    fichiers: list[tuple[str, int]]  # `(chemin, taille)`, dans l'ordre de la lecture
+    absents: list[tuple[str, str]]  # `(chemin, fichier d'origine)`
+    dehors: list[tuple[str, str]]  # `(texte de l'import, fichier d'origine)`
+    total: int  # octets
+
+
+class _Lu(bytes):
+    """Les octets lus d'un fichier, au plus `_LECTURE_MAX` ; `taille` est celle du fichier."""
+
+    taille: int
+
+
+def imports(texte: str) -> list[str]:
+    """Les chemins que le texte importe par `@chemin`, dans l'ordre, sans doublon, comme Claude Code
+    les lit : hors d'un bloc de code clôturé, d'un code en ligne et d'un commentaire HTML fermé. La
+    porte compte au moins ce que Claude Code charge : un import d'un bloc HTML, d'un bloc indenté ou
+    après un commentaire jamais fermé compte aussi."""
+    texte = CODE_EN_LIGNE.sub(
+        lambda m: re.sub(r"[^\n]", " ", m.group(0)), sans_bloc_ni_commentaire(texte)
+    )
+    vus: list[str] = []
+    for m in _IMPORT.finditer(texte):
+        chemin = _FIN_DE_CHEMIN.split(m.group(1), 1)[0].rstrip("_").replace("\\ ", " ")
+        if not chemin:
+            continue
+        explicite = chemin.startswith(("./", "~/")) or (chemin.startswith("/") and chemin != "/")
+        if not explicite and not _DEBUT_DE_CHEMIN.match(chemin):
+            continue
+        if chemin not in vus:
+            vus.append(chemin)
+    return vus
+
+
+def _est_lie(chemin: str) -> bool:
+    # Même logique que `_est_lie` de `poste/consommation.py` : à garder pareilles.
+    """Un lien symbolique ou une jonction. Une jonction Windows n'est pas un `islink`, quelle que
+    soit la version de Python ; `os.path.isjunction` ne vient qu'avec Python 3.12 : avant lui, le
+    repli lit les attributs de reparse."""
+    if os.path.islink(chemin):
+        return True
+    jonction = getattr(os.path, "isjunction", None)
+    if jonction is not None:
+        return bool(jonction(chemin))
+    try:
+        attributs = getattr(os.lstat(chemin), "st_file_attributes", None)
+    except OSError:
+        return False
+    return attributs is not None and bool(attributs & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def lecteur(racine: Path) -> Callable[[str], bytes | None]:
+    """Le `lire` du disque : les octets du fichier de ce chemin relatif, en posix ; `None` s'il est
+    absent ; `HorsDuDepot` s'il passe par un lien, ou si son chemin réel sort de la racine. Chaque
+    segment doit exister sous ce nom exact dans la liste de son dossier, à la casse près, sous
+    Windows comme sous Linux ; un segment qui finit par un point ou une espace est absent (Windows
+    l'ouvrirait sous un autre nom). Ce qui n'est pas un fichier ordinaire, ou ne se lit pas, est
+    absent : une FIFO bloquerait. Rien n'est lu hors de la racine."""
+    reelle = os.path.normcase(os.path.realpath(racine))
+
+    def lire(chemin: str) -> bytes | None:
+        courant = os.fspath(racine)
+        for segment in chemin.split("/"):
+            if not segment or segment.endswith((".", " ")):
+                return None
+            try:
+                present = segment in os.listdir(courant)
+            except OSError:
+                return None
+            if not present:
+                return None
+            courant = os.path.join(courant, segment)
+            if _est_lie(courant):
+                raise HorsDuDepot(chemin)
+        reel = os.path.normcase(os.path.realpath(courant))
+        if reel != reelle and not reel.startswith(reelle.rstrip(os.sep) + os.sep):
+            raise HorsDuDepot(chemin)
+        try:
+            etat = os.stat(courant)
+            if not stat.S_ISREG(etat.st_mode):
+                return None
+            with open(courant, "rb") as f:
+                lu = _Lu(f.read(_LECTURE_MAX))
+        except OSError:
+            return None
+        lu.taille = etat.st_size
+        return lu
+
+    return lire
+
+
+def departs(chemins: list[str]) -> list[str]:
+    """Les départs de la mémoire d'un projet, tirés d'une liste de chemins du dépôt, en posix :
+    `CLAUDE.md`, toujours ; `.claude/CLAUDE.md`, s'il y est ; chaque `.md` sous `.claude/rules/`,
+    dans l'ordre des chemins. Claude Code les charge au démarrage. `CLAUDE.local.md` et les
+    `CLAUDE.md` des sous-dossiers ne comptent pas."""
+    res = [MEMOIRE]
+    if ".claude/CLAUDE.md" in chemins:
+        res.append(".claude/CLAUDE.md")
+    res.extend(
+        sorted(c for c in set(chemins) if c.startswith(".claude/rules/") and c.endswith(".md"))
+    )
+    return res
+
+
+def departs_du_disque(racine: Path) -> list[str]:
+    """Les départs d'une racine : ses fichiers de `.claude/`, sans suivre un dossier lié."""
+    chemins: list[str] = []
+    claude = os.path.join(racine, ".claude")
+    if os.path.isfile(os.path.join(claude, MEMOIRE)):
+        chemins.append(".claude/CLAUDE.md")
+    regles = os.path.join(claude, "rules")
+    if not _est_lie(claude) and os.path.isdir(regles) and not _est_lie(regles):
+        for dossier, sous, fichiers in os.walk(regles):
+            sous[:] = [n for n in sous if not _est_lie(os.path.join(dossier, n))]
+            for nom in fichiers:
+                relatif = os.path.relpath(os.path.join(dossier, nom), racine)
+                chemins.append(relatif.replace(os.sep, "/"))
+    return departs(chemins)
+
+
+def memoire(lire: Callable[[str], bytes | None], departs: list[str]) -> Memoire:
+    """Les fichiers de la mémoire, chacun une fois, en largeur à partir des départs, puis les
+    imports de tout fichier lu, à toute profondeur (Claude Code s'arrête à cinq niveaux : la porte
+    compte plus). Un import absent ou hors du dépôt n'ajoute rien au total : il est nommé, avec son
+    fichier d'origine. Un départ absent ou lié est ignoré."""
+    fichiers: list[tuple[str, int]] = []
+    absents: list[tuple[str, str]] = []
+    dehors: list[tuple[str, str]] = []
+    lus: set[str] = set()
+    attente: deque[tuple[str, bytes]] = deque()
+
+    def lu(chemin: str) -> bool:
+        contenu = lire(chemin)
+        if contenu is None:
+            return False
+        lus.add(chemin)
+        fichiers.append((chemin, getattr(contenu, "taille", len(contenu))))
+        attente.append((chemin, contenu))
+        return True
+
+    for depart in departs:
+        if depart not in lus:
+            try:
+                lu(depart)
+            except HorsDuDepot:
+                pass
+    while attente:
+        depuis, contenu = attente.popleft()
+        texte = _en_lf(contenu.decode("utf-8", errors="replace").removeprefix("\ufeff"))
+        for ecrit in imports(texte):
+            chemin = posixpath.normpath(posixpath.join(posixpath.dirname(depuis), ecrit))
+            if (
+                ecrit.startswith(("~", "/"))
+                or ":" in ecrit
+                or chemin in ("..", ".")
+                or chemin.startswith("../")
+            ):
+                dehors.append((ecrit, depuis))
+            elif chemin not in lus:
+                try:
+                    if not lu(chemin) and (chemin, depuis) not in absents:
+                        absents.append((chemin, depuis))
+                except HorsDuDepot:
+                    dehors.append((ecrit, depuis))
+    return Memoire(fichiers, absents, dehors, sum(taille for _, taille in fichiers))
+
+
+def _lire_memoire(racine: Path) -> Memoire | None:
+    """La mémoire de `racine`, ou `None` sans `CLAUDE.md` (la carte le refuse déjà)."""
+    m = memoire(lecteur(racine), departs_du_disque(racine))
+    if MEMOIRE not in [chemin for chemin, _ in m.fichiers]:
+        return None
+    return m
+
+
+def _detail(m: Memoire) -> str:
+    """`<chemin> <taille>, …`, chaque fichier lu, dans l'ordre de la lecture."""
+    return ", ".join(f"{_affichable(c)} {t}" for c, t in m.fichiers)
+
+
+def _constats_imports(m: Memoire) -> list[str]:
+    """Les imports absents, puis hors du dépôt, sans le préfixe « mémoire : »."""
+    constats = [
+        f"import absent : {_affichable(c)} (depuis {_affichable(depuis)})" for c, depuis in m.absents
+    ]
+    constats += [
+        f"import hors du dépôt : {_affichable(t[:100])} (depuis {_affichable(depuis)})"
+        for t, depuis in m.dehors
+    ]
+    return constats
+
+
+def _controle_memoire(racine: Path) -> tuple[list[str], list[str], bool]:
+    """Les lignes, les constats (ceux de l'annotation, sans leur « mémoire : ») et le refus."""
+    m = _lire_memoire(racine)
+    if m is None:
+        return ["mémoire : CLAUDE.md absent"], [], False
+    lignes = [f"mémoire : {m.total} octets, budget {BUDGET_MEMOIRE} : {_detail(m)}"]
+    constats = _constats_imports(m)
+    fin: list[str] = []
+    refus = False
+    if m.total > BUDGET_MEMOIRE:
+        constats.append(
+            f"au-delà du budget de {BUDGET_MEMOIRE} octets, de {m.total - BUDGET_MEMOIRE}"
+        )
+        refus = MEMOIRE_REFUSE
+        avertir = (
+            "mémoire : avertissement seulement : la porte refusera ce dépassement à la"
+            " version suivante du modèle"
+        )
+        fin = ["mémoire : refus" if refus else avertir]
+    return lignes + [f"mémoire : {c}" for c in constats] + fin, constats, refus
+
+
+def controle_memoire(racine: Path) -> tuple[list[str], bool]:
+    """Les lignes de la mémoire de `CLAUDE.md` et le refus, comme `licence` et `carte` : sans le
+    préfixe `documentation : `. Sans `CLAUDE.md`, la seule ligne « CLAUDE.md absent » (la carte le
+    refuse déjà)."""
+    lignes, _, refus = _controle_memoire(racine)
+    return lignes, refus
+
+
+def avertissement_memoire(racine: Path) -> list[str]:
+    """Les constats de la mémoire que lit le démarrage d'une session : le budget franchi, un import
+    absent, un import hors du dépôt, dans cet ordre, un constat par sorte et par cas. Rien sous le
+    budget et sans import à signaler, ni sans `CLAUDE.md` (la carte le refuse déjà). Ils n'ont pas
+    la forme des lignes de `--memoire` : le total y porte le budget franchi."""
+    m = _lire_memoire(racine)
+    if m is None:
+        return []
+    constats: list[str] = []
+    if m.total > BUDGET_MEMOIRE:
+        constats.append(
+            f"mémoire : {m.total} octets, au-delà du budget de {BUDGET_MEMOIRE} : {_detail(m)}"
+        )
+    return constats + [f"mémoire : {c}" for c in _constats_imports(m)]
+
+
+def _annotation(constats: list[str]) -> str:
+    """L'annotation de GitHub Actions : `%`, retour chariot et fin de ligne y sont échappés."""
+    message = " ; ".join(constats)
+    message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return f"::warning title=Mémoire de CLAUDE.md::{message}"
 
 
 # --- ligne de commande -----------------------------------------------------------------------
@@ -937,7 +1271,8 @@ def main(argv: list[str] | None = None) -> int:
             " branche par défaut, lue dans le dossier courant"
         ),
     )
-    p.add_argument(
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument(
         "--avertissements",
         "--gabarits-vides",
         dest="avertissements",
@@ -947,6 +1282,14 @@ def main(argv: list[str] | None = None) -> int:
             " --gabarits-vides en est le synonyme"
         ),
     )
+    mode.add_argument(
+        "--memoire",
+        action="store_true",
+        help=(
+            "la mémoire de CLAUDE.md : son poids en octets contre le budget, les imports absents"
+            " ou hors du dépôt ; 1 si le dépassement du budget refuse, sinon 0"
+        ),
+    )
     try:
         args = p.parse_args(argv)
     except SystemExit as sortie:
@@ -954,6 +1297,16 @@ def main(argv: list[str] | None = None) -> int:
     if not args.racine.is_dir():
         print("documentation : racine introuvable (voir --help)", file=sys.stderr)
         return EXIT_USAGE
+    if args.memoire:
+        try:
+            lignes, constats, refus = _controle_memoire(args.racine)
+        except Exception:  # noqa: BLE001 - la porte n'avertit qu'en cette version : jamais de rouge
+            lignes, constats, refus = ["mémoire : non lue (erreur)"], ["mémoire : non lue (erreur)"], False
+        for ligne in lignes:
+            print(PREFIXE + ligne)
+        if constats and os.environ.get("GITHUB_ACTIONS") == "true":
+            print(_annotation(constats))
+        return 1 if refus else 0
     if args.avertissements:
         try:
             constats = avertissements(args.racine)

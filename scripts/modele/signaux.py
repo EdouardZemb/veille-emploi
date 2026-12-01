@@ -11,11 +11,12 @@ recopié : il entrerait dans le contexte de Claude.
 
 Puis une section « documentation », pendant que les lectures tournent : les avertissements de la
 documentation, `avertissements` de `documentation.py` (le gabarit resté vide, l'« État » trop
-long, la copie dans le README, l'issue citée), lus dans la racine du dépôt sans sous-processus.
+long, la copie dans le README, l'issue citée, la mémoire de `CLAUDE.md` au-delà de son budget, ses
+imports absents ou hors du dépôt), lus dans la racine du dépôt sans sous-processus.
 BUDGET ne les borne pas : seul le délai du hook, 30 s, le fait. Un constat donne la ligne
 `documentation : <constat>`, plusieurs un titre `documentation :` et une ligne `- <constat>`
 chacun, au plus MAX_ELEMENTS ; rien à signaler n'ajoute rien. Ses lignes suivent celles de la CI et
-nomment des chemins, jamais un contenu. Une erreur d'un des quatre avertissements donne sa ligne
+nomment des chemins, jamais un contenu. Une erreur d'un des cinq avertissements donne sa ligne
 « non lu(e) (erreur) », à sa place ; l'import de `documentation` en échec, ou une erreur
 d'`avertissements` lui-même, donne `documentation : non lue (erreur)`, et laisse les signaux de la
 CI.

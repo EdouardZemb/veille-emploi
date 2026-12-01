@@ -1,4 +1,4 @@
-@docs/modele/methode.md
+@docs/modele/essentiel.md
 
 # veille-emploi
 
@@ -81,7 +81,7 @@ La ligne de commande, `veille`, sur toute console (`veille --help` les liste tou
 
 ## Invariants — ne jamais violer
 
-Les invariants communs sont dans `docs/modele/methode.md`. Ceux-ci sont propres au projet.
+Les invariants communs sont dans `docs/modele/essentiel.md`. Ceux-ci sont propres au projet.
 
 1. **On normalise pour comparer, jamais pour écrire.** Ce qui part chez un recruteur garde ses accents : les libellés d'un fichier de critères sont accentués (ceux de `exemple/criteres.yaml`, que `tests/test_accents.py` garde), et les fixtures de `tests/test_assemblage.py` le sont aussi depuis le correctif du 15/10. Les libellés de la configuration d'une instance, aucun test ne les garde : la suite ne la lit pas, et `veille config verifier` ne les contrôle pas (`docs/pistes.md`).
 2. **Enregistrer n'est jamais bloqué ; envoyer peut l'être.** Un éditeur qui refuse de sauvegarder un texte intermédiaire est inutilisable, à plus forte raison au téléphone (`src/veille/porte.py`).
