@@ -148,3 +148,5 @@ jobs:
           DEPOT_PRIVE: ${{ github.event.repository.private }}
           BRANCHE_DEFAUT: ${{ github.event.repository.default_branch }}
         run: python scripts/modele/documentation.py
+      - name: La mémoire de CLAUDE.md (budget)
+        run: python scripts/modele/documentation.py --memoire

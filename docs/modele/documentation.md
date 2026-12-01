@@ -187,7 +187,10 @@ registre du dépôt de code.
 
 - l'« État » de `CLAUDE.md` dit le présent : l'étape en cours, la dernière chose faite, la
   prochaine, ce qui est en service ; 40 lignes non vides au plus, que le démarrage d'une session
-  vérifie (voir « L'« État » trop long », sous « Les contrôles ») ;
+  vérifie (voir « L'« État » trop long », sous « Les contrôles ») ; il compte dans le budget de la
+  mémoire de `CLAUDE.md` (voir « La mémoire de CLAUDE.md », sous « Les contrôles ») ;
+- l'histoire d'un lot clos va dans `docs/`, ou au journal des versions : ni l'« État » ni
+  `CLAUDE.md` ne la gardent ;
 - le passé va aux publications, que GitHub tient à chaque étiquette ; un projet sans étiquette, ou
   qui veut garder son histoire lisible, tient un journal, `CHANGELOG.md` à la racine, lié depuis
   « Ce qui fait foi », comme l'exige la carte de la racine ;
@@ -202,6 +205,7 @@ registre du dépôt de code.
 | README | accueil | un visiteur, Edouard | la session | à la clôture de chaque lot |
 | `CLAUDE.md` | référence | une session | la session | à la PR qui change une règle |
 | journal des versions (`CHANGELOG.md`) | référence | une session, Edouard | la session | à chaque étiquette ou clôture |
+| `docs/modele/essentiel.md` | guide et référence | une session | le modèle | à chaque lot du modèle |
 | `docs/modele/methode.md` | guide et référence | une session | le modèle | à chaque lot du modèle |
 | ADR | explication | une session, Edouard | le lot qui décide | à leur révision |
 | registre, pistes | conduite | une session, Edouard | la session | au 3e constat, à la clôture |
@@ -270,10 +274,11 @@ d'`exploitation.md` et de `LICENSE`.
 
 ## Les contrôles
 
-`scripts/modele/documentation.py` porte deux contrôles qui refusent en CI, la licence et la carte
-de la racine, à la dernière étape du job `confidentialite` du socle, « La documentation de la
-racine (licence, carte) », et quatre avertissements, au démarrage d'une session. Chacun dit ce
-qu'il a vu. Les sorties citent des chemins, jamais le contenu d'un fichier.
+`scripts/modele/documentation.py` porte trois contrôles en CI : la licence et la carte de la
+racine, qui refusent, à l'avant-dernière étape du job `confidentialite` du socle, « La
+documentation de la racine (licence, carte) », et la mémoire de `CLAUDE.md`, qui avertit, à la
+dernière, « La mémoire de CLAUDE.md (budget) » ; et cinq avertissements, au démarrage d'une
+session. Chacun dit ce qu'il a vu. Les sorties citent des chemins, jamais le contenu d'un fichier.
 
 ### La licence (refuse en CI)
 
@@ -330,20 +335,78 @@ ou change la nature d'un dépôt privé y est donc jugée sous l'ancienne : en r
 branche par défaut ne porte pas encore `NATURE`, et la licence y est exigée. La licence, elle, ne
 compte en local qu'un `LICENSE` suivi, comme la CI.
 
+### La mémoire de CLAUDE.md (avertit en CI)
+
+Claude Code charge au démarrage `CLAUDE.md`, `.claude/CLAUDE.md` et les `.md` de
+`.claude/rules/`, avec chaque fichier qu'ils importent par `@chemin`, imports d'imports compris :
+tout cela entre dans le contexte de chaque session, avant qu'elle ait rien fait. La porte le pèse en
+octets, sans découpeur de jetons, contre un budget de 22 000 octets, franchi au sens strict :
+22 000 passent, 22 001 dépassent. Elle avertit dans cette version ; elle refusera le dépassement du
+budget à la version suivante du modèle. Rien ne refuse le jour d'une mise à jour.
+
+Ce qui compte : les trois départs ci-dessus, et chaque fichier que l'un d'eux importe, à toute
+profondeur, chacun une fois (Claude Code s'arrête à cinq niveaux : la porte compte plus).
+`CLAUDE.local.md`, que Claude Code charge aussi mais que le `.gitignore` semé exclut, et les
+`CLAUDE.md` des sous-dossiers ne comptent pas. Un import est un `@chemin` en tête du texte ou après
+autre chose qu'une lettre ou un chiffre, que ni un bloc de code, ni un code en ligne, ni un
+commentaire HTML fermé ne porte ; le chemin s'arrête à un blanc, à un `#`, à une emphase, à une
+balise ou à un crochet fermant. Un import qui sort du dépôt (`~/…`, un chemin absolu, un `..` qui
+sort de la racine, un deux-points) n'est pas lu, et une lecture ne sort jamais de la racine : un
+lien symbolique ou une jonction est refusé comme hors du dépôt.
+
+Ses lignes, chacune après `documentation : ` :
+
+- `mémoire : <total> octets, budget 22000 : <chemin> <taille>, …` : la première, chaque fichier lu
+  dans l'ordre de la lecture ;
+- `mémoire : CLAUDE.md absent` : seule, quand `CLAUDE.md` manque, sans constat : la carte le refuse
+  déjà ;
+- `mémoire : import absent : <chemin> (depuis <fichier>)` ;
+- `mémoire : import hors du dépôt : <texte> (depuis <fichier>)` ;
+- `mémoire : au-delà du budget de 22000 octets, de <n>` : le dépassement, suivi de
+  `mémoire : avertissement seulement : la porte refusera ce dépassement à la version suivante du
+  modèle` ;
+- `mémoire : non lue (erreur)` : une erreur inattendue de la porte, avec le code 0.
+
+Un import absent ou hors du dépôt avertit toujours, et ne refuse jamais : Claude Code les tait sans
+erreur, et un `@pseudo` en prose en donne de faux. Sous GitHub Actions, une annotation `::warning`
+reprend les constats. La commande qui la mesure, depuis la racine :
+`python -B scripts/modele/documentation.py --memoire`.
+
+Y répondre en gardant l'« État » au présent, l'histoire d'un lot clos dans `docs/` ou au journal
+des versions, et le détail des commandes dans un document que `CLAUDE.md` lie, au lieu de le
+recopier. Déplacer le texte vers `.claude/CLAUDE.md` ou `.claude/rules/` ne le sort pas du budget :
+la porte les compte aussi.
+
+Ses écarts à Claude Code, rares. La porte ne compte pas ce que Claude Code charge dans des formes
+rares : un import dans un code en ligne d'un élément de liste, la suite d'un bloc clôturé jamais
+fermé dans un élément de liste, un code en ligne qui franchit deux éléments de liste ou un titre,
+un commentaire HTML ouvert en milieu de ligne et fermé après une ligne vide (la porte retire tout
+jusqu'à sa fin, Claude Code lit ce qui suit la ligne vide), un `@chemin` entre deux accents graves
+échappés (la porte le prend pour un code en ligne).
+À l'inverse, elle compte ce que Claude Code ne charge pas : un import dans un bloc HTML qui n'est
+pas un commentaire, dans un tableau, dans un bloc indenté de quatre espaces, après un commentaire
+jamais fermé, après une ponctuation (`x.@a.md`). Un départ qui est un lien symbolique ou une
+jonction est ignoré, sans constat, alors que Claude Code le charge. Ses limites : un lien
+symbolique extrait en fichier texte sous Windows (`core.symlinks=false`) y compte comme un fichier
+ordinaire ; `CLAUDE.local.md` n'est pas compté, alors qu'il pèse sur la session de qui le tient.
+
 ### Les avertissements au démarrage d'une session
 
-Quatre contrôles avertissent : le gabarit resté vide, l'« État » trop long, la copie dans le README
-et l'issue ou la PR citée. Le hook `SessionStart` les lance et les montre à la session. Ce qu'ils
-ont de commun :
+Cinq contrôles avertissent : le gabarit resté vide, l'« État » trop long, la copie dans le README,
+l'issue ou la PR citée et la mémoire de `CLAUDE.md`. Le hook `SessionStart` les lance et les montre
+à la session. Ce qu'ils ont de commun :
 
 - le hook les lit sans sous-processus ni réseau, dans les fichiers de la copie, pendant les
   lectures de `gh` ; seul son délai de 30 s les borne ;
-- aucun ne refuse, et la CI n'en lance aucun : un avertissement se lit, il ne bloque rien ;
+- aucun ne refuse ; la CI n'en lance aucun, et mesure la mémoire à sa propre étape (voir « La
+  mémoire de CLAUDE.md (avertit en CI) ») : un avertissement se lit, il ne bloque rien ;
 - chacun tourne sous sa garde, et son erreur donne son constat, sans arrêter les autres :
   `gabarit resté vide : non lu (erreur)`, `« État » : non lu (erreur)`,
-  `copie dans le README : non lue (erreur)`, `issue citée : non lue (erreur)` ;
+  `copie dans le README : non lue (erreur)`, `issue citée : non lue (erreur)`,
+  `mémoire : non lue (erreur)` ;
 - `README.md` et `CLAUDE.md` se lisent sous ce nom exact, à la racine ;
-- les constats citent des chemins et des numéros de ligne, jamais le contenu d'un fichier.
+- les constats citent des chemins, des numéros de ligne et le chemin qu'écrit un import, jamais le
+  contenu d'un fichier.
 
 Un constat donne la ligne `documentation : <constat>` ; plusieurs, le titre `documentation :` puis
 une ligne `- <constat>` chacun, 20 au plus. Quand le script ne s'importe pas, la ligne est
@@ -483,6 +546,21 @@ chemin suivi d'une ancre en chiffres hors d'un lien (`docs/a.md#12`), lu comme `
 de lien qui porte une parenthèse ; une référence après un `<!--` en tête de ligne qu'un accent grave
 ouvert plus haut paraît mettre en code ; un `<!--` ouvert au milieu d'une ligne et fermé plus bas,
 au-delà de son paragraphe, cache ce qui le sépare de sa fermeture, que GitHub montre.
+
+#### La mémoire de CLAUDE.md
+
+Le hook lit la mémoire comme la CI (voir « La mémoire de CLAUDE.md (avertit en CI) »), sans
+sous-processus. Il ne dit rien sous le budget, sans import à signaler, ni sans `CLAUDE.md` : la
+carte le refuse déjà. Ses constats, un par sorte et un par import, dans cet ordre :
+
+- `mémoire : <total> octets, au-delà du budget de 22000 : <chemin> <taille>, …` ;
+- `mémoire : import absent : <chemin> (depuis <fichier>)` ;
+- `mémoire : import hors du dépôt : <texte> (depuis <fichier>)`.
+
+Y répondre comme la CI : réduire `CLAUDE.md`, ou retirer l'import qui ne mène à rien. Le premier
+constat d'un projet né avant l'essentiel est attendu : la première ligne de son `CLAUDE.md` importe
+encore la méthode entière, `@docs/modele/methode.md`, qu'il remplace par
+`@docs/modele/essentiel.md` (un fichier semé, que `copier update` ne retouche pas).
 
 ### Ce qui compte comme un lien
 
