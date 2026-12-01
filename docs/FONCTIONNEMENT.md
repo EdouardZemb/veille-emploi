@@ -35,6 +35,19 @@ au pied. Le retour d'Android ferme la fenêtre ouverte ; sans fenêtre, il
 revient à la vue d'avant, qui s'ouvre en haut ; depuis « À faire », il quitte
 l'application.
 
+Deux cas que Chrome traite autrement que les tests de navigateur sont acceptés
+(revue du plan, `veille-emploi#28`) : Chrome peut sauter une entrée poussée
+sans geste, si bien que le retour depuis Toutes les offres ouverte par un lien
+d'entrée (`/?filtre=interessante`) peut quitter l'application au lieu de
+revenir à « À faire » ; et une notification touchée, la console ouverte, la
+recharge dans la même fenêtre (`WindowClient.navigate()`), si bien que le
+retour depuis « À faire » peut revenir aux vues d'avant au lieu de quitter. Ce
+que font précisément ces deux cas au téléphone n'a pas été relevé. Les filtres
+de Toutes les offres ne vivent que dans la page : un rechargement, ou Android
+qui décharge l'application en arrière-plan, rouvre la vue sans eux, et un lien
+d'entrée (`/?filtre=…`) ne vaut qu'au premier chargement, l'adresse redevenant
+`/`.
+
 ### Les cinq états d'une offre
 
 L'état n'est qu'une lecture des onze statuts enregistrés : la base ne change
@@ -154,7 +167,16 @@ quand il les reçoit, le bouton devient « Envoyer une notification d'essai ».
 Un essai qui ne part pas refait l'abonnement de l'appareil, puis se relance,
 une fois. À chaque ouverture, la console renvoie l'abonnement au serveur, ou
 le refait s'il est perdu ou fait avec une autre clé VAPID, sans jamais
-demander la permission.
+demander la permission ; le service worker écoute aussi
+`pushsubscriptionchange`.
+
+La réparation a une limite : un essai à 0 pour une autre cause qu'un 404 ou un
+410 laisse l'ancien abonnement en base à côté du nouveau, une ligne de plus par
+essai tant que la cause dure, et le `WARNING` `abonnement push retire` qui suit
+peut viser un abonnement que le téléphone a lui-même quitté, pas une perte ;
+`veille tester-notification` compte ces lignes. Un push que le service push
+accepte peut encore se perdre quand le téléphone n'est pas joignable :
+`pywebpush` l'envoie avec un `TTL` de 0 (AM-5).
 
 Le **mail** est le repli, et ne part que si aucun push n'a pu être remis. Il
 sort par `smtp.gmail.com:587` avec le même mot de passe d'application que
