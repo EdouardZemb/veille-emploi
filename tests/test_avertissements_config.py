@@ -96,6 +96,7 @@ def test_une_cle_mal_tapee_est_nommee_avec_la_cle_proche(copie):
     (lambda c: c["entretien"]["declencheurs"][0].update(raison="x"),
      "entretien.declencheurs[0].raison"),
     (lambda c: c["scoring"].update(seuil_plancher=15), "scoring.seuil_plancher"),
+    (lambda c: c.update(zone_inconnue_poids=-12), "zone_inconnue_poids"),
     (lambda c: c["contrat"].update({68: 1}), "contrat.68"),
 ])
 def test_une_cle_inconnue_se_dit_a_chaque_niveau(changer, chemin, copie):
@@ -192,9 +193,12 @@ def test_une_valeur_laissee_vide_se_dit_vide(changer, chemin, copie):
     assert trouves[0].startswith(f"criteres.yaml : {chemin} : valeur vide : ")
 
 
-def test_un_eliminatoire_peut_chercher_dans_le_texte_complet(copie):
+def test_un_eliminatoire_peut_chercher_dans_tout_texte_de_l_offre(copie):
+    """`scoring._texte_des_champs` lit n'importe quel attribut texte."""
     assert _pour(copie, lambda c: c["eliminatoires"]["astreinte"].update(
-        champs=["texte_complet"])) == []
+        champs=["texte_complet", "source", "url", "salaire_devise"])) == []
+    assert len(_pour(copie, lambda c: c["eliminatoires"]["astreinte"].update(
+        champs=["salaire_min"]))) == 1
 
 
 def test_un_contexte_a_ignorer_ne_sert_a_rien_a_cote_de_champs(copie):
@@ -247,6 +251,12 @@ def test_les_parametres_d_une_recherche_france_travail_sont_libres(copie):
 def test_une_section_vide_de_sources_yaml_n_avertit_pas(contenu, copie):
     (copie / "sources.yaml").write_text(contenu, encoding="utf-8")
     assert schema_config.avertissements(copie) == []
+
+
+def test_une_option_de_flux_laissee_vide_vaut_absente(copie):
+    assert _pour(copie, lambda s: s.update(rss=[{
+        "cle": "a", "url": "https://a.invalid", "employeur_fixe": None, "employeur_motif": None,
+        "lieu_motif": None, "titre_nettoyage": None}]), "sources.yaml") == []
 
 
 def test_sans_sources_yaml_rien_a_dire(copie):
@@ -333,6 +343,29 @@ def test_un_refus_ne_tait_que_son_propre_chemin(copie):
     refus = [f"{copie / 'criteres.yaml'} : version absente (versions connues : 1)"]
     trouves = schema_config.avertissements(copie, refus)
     assert len(trouves) == 1 and trouves[0].startswith("criteres.yaml : copie : ")
+
+
+def test_une_section_refusee_par_ce_qui_lui_manque_n_est_pas_repetee(copie):
+    _modifier(copie, lambda c: c.update(scoring=[]))
+    refus = config.verifier_dossier(copie)
+    assert any("scoring.seuil_interessant" in r for r in refus)
+    assert schema_config.avertissements(copie, refus) == []
+
+
+def test_un_refus_sous_une_cle_inconnue_ne_la_tait_pas(copie):
+    _modifier(copie, lambda c: c.update(zzz={"motifs": "x"}))
+    refus = config.verifier_dossier(copie)
+    assert any("zzz.motifs" in r for r in refus)
+    assert schema_config.avertissements(copie, refus) == [
+        "criteres.yaml : zzz : clé inconnue, sans effet"]
+
+
+@pytest.mark.parametrize("nom", ["criteres.yaml", "sources.yaml"])
+def test_une_etiquette_yaml_mal_employee_est_un_refus(nom, capsys, copie):
+    with (copie / nom).open("a", encoding="utf-8") as f:
+        f.write("\nzz: !!timestamp x\n")
+    assert cli.principal(["config", "verifier", str(copie)]) == 2
+    assert f"{nom} : illisible (AttributeError)" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("nom", ["criteres.yaml", "sources.yaml"])

@@ -15,13 +15,14 @@ import difflib
 import re
 import unicodedata
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from .exigences import ATTRIBUTS
+from .models import Offre
 from .scoring import PAYS_SERVIS
 
 # --------------------------------------------------------------------------
@@ -80,24 +81,29 @@ class Liste:
 
 @dataclass(frozen=True)
 class Valeur:
-    """Une valeur simple. `lisible` : un texte affiché ou envoyé, qui porte ses accents."""
+    """Une valeur simple. `lisible` : un texte affiché ou envoyé, qui porte ses accents.
+    `facultatif` : laissée vide, elle vaut absente, et le code le prévoit."""
 
     types: tuple[type, ...]
     attendu: str
     lisible: bool = False
     parmi: tuple[str, ...] = field(default=())
+    facultatif: bool = False
 
 
 TEXTE = Valeur((str,), "un texte est attendu")
 LISIBLE = Valeur((str,), "un texte est attendu", lisible=True)
 NOMBRE = Valeur((int, float), "un nombre est attendu")
 BOOLEEN = Valeur((bool,), "true ou false est attendu")
+FACULTATIF = Valeur((str,), "un texte est attendu", facultatif=True)
 TEXTES = Liste(TEXTE)
 
 
-def _parmi(*valeurs: str) -> Valeur:
+def _parmi(*valeurs: str, admis: tuple[str, ...] = ()) -> Valeur:
+    """L'une de ces valeurs. `admis` : celles que le code lit aussi, sans qu'on les propose."""
     choix = ", ".join(valeurs[:-1]) + f" ou {valeurs[-1]}"
-    return Valeur((str,), f"valeur inconnue : {choix} est attendu", parmi=valeurs)
+    return Valeur((str,), f"valeur inconnue : {choix} est attendu",
+                  parmi=valeurs + admis)
 
 
 # La phrase du CV se compose dans ces deux langues (`assemblage.phrase_cv`).
@@ -106,8 +112,10 @@ _FORMULE = Table({"fr": LISIBLE, "en": TEXTE})
 # Un atout lit le contrat sous `contrat` (`scoring._regle_atouts`), un éliminatoire sous le
 # nom de l'attribut de l'offre, `type_contrat` (`scoring._texte_des_champs`).
 _CHAMPS_D_ATOUT = Liste(_parmi("titre", "employeur", "lieu", "description", "contrat"))
+# N'importe quel attribut texte de l'offre y est lu : on propose les plus utiles, on admet tout.
+_TEXTES_DE_L_OFFRE = tuple(c.name for c in fields(Offre) if str(c.type).startswith("str"))
 _CHAMPS_D_OFFRE = Liste(_parmi("titre", "employeur", "lieu", "description", "type_contrat",
-                               "texte_complet"))
+                               admis=("texte_complet", *_TEXTES_DE_L_OFFRE)))
 
 _BAREME = Table({
     "devise": TEXTE, "plancher": NOMBRE, "cible_basse": NOMBRE, "cible_haute": NOMBRE,
@@ -140,7 +148,6 @@ CRITERES = Table({
         "libelle": LISIBLE, "poids": NOMBRE, "acces": _parmi("quotidien", "hybride"),
         "motifs": TEXTES,
     })),
-    "zone_inconnue_poids": NOMBRE,
     "geographie": Table({
         "indices_lieu": TEXTES,
         "teletravail_complet_motifs": TEXTES,
@@ -202,8 +209,8 @@ SOURCES = Table({
     }),
     "rss": Liste(Table({
         "cle": TEXTE, "url": TEXTE, "actif": BOOLEEN, "mots_cles": TEXTES, "devise": TEXTE,
-        "employeur_fixe": TEXTE, "employeur_motif": TEXTE, "lieu_motif": TEXTE,
-        "lieu_par_defaut": TEXTE, "titre_nettoyage": TEXTE, "contrat_par_defaut": TEXTE,
+        "employeur_fixe": FACULTATIF, "employeur_motif": FACULTATIF, "lieu_motif": FACULTATIF,
+        "lieu_par_defaut": TEXTE, "titre_nettoyage": FACULTATIF, "contrat_par_defaut": TEXTE,
     })),
     "enrichissement": Table({
         "actif": BOOLEEN, "domaines_interdits": TEXTES, "domaines_autorises": TEXTES,
@@ -239,7 +246,9 @@ def _parcourir(noeud: Any, forme: Any, chemin: str) -> Iterator[tuple[str, str]]
     mal formée : c'est une donnée de l'instance, et son chemin suffit à la retrouver."""
     if isinstance(forme, Valeur):
         if noeud is None or (noeud == "" and forme.parmi):
-            yield chemin, f"valeur vide : {forme.attendu.removeprefix('valeur inconnue : ')}"
+            if not forme.facultatif:
+                attendu = forme.attendu.removeprefix("valeur inconnue : ")
+                yield chemin, f"valeur vide : {attendu}"
             return
         # `True` est un entier en Python : un oui/non n'est pas un nombre.
         booleen_de_trop = isinstance(noeud, bool) and bool not in forme.types
@@ -324,15 +333,17 @@ def _lire_table(chemin: Path) -> dict[str, Any] | None:
     refusé par `config.verifier_dossier`, ou n'a rien à dire."""
     try:
         brut = yaml.safe_load(chemin.read_text(encoding="utf-8"))
-    except (OSError, ValueError, yaml.YAMLError):
+    except Exception:  # noqa: BLE001 — le refus de `config.verifier_dossier` le dit déjà
         return None
     return brut if isinstance(brut, dict) else None
 
 
 def _deja_refuse(avertissement: str, refus: list[str]) -> bool:
-    """Vrai si un refus nomme déjà le chemin de cet avertissement."""
+    """Vrai si un refus nomme déjà le chemin de cet avertissement. Une section qui n'est pas
+    une table est refusée par ce qui lui manque : le refus nomme alors un chemin sous elle."""
     fichier, chemin = avertissement.split(" : ")[:2]
-    motif = re.compile(rf"{re.escape(fichier)} : {re.escape(chemin)}(?![\w.\[])")
+    suite = r"(?!\w)" if avertissement.endswith("une table est attendue") else r"(?![\w.\[])"
+    motif = re.compile(rf"{re.escape(fichier)} : {re.escape(chemin)}{suite}")
     return any(motif.search(r) for r in refus)
 
 

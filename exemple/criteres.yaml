@@ -422,8 +422,6 @@ zones:
       - "olten"
       - "aarau"
 
-zone_inconnue_poids: -12
-
 geographie:
   # Ce qui, dans une ligne de courriel « Entreprise · Lieu », désigne un lieu :
   # la région de l'exemple, en plus des indices génériques du lecteur.
