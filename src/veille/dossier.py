@@ -365,8 +365,8 @@ def detecter_langue(offre: dict[str, Any]) -> str:
 
 
 def langue_lisible(langue: str) -> str:
-    return {"fr": "francais", "en": "anglais", "de": "allemand"}.get(
-        langue, "indeterminee")
+    return {"fr": "français", "en": "anglais", "de": "allemand"}.get(
+        langue, "indéterminée")
 
 
 def detecter_pays(offre: dict[str, Any]) -> str:

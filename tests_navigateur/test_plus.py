@@ -888,6 +888,82 @@ def test_remettre_dans_le_flux_desarchive_pour_de_bon(telephone, serveur, plus):
     assert offre["statut"] == "ecartee"
 
 
+GESTES_SANS_EFFET = '[data-action="plus-tard"], [data-action="revenir"]'
+
+
+@pytest.mark.parametrize("statut,actions", [
+    ("nouveau", ["postuler", "non"]),
+    ("a_traiter", ["postuler", "non"]),
+    ("differee", ["postuler", "non"]),
+    ("interessante", ["preparer", "envoyee"]),
+    ("ecartee", []),
+])
+def test_la_fiche_d_une_archivee_ne_propose_aucun_geste_sans_effet(telephone, serveur, statut,
+                                                                   actions):
+    """Archivée, l'offre ne paraît ni dans « À voir » ni dans « Plus tard » : sa fiche le dit, et
+    ne propose pas d'y aller."""
+    from veille import db
+
+    (offre_id,) = _inventer([f"Archivée inventée, {statut}"], f"plus/fiche-archivee-{statut}",
+                            statut)
+    db.archiver(offre_id, MOTIF_ARCHIVE)
+    _ouvrir_bilan(telephone, serveur)
+    _deplier(telephone, "archivees")
+    _liste(telephone, "archivees").locator(
+        f'article[data-id="{offre_id}"] .offre-titre').click()
+    fiche = _fiche(telephone, offre_id)
+    expect(fiche.locator(".bloc-archivee")).to_contain_text(MOTIF_ARCHIVE)
+    assert fiche.locator(".ligne-actions [data-action]").evaluate_all(
+        "es => es.map(e => e.dataset.action)") == actions
+    expect(fiche.locator(GESTES_SANS_EFFET)).to_have_count(0)
+    boite = fiche.get_by_role("button", name="Remettre dans le flux").bounding_box()
+    assert boite["height"] >= DOIGT
+    _tient_dans_l_ecran(telephone)
+
+
+def test_remise_dans_le_flux_depuis_sa_fiche_l_offre_retrouve_ses_gestes(telephone, serveur):
+    from veille import db
+
+    (offre_id,) = _inventer(["Archivée inventée, remise depuis sa fiche"],
+                            "plus/fiche-archivee-remise", "nouveau")
+    db.archiver(offre_id, MOTIF_ARCHIVE)
+    _ouvrir_bilan(telephone, serveur)
+    _deplier(telephone, "archivees")
+    _liste(telephone, "archivees").locator(
+        f'article[data-id="{offre_id}"] .offre-titre').click()
+    fiche = _fiche(telephone, offre_id)
+    fiche.get_by_role("button", name="Remettre dans le flux").click()
+
+    # La fiche se rouvre, sans le bloc, avec « Plus tard ».
+    expect(fiche.locator('.ligne-actions [data-action="plus-tard"]')).to_be_visible()
+    expect(fiche.locator(".bloc-archivee")).to_have_count(0)
+    offre = db.lire_offre(offre_id)
+    assert offre["archivee_le"] is None
+    assert offre["statut"] == "nouveau"
+
+
+def test_remise_depuis_une_fiche_qui_ne_se_recharge_pas(telephone, serveur, console_attendue):
+    """Le geste est fait : la fiche périmée se ferme, et l'échec se dit."""
+    from veille import db
+
+    console_attendue.append("500")
+    (offre_id,) = _inventer(["Archivée inventée, fiche en panne"], "plus/fiche-archivee-panne",
+                            "nouveau")
+    db.archiver(offre_id, MOTIF_ARCHIVE)
+    _ouvrir_bilan(telephone, serveur)
+    _deplier(telephone, "archivees")
+    _liste(telephone, "archivees").locator(
+        f'article[data-id="{offre_id}"] .offre-titre').click()
+    fiche = _fiche(telephone, offre_id)
+    expect(fiche).to_be_visible()
+    _servir(telephone, re.compile(rf"/api/offres/{offre_id}$"), {"detail": "panne inventée"},
+            status=500)
+    fiche.get_by_role("button", name="Remettre dans le flux").click()
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+    expect(telephone.locator(".message", has_text="Remise dans le flux, mais la fiche")).to_be_visible()
+    assert db.lire_offre(offre_id)["archivee_le"] is None
+
+
 def test_un_bilan_ouvert_sans_deplier_les_archivees_garde_la_pastille(telephone, serveur, plus):
     _servir(telephone, ARCHIVE, _archive(plus["archivees"], nouvelles=2))
     _ouvrir(telephone, serveur)
@@ -1657,6 +1733,36 @@ def test_un_abonnement_a_la_cle_illisible_est_renvoye_tel_quel(telephone, serveu
     assert _journal(telephone) == [RENVOI]
     (garde,) = _abonnements(telephone)
     assert requetes == [("POST", "/api/push/abonnement", garde)]
+
+
+def test_les_dates_des_appareils_se_lisent_en_francais(navigateur, serveur):
+    """La base garde l'heure UTC ; l'écran la dit à celle du téléphone, et sans ISO."""
+    from veille import auth
+
+    contexte = navigateur.new_context(**TELEPHONE, timezone_id="Europe/Paris")
+    try:
+        contexte.add_cookies([{"name": auth.nom_cookie(),
+                               "value": auth.ouvrir_session("Téléphone"), "url": serveur}])
+        page = contexte.new_page()
+        _servir(page, re.compile(r"/api/auth/appareils$"), {
+            "sessions": [{"id": 1, "appareil": "Android", "courante": True,
+                          "cree_le": "2026-07-14T22:30:00+00:00",
+                          "vue_le": "2026-12-23T17:05:09+00:00"}],
+            "passkeys": [{"id": 1, "appareil": "Android", "cree_le": "2026-11-02T09:00:00+00:00",
+                          "utilisee_le": "date illisible"},
+                         {"id": 2, "appareil": "Windows", "cree_le": "2026-11-02T09:00:00+00:00",
+                          "utilisee_le": None}],
+        })
+        _ouvrir_reglages(page, serveur)
+        expect(page.locator(".ligne-appareil .menu")).to_have_text(
+            "Connecté le 15/07/2026 à 00:30 · vu le 23/12/2026 à 18:05")
+        passkeys = page.locator(".ligne-passkey")
+        # Une date illisible se montre telle quelle ; une passkey jamais utilisée le dit.
+        expect(passkeys.nth(0)).to_contain_text(
+            "Créée le 02/11/2026 à 10:00 · utilisée le date illisible")
+        expect(passkeys.nth(1)).to_contain_text("Créée le 02/11/2026 à 10:00 · jamais utilisée")
+    finally:
+        contexte.close()
 
 
 def test_reglages_se_touche_du_doigt_et_tient_dans_l_ecran(telephone, serveur, cles_push):

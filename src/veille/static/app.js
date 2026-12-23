@@ -64,6 +64,16 @@ const niveau = s => (s >= SEUIL ? 'bonne' : s >= SEUIL / 2 ? 'moyenne' : 'faible
 // Rendu d'une offre
 // ---------------------------------------------------------------------------
 
+// Un instant de la base, « 2026-11-02T09:00:00+00:00 », à l'heure de cet appareil :
+// « 02/11/2026 à 10:00 ». Illisible, il se montre tel quel : mieux vaut une date brute qu'aucune.
+function instantLisible(iso) {
+  const instant = new Date(iso);
+  if (Number.isNaN(instant.getTime())) return String(iso);
+  const jour = instant.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const heure = instant.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return `${jour} à ${heure}`;
+}
+
 // Le salaire publié, ou son absence : la carte d'une offre et celle de « À voir ».
 function etiquetteSalaire(o) {
   if (!o.salaire_min && !o.salaire_max) {
@@ -461,7 +471,7 @@ async function chargerAppareils() {
     cible.innerHTML = r.sessions.map(s => `
       <div class="ligne-appareil" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0">
         <span><b>${echapper(s.appareil)}</b>${s.courante ? ' <span class="etiquette bon">cet appareil</span>' : ''}<br>
-        <span class="menu">Connecté le ${echapper(s.cree_le)} · vu le ${echapper(s.vue_le)}</span></span>
+        <span class="menu">Connecté le ${echapper(instantLisible(s.cree_le))} · vu le ${echapper(instantLisible(s.vue_le))}</span></span>
         <button class="discret" data-session="${Number(s.id)}"
                 data-courante="${s.courante ? '1' : ''}">Déconnecter</button>
       </div>`).join('') || '<p class="menu">Aucun appareil.</p>';
@@ -470,8 +480,8 @@ async function chargerAppareils() {
       passkeys.innerHTML = r.passkeys.map(p => `
         <div class="ligne-passkey" style="margin:8px 0">
           <b>${echapper(p.appareil)}</b> <span class="menu">n° ${Number(p.id)}</span><br>
-          <span class="menu">Créée le ${echapper(p.cree_le)} · ${p.utilisee_le
-            ? `utilisée le ${echapper(p.utilisee_le)}` : 'jamais utilisée'}</span>
+          <span class="menu">Créée le ${echapper(instantLisible(p.cree_le))} · ${p.utilisee_le
+            ? `utilisée le ${echapper(instantLisible(p.utilisee_le))}` : 'jamais utilisée'}</span>
         </div>`).join('') || '<p class="menu">Aucune passkey.</p>';
     }
     $$('button[data-session]', cible).forEach(b => {
@@ -799,8 +809,9 @@ function actionsDeFiche(o) {
     case 'a_voir':
     case 'mise_de_cote':
       // Remise à plus tard, l'offre perd « Plus tard », comme sa carte.
+      // Archivée non plus : le statut changerait, sans que l'offre paraisse dans « Plus tard ».
       return `<button data-action="postuler">Je postule</button>
-        ${o.statut === 'a_traiter' ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
+        ${o.statut === 'a_traiter' || o.archivee_le ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
         <button class="discret" data-action="non">Non</button>`;
     case 'je_postule':
       // Sans dossier, la préparation ; avec, l'envoi, et « Dossier prêt », qui porte les pièces,
@@ -828,6 +839,17 @@ function actionsDeFiche(o) {
   }
 }
 
+// Une archivée ne paraît ni dans « À voir » ni dans « Plus tard » (`etats.py`, la file) : sa
+// fiche le dit, avec son motif, et propose le seul geste qui l'y ramène.
+function blocArchivee(o) {
+  if (!o.archivee_le) return '';
+  return `<div class="avert bloc-archivee">
+      <p><b>Annonce archivée</b><br>${echapper(o.archive_motif || 'motif non enregistré')}</p>
+      <p>Pour la revoir dans « À voir » ou la garder pour plus tard, remets-la d'abord dans le flux.</p>
+      <div class="actions"><button class="discret" data-action="desarchiver">Remettre dans le flux</button></div>
+    </div>`;
+}
+
 function contenuFiche(o) {
   const n = niveau(o.score);
   const meta = [o.employeur, o.lieu].filter(Boolean)
@@ -848,6 +870,7 @@ function contenuFiche(o) {
       <span class="etat-fiche">${echapper(etat)}</span>
       ${annonce}
     </div>
+    ${blocArchivee(o)}
     <div class="actions ligne-actions">${actionsDeFiche(o)}</div>
     <details class="repli" data-repli="score">
       <summary>Pourquoi ce score</summary>
@@ -862,7 +885,7 @@ function contenuFiche(o) {
       <summary>Autres actions</summary>
       <div class="actions">
         <button class="discret" data-action="detail">Texte, exigences, vérification, historique ›</button>
-        ${o.etat === 'a_voir' ? '' : '<button class="discret" data-action="revenir">Revenir à « À voir »</button>'}
+        ${o.etat === 'a_voir' || o.archivee_le ? '' : '<button class="discret" data-action="revenir">Revenir à « À voir »</button>'}
       </div>
     </details>
   </div>`;
@@ -1529,7 +1552,7 @@ document.addEventListener('click', ev => {
   else if (a === 'revenir') gesteNeuf(bouton, () => changerStatutPuisFiche(id, 'nouveau'));
   else if (a === 'notes') gesteNeuf(bouton, () => enregistrerNotes(id, bouton));
   else if (a === 'fiche') ouvrirFiche(id).catch(e => message(e.message, true));
-  else if (a === 'desarchiver') gesteNeuf(bouton, () => remettreDansLeFlux(id));
+  else if (a === 'desarchiver') gesteNeuf(bouton, () => remettreDansLeFlux(id, dansFiche));
 });
 
 // ---------------------------------------------------------------------------
@@ -1664,11 +1687,20 @@ async function chargerBilan() {
   }
 }
 
-// Le Bilan se recharge, la liste des archivées gardée ouverte (le geste s'y fait).
-async function remettreDansLeFlux(id) {
+// Le Bilan se recharge, la liste des archivées gardée ouverte. Le geste s'y fait, ou depuis la
+// fiche, qui se rouvre alors avec les gestes que l'archive lui retirait.
+async function remettreDansLeFlux(id, dansFiche = false) {
   await api(`/api/offres/${id}/desarchiver`, { method: 'POST' });
   message("Remise dans le flux : elle ne repartira plus seule à l'archive.");
   rafraichir();
+  if (!dansFiche) return;
+  try {
+    await ouvrirFiche(id);
+  } catch (e) {
+    // Le geste est fait : la fiche d'avant, périmée, se ferme.
+    $('#fenetre').close();
+    message(`Remise dans le flux, mais la fiche n'a pas pu se recharger : ${e.message}`, true);
+  }
 }
 
 // ---------------------------------------------------------------------------

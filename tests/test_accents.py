@@ -21,6 +21,7 @@ Ce fichier verrouille les deux moitiés de la règle :
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -126,6 +127,91 @@ def test_une_presence_exigee_hors_de_portee_le_dit_avec_ses_accents():
     assert o.rejete_auto
     assert o.motif_rejet_auto.startswith("Présence à temps plein exigée à Colmar")
     assert not _fautes(o.motif_rejet_auto), _fautes(o.motif_rejet_auto)
+
+
+# --------------------------------------------------------------------------
+# 1 bis. LES MESSAGES ÉCRITS DANS LE CODE
+#
+# La ligne de commande, la relance et l'affinement parlent à Edouard. Leurs
+# messages se lisent dans la source, chacun sans avoir à provoquer son cas.
+# --------------------------------------------------------------------------
+
+MODULES_ACCENTUES = ("cli.py", "relance.py", "affinement.py")
+
+# Ce que ces modules écrivent sans l'afficher : la consigne et la lettre qui partent au
+# modèle, son script, et les mots que l'on compare au texte rendu.
+NON_AFFICHES = ("_CONSIGNE_MODELE", "_SCRIPT", "_SURVENTE", "prompt")
+
+# Seulement des formes sans autre lecture : « enregistre » ou « change » sont aussi des mots justes.
+DESACCENTUES_DES_MESSAGES = DESACCENTUES + (
+    "recalculee", "criteres", "cote", "ete", "decisions", "touchees", "examinee", "automatisee",
+    "archivee", "archivees", "completees", "retiree", "retirees", "CONSERVEES", "triees", "etait",
+    "envoyee", "Envoyee", "envoyees", "reponse", "Reponse", "reponses", "collectees",
+    "ecartement", "incomplete", "tetes", "creees", "expediteur", "expediteurs", "deja",
+    "configurees", "declare", "entree", "libelle", "regle", "regler", "presentes", "pret",
+    "trouvee", "trouvees", "generation", "echouera", "piece", "pieces", "Pieces", "francaise",
+    "francais", "etiquettes", "separees", "redigee", "redigees", "Reference", "figee", "reecrite",
+    "ecart", "ECART", "cles", "demarrage", "telephone", "Reglages", "echecs", "ECHEC", "ARRET",
+    "REFUSES", "expedier", "reellement", "revoquees", "resolu", "prevue", "periode", "instantane",
+    "fenetre", "defaut", "verifie", "verification", "derniere", "resoudre", "demarre", "designe",
+    "boite", "reutilise", "deplacee", "assemblee", "reecrit", "reecrits", "etre", "retravailles",
+    "inventes", "inventees", "ampute", "moitie", "remede", "reessayer", "elements", "etat",
+    "annoncait", "dela", "indeterminee",
+)
+_MOTIF_MESSAGES = re.compile(
+    r"\b(" + "|".join(DESACCENTUES_DES_MESSAGES) + r")\b"
+    r"|\bA (?=regarder|REGARDER|ajouter|AJOUTER|coller)")
+# Un nom de commande, de clé ou de dossier se cite tel qu'il s'écrit.
+_CITATIONS = re.compile(r"`[^`]*`|\bcreer \| verifier\b|^veille [a-z]+$|/donnees\b")
+
+
+def _messages(source: str) -> list[tuple[int, str]]:
+    """Les chaînes de plus d'un mot, hors docstrings et hors `NON_AFFICHES`."""
+    arbre = ast.parse(source)
+    ecartes: set[int] = set()
+    for n in ast.walk(arbre):
+        if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant):
+            ecartes.add(id(n.value))
+        elif isinstance(n, ast.Assign) and any(
+                isinstance(c, ast.Name) and c.id in NON_AFFICHES for c in n.targets):
+            ecartes.update(id(m) for m in ast.walk(n.value))
+    return [(n.lineno, n.value) for n in ast.walk(arbre)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and id(n) not in ecartes and " " in n.value.strip() and "SELECT " not in n.value]
+
+
+def _fautes_des_messages(source: str) -> list[str]:
+    return [f"{ligne} : {m.group(0)}" for ligne, texte in _messages(source)
+            for m in _MOTIF_MESSAGES.finditer(_CITATIONS.sub("", texte))]
+
+
+@pytest.mark.parametrize("module", MODULES_ACCENTUES)
+def test_les_messages_du_code_portent_leurs_accents(module):
+    source = (RACINE / "src" / "veille" / module).read_text(encoding="utf-8")
+    assert len(_messages(source)) > 5, "un garde qui ne lit rien passe toujours"
+    assert _fautes_des_messages(source) == []
+
+
+@pytest.mark.parametrize("source,fautes", [
+    ('print("Reponse vide.")', ["1 : Reponse"]),
+    ('print(f"{n} offre(s) recalculee(s)")', ["1 : recalculee"]),
+    ('"""Une docstring sans accents, deja la."""', []),
+    ('prompt = f"La lettre assemblee : {x}"', []),
+    ('print("sous `expediteurs:` du fichier")', []),
+    ('print("le kit va dans /donnees/kit")', []),
+    ('x = d["cree_le"], d["archivees"]', []),
+])
+def test_le_garde_des_messages_lit_ce_qui_s_affiche(source, fautes):
+    assert _fautes_des_messages(source) == fautes
+
+
+@pytest.mark.parametrize("code,attendu", [
+    ("fr", "français"), ("en", "anglais"), ("de", "allemand"), ("", "indéterminée"),
+])
+def test_la_langue_se_nomme_avec_ses_accents(code, attendu):
+    from veille.dossier import langue_lisible
+
+    assert langue_lisible(code) == attendu
 
 
 # --------------------------------------------------------------------------

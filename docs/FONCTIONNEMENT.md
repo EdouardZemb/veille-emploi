@@ -73,7 +73,10 @@ Les étapes de la préparation et l'écran « Dossier prêt » sont dans
 [CANDIDATURE.md](CANDIDATURE.md). Trois volets restent repliés :
 « Pourquoi ce score », « Notes » et « Autres actions ». Ce dernier mène au
 détail complet (le texte, les exigences, la vérification, l'historique) et,
-hors de l'état À voir, au retour à cet état.
+hors de l'état À voir, au retour à cet état. La fiche d'une archivée le dit,
+avec son motif, et propose « Remettre dans le flux » : « Plus tard » et le
+retour à « À voir » n'y paraissent qu'après, puisqu'ils n'y auraient aucun
+effet visible.
 
 La configuration (critères, sources, gabarits) est un dossier que désigne
 `VEILLE_CONFIG`. Sans lui, la console sert l'exemple livré avec le code,
