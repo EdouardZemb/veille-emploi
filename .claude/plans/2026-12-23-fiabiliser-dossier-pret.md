@@ -1,10 +1,10 @@
-# Fiabiliser « Dossier prêt » et le retour à la version assemblée (veille-emploi#NN) — plan
+# Fiabiliser « Dossier prêt » et le retour à la version assemblée (veille-emploi#47) — plan
 
 **Objectif :** ce que dit « Dossier prêt » reste vrai quand on y revient plus tard, après une régénération, une panne ou un affinement, et « Revenir à la version assemblée » rend toujours la lettre de la dernière génération.
 
 **Architecture :** rien ne se met en base. L'historique de la lettre reçoit la lettre de chaque génération, sous l'étiquette `assemblee`. « Dossier prêt » relit ses avertissements sur le dossier à chaque ouverture, au lieu de les garder du passage qui génère : un dossier déjà en prod en profite donc aussi. Un fichier du dossier, posé au début de la génération et retiré à la fin, dit qu'elle n'est pas allée au bout.
 
-**Spec :** l'issue `veille-emploi#NN`.
+**Spec :** l'issue `veille-emploi#47`.
 
 **Prototype :** le code des tâches 1 à 4 a été écrit en local pendant que l'issue attendait l'accord d'Edouard. Il ne part qu'après la revue de ce plan, qui peut le changer.
 
@@ -80,4 +80,4 @@
 
 ### Tâche 6 : la clôture
 
-- [ ] Une PR qui supprime ce plan, met à jour l'« État » de `CLAUDE.md` et `CHANGELOG.md`, relit le README, porte les leçons du lot à `docs/registre.md`, dit « Closes #NN » et nomme sa `Tête relue`.
+- [ ] Une PR qui supprime ce plan, met à jour l'« État » de `CLAUDE.md` et `CHANGELOG.md`, relit le README, porte les leçons du lot à `docs/registre.md`, dit « Closes #47 » et nomme sa `Tête relue`.
