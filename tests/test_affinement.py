@@ -149,7 +149,8 @@ def test_sans_identifiants_la_raison_est_explicite(monkeypatch, tmp_path):
     assert "setup-token" in d.raison, "il doit savoir quoi faire"
 
 
-def test_ce_qui_part_est_dit_explicitement(monkeypatch, tmp_path):
+def _sdk_installe(monkeypatch, tmp_path) -> None:
+    """Le SDK, son jeton et Node, tous présents : seul l'appel reste à simuler."""
     sdk = tmp_path / "node_modules" / "@anthropic-ai" / "claude-agent-sdk"
     sdk.mkdir(parents=True)
     cle = tmp_path / "credentials.json"
@@ -158,6 +159,10 @@ def test_ce_qui_part_est_dit_explicitement(monkeypatch, tmp_path):
     monkeypatch.setattr(affinement.shutil, "which", lambda _: "/usr/bin/node")
     monkeypatch.setattr(affinement, "RACINE_SDK", tmp_path)
     monkeypatch.setattr(affinement, "IDENTIFIANTS", cle)
+
+
+def test_ce_qui_part_est_dit_explicitement(monkeypatch, tmp_path):
+    _sdk_installe(monkeypatch, tmp_path)
     d = affinement.disponible()
     assert d.possible
     assert "quittent ton serveur" in d.ce_qui_part
@@ -173,14 +178,7 @@ def test_indisponible_ne_leve_pas_derreur(monkeypatch):
 
 def test_un_resultat_hors_bornes_nest_jamais_applique(monkeypatch, tmp_path):
     """Meme quand l'appel reussit, un texte qui invente est refuse."""
-    sdk = tmp_path / "node_modules" / "@anthropic-ai" / "claude-agent-sdk"
-    sdk.mkdir(parents=True)
-    cle = tmp_path / "credentials.json"
-    cle.write_text("{}", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "jeton-de-test")
-    monkeypatch.setattr(affinement.shutil, "which", lambda _: "/usr/bin/node")
-    monkeypatch.setattr(affinement, "RACINE_SDK", tmp_path)
-    monkeypatch.setattr(affinement, "IDENTIFIANTS", cle)
+    _sdk_installe(monkeypatch, tmp_path)
 
     import json as _json
 
@@ -222,14 +220,7 @@ def test_le_message_dauthentification_est_lisible():
 
 
 def test_un_echec_rendu_comme_texte_nest_jamais_propose(monkeypatch, tmp_path):
-    sdk = tmp_path / "node_modules" / "@anthropic-ai" / "claude-agent-sdk"
-    sdk.mkdir(parents=True)
-    cle = tmp_path / "credentials.json"
-    cle.write_text("{}", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "jeton-de-test")
-    monkeypatch.setattr(affinement.shutil, "which", lambda _: "/usr/bin/node")
-    monkeypatch.setattr(affinement, "RACINE_SDK", tmp_path)
-    monkeypatch.setattr(affinement, "IDENTIFIANTS", cle)
+    _sdk_installe(monkeypatch, tmp_path)
 
     import json as _json
 
