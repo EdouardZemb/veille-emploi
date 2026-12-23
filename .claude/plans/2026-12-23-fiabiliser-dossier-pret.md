@@ -20,7 +20,7 @@
 - `src/veille/dossier.py:751` — `(cible / lettre.NOM_DESTINATAIRE).unlink(missing_ok=True)` — la note du destinataire part au début de la génération
 - `src/veille/dossier.py:925` — `for vieux in cible.glob("*.zip"):` — l'ancien paquet ne part qu'après la lettre et son PDF : une panne entre les deux laisse un dossier mêlé
 - `src/veille/dossier.py:841` — `Aucun CV PDF retenu` — cet avertissement et celui du paquet vide ne se disent qu'au passage qui génère
-- `src/veille/rendu.py:116` — `def _en_html` — il compte les marqueurs que le PDF montre, sans ceux des commentaires ni des blocs internes
+- `src/veille/rendu.py:116` — `def _en_html` — il compte les marqueurs que le PDF montre, sans ceux des blocs internes ; `_corps` a retiré les commentaires avant lui
 - `src/veille/documents.py:32` — `EXTENSIONS = {` — *Plus › Documents* ne sert que ces extensions : un fichier `.en-cours` n'y paraît pas
 - `src/veille/static/app.js:1084` — `id="btn-regenerer"` — « Régénérer le dossier » ne paraît que sans paquet d'envoi
 - `pyproject.toml:54` — `only_mutate` — la mutation porte sur `preparation.py`, sous `tests/test_preparation.py` seulement
@@ -33,8 +33,9 @@
 ## Effets cherchés
 
 - la lettre générée entre dans l'historique — l'historique d'un dossier régénéré, qui compte une version de plus — `test_regenerer_le_meme_jour_historise_la_lettre_remplacee` et `test_regenerer_un_autre_jour_emporte_l_historique`
-- le fichier `generation.en-cours` — les deux paquets, *Plus › Documents* et une image précédente qui l'ignore — les paquets se font d'une liste de noms ; `test_preparer_note_le_destinataire_de_la_lettre` les ouvre
+- le fichier `generation.en-cours` — les deux paquets, *Plus › Documents* et une image précédente qui l'ignore — `generer` fait ses paquets d'une liste de noms, `regenerer_pdf` et `documents.py` filtrent par extension ; un cas de test le cherche dans les paquets. Une image précédente qui régénère un dossier inachevé y laisse le fichier : le dossier se dit inachevé jusqu'à la régénération suivante, accepté
 - les avertissements relus sur le dossier — les dossiers déjà en prod, qui peuvent dire dès l'ouverture qu'un CV ou une lettre manque — le kit réel nomme ses CV `cv.….pdf`, que reconnaît `test_un_cv_se_reconnait_a_son_nom`
+- une régénération en échec un autre jour — l'ancien dossier, que l'offre garde — `test_une_regeneration_en_echec_un_autre_jour_se_dit_sur_l_ancien_dossier`
 - la note du destinataire retirée au retour d'un texte ancien — « Dossier prêt », qui dit alors « Destinataire enregistré » — `test_revenir_a_un_texte_d_avant_la_regeneration_retire_la_note`
 
 ## Revues
@@ -49,14 +50,14 @@
 
 - [ ] Les tests de route d'abord, sur le vrai `generer` : le retour après une régénération, après deux affinements, vers un texte ancien, et par `lettre-assemblee.md`. Ils échouent.
 - [ ] `preparation.preparer` range la lettre neuve sous `assemblee`, après la copie de l'historique, et seulement si un gabarit a servi.
-- [ ] `api_appliquer_affinement` ne range pas la lettre courante quand l'historique finit déjà par elle.
-- [ ] `api_annuler_affinement` retire la note du destinataire quand le texte rendu est plus ancien que la dernière régénération, ou d'origine inconnue.
+- [ ] `api_appliquer_affinement` ne range pas la lettre courante quand l'historique la connaît déjà, hors d'une copie `avant-…`.
+- [ ] `api_annuler_affinement` retire la note du destinataire quand le texte rendu est plus ancien que la dernière régénération, ou d'origine inconnue ; un retour refusé (404) ne touche à rien.
 - [ ] Vérification : `pytest tests/test_preparation_api.py tests/test_preparation.py tests/test_lettre_historique.py`.
 
 ### Tâche 2 : le dossier inachevé se dit
 
 - [ ] Le test d'abord : une panne du vrai `generer`, puis « Dossier prêt », puis une génération réussie.
-- [ ] `dossier.generer` pose `lettre.NOM_GENERATION` avant toute écriture dans le dossier et le retire à la fin ; `dossier_pret` le dit en premier.
+- [ ] `dossier.generer` pose `lettre.NOM_GENERATION` avant toute écriture dans le dossier et le retire à la fin ; `preparer` fait de même sur l'ancien dossier, pour un autre jour ; `dossier_pret` le dit en premier.
 - [ ] Vérification : les mêmes fichiers de tests.
 
 ### Tâche 3 : les avertissements qui comptent, à chaque ouverture
