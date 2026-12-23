@@ -78,6 +78,11 @@ test de restauration du modèle (`docs/exploitation.md`, « Le mode local »).
 - `python:3.13-slim`, épinglée par empreinte. Les bibliothèques de WeasyPrint (Pango, HarfBuzz,
   dont `libharfbuzz-subset0`), `fonts-dejavu-core` (les PDF sont en DejaVu Serif), et `tzdata` avec
   `TZ=Europe/Paris` (les heures de collecte sont des heures de Paris).
+- **Le 2026-12-23**, les dépendances viennent d'un verrou, `uv.lock` : l'image et le job `verifier`
+  l'installent par `uv sync --locked`, donc aux mêmes versions, et leur couche passe avant le code.
+  uv n'est que monté pendant la construction, il n'entre pas dans l'image. Dependabot
+  (`package-ecosystem: uv`) récrit le verrou chaque lundi, sans toucher aux bornes de
+  `pyproject.toml`.
 - L'utilisateur 1000 ; `/donnees` créé à son nom. Les chemins pointent dedans : `VEILLE_DB`,
   `VEILLE_DOSSIERS`, `VEILLE_KIT` et `VEILLE_VAPID`. `/tmp` sert de `HOME` et de cache (WeasyPrint,
   fontconfig) : la racine est en lecture seule.

@@ -195,6 +195,51 @@ def test_la_sante_de_l_image_vise_la_route_du_modele():
     assert f"http://127.0.0.1:{_port_app()}/sante" in commande
 
 
+def test_l_image_installe_le_verrou_avant_de_copier_le_code():
+    """Les dépendances viennent de `uv.lock` (`--locked` : un verrou en retard sur
+    pyproject.toml fait échouer la construction). Leur couche ne dépend que de ces deux
+    fichiers : un changement du code, copié après, ne la rejoue pas."""
+    instructions = _instructions()
+    rang_code = instructions.index(("COPY", ". ."))
+    avant = instructions[:rang_code]
+    assert ("COPY", "pyproject.toml uv.lock ./") in avant
+    assert [r.split()[0] for m, r in avant if m == "COPY"] == ["pyproject.toml"]
+    deps = [shlex.split(r) for m, r in avant if m == "RUN" and "uv sync" in r]
+    assert len(deps) == 1
+    assert "--no-install-project" in deps[0]
+    for commande in [r for m, r in instructions if m == "RUN" and "uv sync" in r]:
+        mots = shlex.split(commande)
+        assert "--locked" in mots
+        assert [mots[i + 1] for i, m in enumerate(mots) if m == "--extra"] == ["pdf"]
+        # sans --inexact, uv retirerait de /usr/local ce que le verrou ne nomme pas
+        assert "--inexact" in mots
+    assert not [r for m, r in instructions if m == "RUN" and "pip install" in r]
+
+
+def test_la_suite_tourne_sur_les_versions_du_verrou():
+    """Le job `verifier` prend ses versions au même verrou que l'image : ce qui est testé
+    est ce qui part. Un `pip install -e` les résoudrait de nouveau."""
+    ci = RACINE / ".github" / "workflows" / "ci.yml"
+    etapes = yaml.safe_load(ci.read_text(encoding="utf-8"))["jobs"]["verifier"]["steps"]
+    commandes = "\n".join(e.get("run", "") for e in etapes)
+    assert "uv sync --locked --extra dev --extra pdf" in commandes
+    assert ".venv/bin/python -m pytest" in commandes
+    assert "pip install -e" not in commandes
+
+
+def test_dependabot_tient_le_verrou_a_jour():
+    """L'écosystème `uv` de Dependabot récrit `uv.lock`. `lockfile-only` : les bornes de
+    pyproject.toml (webauthn < 4) restent une décision. `all` : les dépendances des
+    dépendances montent aussi, sinon seules les directes suivraient."""
+    reglages = yaml.safe_load((RACINE / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    uv = [u for u in reglages["updates"] if u["package-ecosystem"] == "uv"]
+    assert len(uv) == 1
+    assert uv[0]["directory"] == "/"
+    assert uv[0]["versioning-strategy"] == "lockfile-only"
+    assert uv[0]["allow"] == [{"dependency-type": "all"}]
+    assert uv[0]["cooldown"] == {"default-days": 3}
+
+
 def _servir_sans_serveur(journal: list[str]) -> subprocess.CompletedProcess[str]:
     """La commande de l'image, jouee par la CLI avec la configuration de journal
     d'uvicorn (`uvicorn.Config`), mais sans serveur ; puis `journal`, des lignes
@@ -350,7 +395,7 @@ def test_l_image_garde_ce_que_la_console_lit():
     d'environnement, `exemple/.env.exemple`, se recopie a la main : la console ne le lit
     pas, et aucun fichier d'environnement n'entre dans une image."""
     motifs = _motifs()
-    lus = ["pyproject.toml"]
+    lus = ["pyproject.toml", "uv.lock"]
     lus += [c for c in _fichiers_suivis("exemple", "factice", "src/veille")
             if c != "exemple/.env.exemple"]
     assert any(c.startswith("factice/") for c in lus)
