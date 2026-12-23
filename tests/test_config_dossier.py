@@ -458,16 +458,19 @@ def test_des_sources_vides_restent_saines(copie_exemple):
     assert config.verifier_dossier(copie_exemple) == []
 
 
-def test_seul_le_score_d_essai_voit_un_poids_de_description_illisible(capsys, copie_exemple):
-    """`scoring.poids_description` n'a pas de contrôle de forme : seul le score d'essai voit que
-    le score tomberait. Il le dit en une ligne, par le type de l'exception, sans trace Python."""
+def test_seul_le_score_d_essai_refuse_un_poids_de_description_illisible(capsys, copie_exemple):
+    """Aucun contrôle de forme ne refuse `scoring.poids_description` : seul le score d'essai voit
+    que le score tomberait. Il le dit en une ligne, par le type de l'exception, sans trace Python ;
+    l'avertissement qui suit nomme la clé."""
     _reecrire_criteres(copie_exemple,
                        lambda c: c["scoring"].update(poids_description="beaucoup"))
     assert config.verifier_dossier(copie_exemple) == [
         "criteres.yaml : le score n'a pas pu tourner : ValueError"]
     assert cli.principal(["config", "verifier", str(copie_exemple)]) == 2
     sortie = capsys.readouterr()
-    assert sortie.err.strip() == "criteres.yaml : le score n'a pas pu tourner : ValueError"
+    assert sortie.err.splitlines() == [
+        "criteres.yaml : le score n'a pas pu tourner : ValueError",
+        "avertissement : criteres.yaml : scoring.poids_description : un nombre est attendu"]
     assert "Traceback" not in sortie.err
     assert "sain" not in sortie.out.split()
 

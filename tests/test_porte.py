@@ -521,7 +521,9 @@ def _preferences_en_dur(source: str) -> list[str]:
             if _texte_en_dur(valeur, constantes):
                 trouves.append(f"{n.lineno} : {kw.arg or '**'}")
     # Une table de regles au niveau du module, de la forme de l'ancien repli : des
-    # `Preference`, ou des tables qui en ont les cles.
+    # `Preference`, ou des tables qui en ont les cles. Le schema des cles connues
+    # (`schema_config`) a ces cles sans dire aucune regle : chacune y porte un nom qui
+    # n'est lie a aucun texte. Lui seul passe.
     for n in arbre.body:
         valeur = n.value if isinstance(n, (ast.Assign, ast.AnnAssign)) else None
         if valeur is None:
@@ -530,12 +532,15 @@ def _preferences_en_dur(source: str) -> list[str]:
             if _est_preference(sous):
                 trouves.append(f"{n.lineno} : table de Preference au niveau du module")
                 break
-            cles = ({k.value for k in sous.keys if isinstance(k, ast.Constant)}
-                    if isinstance(sous, ast.Dict)
-                    else {k.arg for k in sous.keywords}
-                    if isinstance(sous, ast.Call) and getattr(sous.func, "id", None) == "dict"
-                    else set())
-            if len(_CLES_DE_REGLE & cles) >= 2:
+            champs = ({k.value: v for k, v in zip(sous.keys, sous.values)
+                       if isinstance(k, ast.Constant)}
+                      if isinstance(sous, ast.Dict)
+                      else {k.arg: k.value for k in sous.keywords}
+                      if isinstance(sous, ast.Call) and getattr(sous.func, "id", None) == "dict"
+                      else {})
+            regle = [v for k, v in champs.items() if k in _CLES_DE_REGLE]
+            schema = all(isinstance(v, ast.Name) and v.id not in constantes for v in regle)
+            if len(regle) >= 2 and not schema:
                 trouves.append(f"{n.lineno} : table de regles au niveau du module")
                 break
     return trouves
@@ -571,9 +576,13 @@ _D = 'D = "affirmations_refusees"\n'
     'REGLES = [{"libelle": "Règle", "motifs": ["z"]}]\n',
     # table de regles en appels a dict, au niveau du module
     'REGLES = [dict(libelle="Règle", motifs=["z"])]\n',
+    # table de regles dont les valeurs sont des constantes du module
+    'L = "Règle"\nM = ["z"]\nREGLES = [{"libelle": L, "motifs": M}]\n',
+    # un schema dont une seule cle porte du texte
+    'TEXTE = Valeur(str)\nREGLES = [{"libelle": "Règle", "motifs": TEXTE}]\n',
 ], ids=["positionnel", "nomme", "liste", "dict", "constante", "dict_du_module", "f_chaine",
         "concatenation", "etoile", "constante_composee", "table_de_preference",
-        "table_de_regles", "table_de_regles_dict"])
+        "table_de_regles", "table_de_regles_dict", "table_de_constantes", "schema_avec_texte"])
 def test_le_detecteur_attrape_chaque_forme_de_regle_en_dur(source):
     """TEMOIN NEGATIF du detecteur : chaque forme de contournement est attrapee."""
     assert _preferences_en_dur(source), source
@@ -586,6 +595,13 @@ def test_le_detecteur_laisse_passer_une_regle_lue():
               "                       valeur=r.get('valeur', ''), motifs=list(r['motifs']))\n"
               "            for r in brut['affirmations_refusees']]\n")
     assert _preferences_en_dur(source) == []
+
+
+def test_le_detecteur_laisse_passer_un_schema_de_cles():
+    """TEMOIN POSITIF : la forme attendue d'une regle, sans aucune regle."""
+    assert _preferences_en_dur(
+        'TEXTE = Valeur(str)\nTEXTES = Liste(TEXTE)\n'
+        'SCHEMA = Table({"libelle": TEXTE, "valeur": TEXTE, "motifs": TEXTES})\n') == []
 
 
 def test_aucune_regle_d_affirmation_n_est_ecrite_dans_le_code():

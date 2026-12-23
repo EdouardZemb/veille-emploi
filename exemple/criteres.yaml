@@ -880,7 +880,6 @@ contrat:
 scoring:
   poids_description: 0.4
   seuil_interessant: 40
-  seuil_plancher: 15
   malus_donnees_partielles: -3
 
 langue_annonce:

@@ -30,27 +30,12 @@ import pytest
 from veille import config, scoring
 from veille.config import charger_criteres, normaliser
 from veille.models import Offre
+from veille.schema_config import mots_sans_accents
 
 RACINE = Path(__file__).resolve().parent.parent
 
-# Orthographes désaccentuées de mots qui en portent. Trouver l'une d'elles
-# dans un texte destiné à être lu, c'est le défaut.
-DESACCENTUES = (
-    "reglementee", "qualite", "donnees", "reperee", "eliminatoire",
-    "ELIMINATOIRE", "systeme", "systemes", "informatises", "developpement",
-    "ingenierie", "conformite", "teletravail", "genere", "generee",
-    "annoncee", "detectee", "validee", "differee", "ecartee", "completer",
-    "COMPLETER", "preparation", "interet", "VERIFIER", "verifier",
-    "experience", "publie", "metier", "maitrise", "geographique",
-    "imprecis", "interim", "region", "duree", "soiree",
-    "clientele", "plafonne", "securite", "precise", "indetermine", "exigee",
-    "bareme",
-)
-_MOTIF = re.compile(r"\b(" + "|".join(DESACCENTUES) + r")\b")
-
-
-def _fautes(texte: str) -> list[str]:
-    return sorted(set(m.group(1) for m in _MOTIF.finditer(texte)))
+# La règle vit dans le code : `veille config verifier` l'applique à toute configuration.
+_fautes = mots_sans_accents
 
 
 # --------------------------------------------------------------------------

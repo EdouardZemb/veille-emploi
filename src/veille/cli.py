@@ -812,7 +812,9 @@ def cmd_instantane(args: argparse.Namespace) -> int:
 
 
 def cmd_config(args: argparse.Namespace) -> int:
-    """`veille config verifier <dossier>` : 0 sain, 2 non sain, 64 usage."""
+    """`veille config verifier <dossier>` : 0 sain, 2 non sain, 64 usage.
+
+    Un avertissement ne change pas le code : il ne bloque jamais un déploiement."""
     def declarer(sp) -> None:
         sp.add_parser("verifier", add_help=False,
                       help="un dossier de configuration est-il sain ?").add_argument("dossier")
@@ -821,12 +823,15 @@ def cmd_config(args: argparse.Namespace) -> int:
     if a is None:
         return code
 
-    from . import config
+    from . import config, schema_config
 
     # `~` comme pour VEILLE_CONFIG : entre guillemets, le shell ne le développe pas.
-    problemes = config.verifier_dossier(Path(a.dossier).expanduser())
+    dossier = Path(a.dossier).expanduser()
+    problemes = config.verifier_dossier(dossier)
     for probleme in problemes:
         print(probleme, file=sys.stderr)
+    for avertissement in schema_config.avertissements(dossier, problemes):
+        print(f"avertissement : {avertissement}", file=sys.stderr)
     if problemes:
         return 2
     print("sain")

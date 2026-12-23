@@ -45,7 +45,7 @@ La ligne de commande, `veille`, sur toute console (`veille --help` les liste tou
 - `veille servir` : la console, sur `127.0.0.1:8460` par défaut.
 - `veille collecter` (tous les collecteurs ; `--source courriel --jours 3` pour une seule) et `veille rescorer` (après un changement de critères) : ils refusent sans configuration désignée, puisqu'ils noteraient les offres avec l'exemple.
 - `veille etat` : le résumé de la base. Sa ligne `notification` dit si le push et le repli mail ont échoué.
-- `veille config verifier <dossier>` : la configuration est-elle saine ? 0, 2 ou 64.
+- `veille config verifier <dossier>` : la configuration est-elle saine ? 0, 2 ou 64. Un avertissement (une clé inconnue, une valeur mal formée, un libellé sans accents) ne change pas ce code.
 - `veille tester-sources`, `veille tester-mail`, `veille tester-notification [--envoyer]` et `veille kit` : ce qui marche déjà et ce qui attend une action, source par source ; le canal IMAP, étape par étape ; le push et le repli mail ; ce qui partirait dans un dossier.
 - `veille lien` : un lien à usage unique (24 h) pour enregistrer une passkey. `veille passkeys` les liste, et `--retirer <n°>` révoque celle d'un appareil perdu.
 
@@ -68,7 +68,7 @@ La ligne de commande, `veille`, sur toute console (`veille --help` les liste tou
 
 Les invariants communs sont dans `docs/modele/essentiel.md`. Ceux-ci sont propres au projet.
 
-1. **On normalise pour comparer, jamais pour écrire.** Ce qui part chez un recruteur garde ses accents : les libellés d'un fichier de critères sont accentués (ceux de `exemple/criteres.yaml`, que `tests/test_accents.py` garde), et les fixtures de `tests/test_assemblage.py` le sont aussi depuis le correctif du 15/10. Les libellés de la configuration d'une instance, aucun test ne les garde : la suite ne la lit pas, et `veille config verifier` ne les contrôle pas (`docs/pistes.md`).
+1. **On normalise pour comparer, jamais pour écrire.** Ce qui part chez un recruteur garde ses accents : les libellés d'un fichier de critères sont accentués (ceux de `exemple/criteres.yaml`, que `tests/test_accents.py` garde), et les fixtures de `tests/test_assemblage.py` le sont aussi depuis le correctif du 15/10. Les libellés de la configuration d'une instance, aucun test ne les garde, puisque la suite ne la lit pas : `veille config verifier` avertit de ceux qui paraissent privés de leurs accents, sans refuser.
 2. **Enregistrer n'est jamais bloqué ; envoyer peut l'être.** Un éditeur qui refuse de sauvegarder un texte intermédiaire est inutilisable, à plus forte raison au téléphone (`src/veille/porte.py`).
 3. **Un contrôle qui n'a pas pu tourner est `indisponible`, jamais `ok`.** Un vert sans vérification trompe au moment précis où l'on s'y fie (`src/veille/porte.py`).
 4. **Un retour arrière est une nouvelle version, jamais une suppression.** Ce qu'on remplace entre d'abord dans l'historique : écrasé à chaque affinement, l'ancien `lettre-assemblee.md` a fait restaurer un texte écrit par le modèle.
