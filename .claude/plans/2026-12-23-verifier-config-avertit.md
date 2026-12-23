@@ -14,7 +14,7 @@
 - `src/veille/cli.py:827` — `config.verifier_dossier(` — son seul appelant hors des tests ; la commande rend 2 dès qu'il y a un refus
 - `deploiement/lib.sh:544` — `sortie="$(docker run` — la chaîne ne capture que la sortie standard : la sortie d'erreur va au journal de l'unité, sans être jugée
 - `deploiement/lib.sh:548` — `code 0` — seul le code décide de la conformité
-- `scripts/modele/verifier_donnees.py:364` — `r.stdout + r.stderr` — la CI du dépôt de données montre les deux sorties, code 0 compris
+- `scripts/modele/verifier_donnees.py:364` — `r.stdout + r.stderr` — la CI du dépôt de données capture les deux sorties, et ne les montre pas au code 0 : un avertissement ne s'y voit pas
 - `src/veille/scoring.py:406` — `suisse_teletravail_complet` — une autre valeur que les trois connues n'écarte ni ne signale, en silence
 - `src/veille/scoring.py:568` — `disponibles.get(ch, "")` — un champ d'atout inconnu se lit comme vide ; le contrat s'y nomme `contrat`
 - `src/veille/scoring.py:740` — `getattr(offre, nom, "")` — un champ d'éliminatoire est un attribut de l'offre ; le contrat s'y nomme `type_contrat`
@@ -25,16 +25,16 @@
 
 ## Outils et cas limites
 
-- PyYAML — une section vide rend `None`, et `oui`/`non` ou un nombre peuvent être des clés qui ne sont pas des chaînes — `test_une_section_vide_de_sources_yaml_n_avertit_pas` et le cas `contrat.68` de `test_une_cle_inconnue_se_dit_a_chaque_niveau`
+- PyYAML — une section vide rend `None`, `non` est une chaîne (donc vraie pour le code), un nombre peut être une clé, et une date impossible lève `ValueError` — `test_une_section_vide_de_sources_yaml_n_avertit_pas`, le cas `mise_en_attente` de `test_une_valeur_sans_effet_ou_mal_formee_se_dit`, le cas `contrat.68` de `test_une_cle_inconnue_se_dit_a_chaque_niveau` et `test_une_date_impossible_est_un_refus`
 - `isinstance` — `True` est un entier en Python — le cas `contrat.cdi_bonus` de `test_une_valeur_sans_effet_ou_mal_formee_se_dit`
 - `re`, `\b` — un accent décomposé suit la lettre nue, et la limite de mot passe entre les deux — `test_un_accent_decompose_reste_un_accent`
 
 ## Effets cherchés
 
-- des lignes de plus sur la sortie d'erreur, code 0 — la sonde de prod, la CI du code (`exemple/`) et celle des données — `test_un_dossier_qui_n_a_que_des_avertissements_reste_sain`, et la lecture de `deploiement/lib.sh` ci-dessus
+- des lignes de plus sur la sortie d'erreur, code 0 — le journal de la sonde de prod, et celui de la CI du code (`exemple/`) ; la CI des données les tait au code 0, et la documentation dit où les lire — `test_un_dossier_qui_n_a_que_des_avertissements_reste_sain`, et la lecture de `deploiement/lib.sh` ci-dessus
 - une clé que le code se met à lire doit entrer dans la liste — tout lot suivant qui ajoute un critère — `test_l_exemple_ne_donne_aucun_avertissement` et `test_les_extraits_de_la_documentation_ne_donnent_aucun_avertissement`, si le lot l'écrit dans l'exemple ou la documentation ; dans l'autre sens, `test_chaque_cle_connue_est_encore_lue_par_le_code`
-- la règle des accents lue sans égard à la casse — `tests/test_accents.py`, dont la liste des messages s'appuie sur celle des libellés — la suite de ce fichier
-- un schéma de clés sans texte passe le détecteur des règles en dur — tout module de `src/` — deux témoins négatifs de plus, `table_de_constantes` et `schema_avec_texte`, et un témoin positif
+- la règle des accents lue sans égard à la casse, et sans les mots justes sans accent (« publie », « plafonne ») — `DESACCENTUES_DES_MESSAGES` de `tests/test_accents.py`, qui s'appuie sur elle en respectant la casse — cette liste garde en propre les formes en capitales et ces deux mots ; un mutant « VERIFIER » dans `cli.py`
+- `schema_config.py` a la forme d'une table de règles — le détecteur des règles en dur, qui reste entier — ce seul module est exempté, par son nom, et pour ce seul constat
 - `seuil_plancher` quitte l'exemple — une instance qui le porte encore — un avertissement, sans refus
 
 ## Revues
@@ -48,13 +48,13 @@
 
 - [ ] Les tests d'abord, `tests/test_avertissements_config.py`, sur des copies de l'exemple. Ils échouent.
 - [ ] `schema_config.py` : les formes, les deux schémas, le parcours, les renvois entre sections (un contexte à ignorer, un niveau de langue), les accents.
-- [ ] `tests/test_accents.py` lit la liste du code ; le détecteur de `tests/test_porte.py` distingue un schéma d'une règle, avec ses témoins.
+- [ ] `tests/test_accents.py` lit la liste du code ; le test de `tests/test_porte.py` exempte le schéma, par son nom ; le code se pose sur `principal` après `veille-emploi#46`, qui a touché ces tests.
 - [ ] Vérification : ces trois fichiers, puis des mutants à la main, chacun tué.
 
 ### Tâche 2 : la commande et la documentation
 
 - [ ] Les tests d'abord : code 0 et « sain » avec des avertissements, un refus qui reste un refus et n'est pas répété, un contrôle qui tombe sans faire tomber la commande.
-- [ ] `cmd_config` imprime les avertissements ; `seuil_plancher` quitte l'exemple.
+- [ ] `cmd_config` imprime les avertissements ; `seuil_plancher` quitte l'exemple ; une date impossible devient un refus lisible, au lieu de faire tomber la commande.
 - [ ] `docs/CRITERES.md`, `docs/exploitation.md` et `CLAUDE.md` à jour ; les deux pistes sortent de `docs/pistes.md`.
 - [ ] Vérification : la suite entière.
 
