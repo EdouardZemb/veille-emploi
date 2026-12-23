@@ -7,6 +7,11 @@
 # seule, /tmp en mémoire, tout l'état dans /donnees. La version vient de l'environnement
 # (VEILLE_EMPLOI_VERSION), jamais de l'image.
 
+# uv installe le verrou (uv.lock). Il n'est que monté le temps d'un RUN : il n'entre pas dans
+# l'image. Sa version est celle de Dependabot, qui écrit le verrou, au 2026-12-23 ; empreinte de
+# l'index multi-architecture, que Dependabot fait monter comme celle de Python.
+FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+
 # python:3.13-slim (Python 3.13.18), résolue le 2026-10-28 ; empreinte de l'index
 # multi-architecture. Dependabot la fait monter (.github/dependabot.yml).
 FROM python:3.13-slim@sha256:2d44738ebf4ce5f63b9d9ea871e9c7cfdc0426f7b0c97cac915fd88ded1d86bb
@@ -20,15 +25,26 @@ RUN apt-get update \
         fonts-dejavu-core tzdata \
     && rm -rf /var/lib/apt/lists/*
 
+# Les dépendances, aux versions et aux empreintes de uv.lock, celles que la CI teste (job
+# verifier). Avant le code : leur couche ne se rejoue que si pyproject.toml ou uv.lock change.
+# --locked : un verrou en retard sur pyproject.toml fait échouer la construction. --inexact :
+# l'environnement est le Python de l'image, uv n'y retire rien (pip y est).
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    UV_PROJECT_ENVIRONMENT=/usr/local \
+    uv sync --locked --inexact --extra pdf --no-install-project --no-cache --compile-bytecode
+
 # Le dépôt, moins ce que .dockerignore écarte (les secrets, les données, les outils du poste),
 # installé en mode éditable : config.RACINE vaut /app, où la console lit exemple/ (sa configuration
 # par défaut) et le jeu factice du staging (factice/). La configuration personnelle vit au dépôt
 # de données et n'entre pas dans l'image : la console lit /config quand il est monté et non vide.
 # Le code reste à root, en lecture seule pour l'uid 1000.
 # compileall : la racine est en lecture seule, Python ne pourrait pas y écrire ses .pyc.
-WORKDIR /app
 COPY . .
-RUN pip install --no-cache-dir -e ".[pdf]" \
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    UV_PROJECT_ENVIRONMENT=/usr/local \
+    uv sync --locked --inexact --extra pdf --no-cache \
     && python -m compileall -q src
 
 # /donnees, à l'uid 1000 : en CI, le volume anonyme (`-v /donnees`) en hérite ; en production,
