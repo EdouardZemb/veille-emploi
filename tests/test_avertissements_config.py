@@ -352,6 +352,16 @@ def test_une_section_refusee_par_ce_qui_lui_manque_n_est_pas_repetee(copie):
     assert schema_config.avertissements(copie, refus) == []
 
 
+def test_un_refus_sur_un_nom_voisin_ne_tait_rien(copie):
+    """`mobile-web` commence comme `mobile` : le refus de l'un ne vaut pas pour l'autre."""
+    _modifier(copie, lambda c: c["atouts"].update(
+        {"mobile": "x", "mobile-web": {"motifs": "x"}}))
+    refus = config.verifier_dossier(copie)
+    assert any("atouts.mobile-web.motifs" in r for r in refus)
+    assert "criteres.yaml : atouts.mobile : une table est attendue" in \
+        schema_config.avertissements(copie, refus)
+
+
 def test_un_refus_sous_une_cle_inconnue_ne_la_tait_pas(copie):
     _modifier(copie, lambda c: c.update(zzz={"motifs": "x"}))
     refus = config.verifier_dossier(copie)

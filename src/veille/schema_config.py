@@ -112,7 +112,7 @@ _FORMULE = Table({"fr": LISIBLE, "en": TEXTE})
 # Un atout lit le contrat sous `contrat` (`scoring._regle_atouts`), un éliminatoire sous le
 # nom de l'attribut de l'offre, `type_contrat` (`scoring._texte_des_champs`).
 _CHAMPS_D_ATOUT = Liste(_parmi("titre", "employeur", "lieu", "description", "contrat"))
-# N'importe quel attribut texte de l'offre y est lu : on propose les plus utiles, on admet tout.
+# N'importe quel attribut texte de l'offre y est lu : on propose les plus utiles, on admet les autres.
 _TEXTES_DE_L_OFFRE = tuple(c.name for c in fields(Offre) if str(c.type).startswith("str"))
 _CHAMPS_D_OFFRE = Liste(_parmi("titre", "employeur", "lieu", "description", "type_contrat",
                                admis=("texte_complet", *_TEXTES_DE_L_OFFRE)))
@@ -342,7 +342,7 @@ def _deja_refuse(avertissement: str, refus: list[str]) -> bool:
     """Vrai si un refus nomme déjà le chemin de cet avertissement. Une section qui n'est pas
     une table est refusée par ce qui lui manque : le refus nomme alors un chemin sous elle."""
     fichier, chemin = avertissement.split(" : ")[:2]
-    suite = r"(?!\w)" if avertissement.endswith("une table est attendue") else r"(?![\w.\[])"
+    suite = r"(?=[ .\[])" if avertissement.endswith("une table est attendue") else "(?= )"
     motif = re.compile(rf"{re.escape(fichier)} : {re.escape(chemin)}{suite}")
     return any(motif.search(r) for r in refus)
 
