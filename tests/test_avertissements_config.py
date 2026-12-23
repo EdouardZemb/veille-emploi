@@ -46,7 +46,7 @@ def test_l_exemple_ne_donne_aucun_avertissement():
     assert schema_config.avertissements(EXEMPLE) == []
 
 
-def test_les_extraits_de_la_documentation_ne_donnent_aucune_cle_inconnue():
+def test_les_extraits_de_la_documentation_ne_donnent_aucun_avertissement():
     """Une clé documentée est une clé connue : la documentation et la liste vont ensemble."""
     texte = (RACINE / "docs" / "CRITERES.md").read_text(encoding="utf-8")
     lus = 0
@@ -59,9 +59,7 @@ def test_les_extraits_de_la_documentation_ne_donnent_aucune_cle_inconnue():
         if not isinstance(brut, dict) or not set(brut) <= set(schema_config.CRITERES.cles):
             continue
         lus += 1
-        inconnues = [a for a in schema_config.ecarts(brut, schema_config.CRITERES, "criteres.yaml")
-                     if "clé inconnue" in a]
-        assert inconnues == [], bloc
+        assert schema_config.ecarts(brut, schema_config.CRITERES, "criteres.yaml") == [], bloc
     assert lus >= 10, "la plupart des extraits doivent être lus"
 
 
