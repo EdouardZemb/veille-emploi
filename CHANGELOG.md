@@ -4,6 +4,7 @@
 
 ## Depuis v0.5.0, sans étiquette
 
+- **Le contrôle des copies** (`veille-emploi#50`, clos le 23/12/2026 ; le plan par `veille-emploi#54`, le code par `veille-emploi#57`). Le job `verifier` refuse toute copie d'au moins 10 lignes et 50 jetons dans le code et les tests (`scripts/copies.py`), et les sept copies trouvées sont retirées. L'issue « Au prochain passage » (`veille-emploi#51`) recueille les petites suites des lots. Les deux habitudes viennent du dépôt `ancrage`. Rien ne change dans la console.
 - **`veille config verifier` avertit** (`veille-emploi#52`, clos le 23/12/2026 ; le plan par `veille-emploi#55`, le code par `veille-emploi#59`). La commande disait « sain » d'une configuration dont une clé mal tapée, une section mal formée ou un libellé sans accents n'avait aucun effet, ou un mauvais. Elle le dit désormais, par une ligne `avertissement : …` sur la sortie d'erreur, et son code de sortie ne change pas : un avertissement ne bloque aucun déploiement (`docs/CRITERES.md`). Ce qu'elle connaît est écrit dans `src/veille/schema_config.py`, que `tests/test_avertissements_config.py` garde. Deux réglages que le code ne lisait plus, `scoring.seuil_plancher` et `zone_inconnue_poids`, ont quitté l'exemple.
 
 ## v0.5.0 — 2026-11-22 : la fin du mode systemd
