@@ -235,12 +235,12 @@ def test_preparer_note_le_destinataire_de_la_lettre(connecte, monkeypatch):
     assert dossier.lire_note_destinataire(repertoire) == DESTINATAIRE
     assert d["dossier"]["destinataire_lettre"] == DESTINATAIRE
     assert d["dossier"]["destinataire"] == DESTINATAIRE
-    assert d["dossier"]["avertissements"] == []
+    assert preparation.ECART_DESTINATAIRE not in d["dossier"]["avertissements"]
     paquets = sorted(repertoire.glob("*.zip"))
     assert len(paquets) == 2
     for paquet in paquets:
         with zipfile.ZipFile(paquet) as z:
-            assert not [n for n in z.namelist() if n.endswith(".json")], paquet.name
+            assert not [n for n in z.namelist() if n.endswith((".json", ".en-cours"))], paquet.name
     assert lettre.NOM_DESTINATAIRE not in [p["fichier"] for p in d["dossier"]["pieces"]]
     [ligne] = [x for x in documents.lister_dossiers() if x["dossier"] == repertoire.name]
     assert ligne["fichiers"]
@@ -288,11 +288,162 @@ def test_une_generation_en_echec_n_ecrit_pas_de_note(connecte, monkeypatch):
     assert (repertoire / lettre.NOM_LETTRE).read_text(encoding="utf-8") != "Lettre inventée d'avant."
     assert _paquet(repertoire).read_bytes() == paquet_avant
     assert not (repertoire / lettre.NOM_DESTINATAIRE).exists()
-    [version] = lettre.versions(repertoire)
-    assert lettre.texte_de_version(repertoire, version.numero) == "Lettre inventée d'avant."
-    # Revenu sur « Dossier prêt » : aucun destinataire affirmé, aucun écart inventé.
+    versions = lettre.versions(repertoire)
+    assert [v.etiquette for v in versions] == ["assemblee", "avant-regeneration"]
+    assert lettre.texte_de_version(repertoire, 2) == "Lettre inventée d'avant."
+    # Revenu sur « Dossier prêt » : aucun destinataire affirmé, aucun écart inventé, et le
+    # dossier se dit inachevé.
     d = _preparer(connecte, offre_id).json()
     assert d["etape"] == "pret"
     assert d["dossier"]["destinataire_lettre"] is None
     assert d["dossier"]["destinataire"]["contact_nom"] == AUTRE_NOM
-    assert d["avertissements"] == []
+    assert d["avertissements"][0] == preparation.DOSSIER_INACHEVE
+    assert preparation.ECART_DESTINATAIRE not in d["avertissements"]
+
+
+# --------------------------------------------------------------------------
+# « Revenir à la version assemblée », sur le vrai `generer`
+# --------------------------------------------------------------------------
+
+AFFINEE_1 = "Lettre inventée, affinée une fois."
+AFFINEE_2 = "Lettre inventée, affinée deux fois."
+
+
+def _affiner(client, offre_id, texte: str) -> None:
+    """Une proposition de l'affinement, relue puis gardée."""
+    (_repertoire(offre_id) / lettre.NOM_PROPOSITION).write_text(texte, encoding="utf-8")
+    r = client.post(f"/api/offres/{offre_id}/affiner/appliquer")
+    assert r.status_code == 200
+    assert _lire_lettre(offre_id) == texte
+
+
+def _revenir(client, offre_id) -> None:
+    assert client.post(f"/api/offres/{offre_id}/affiner/annuler").status_code == 200
+
+
+def _lire_lettre(offre_id) -> str:
+    return (_repertoire(offre_id) / lettre.NOM_LETTRE).read_text(encoding="utf-8")
+
+
+def test_revenir_apres_une_regeneration_rend_la_lettre_regeneree(connecte):
+    """La lettre d'avant la régénération, avec son ancien destinataire, ne revient pas."""
+    offre_id = _offre(**DESTINATAIRE)
+    _preparer(connecte, offre_id, forcer=True)
+    _affiner(connecte, offre_id, AFFINEE_1)
+    # Le gabarit de l'exemple ne nomme pas le recruteur : le lieu distingue les deux lettres.
+    db.maj_champs(offre_id, contact_nom=AUTRE_NOM)
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET lieu = 'Exempleville-Neuve' WHERE id = ?", (offre_id,))
+    assert _preparer(connecte, offre_id, regenerer=True).json()["etape"] == "pret"
+    regeneree = _lire_lettre(offre_id)
+    assert "Exempleville-Neuve" in regeneree
+    # Juste après la régénération, puis après un affinement de la lettre neuve.
+    _revenir(connecte, offre_id)
+    assert _lire_lettre(offre_id) == regeneree
+    _affiner(connecte, offre_id, AFFINEE_2)
+    _revenir(connecte, offre_id)
+    assert _lire_lettre(offre_id) == regeneree
+    # La lettre rendue est celle de la note : « Dossier prêt » dit toujours à qui.
+    assert dossier.lire_note_destinataire(_repertoire(offre_id)) == {
+        **DESTINATAIRE, "contact_nom": AUTRE_NOM}
+
+
+def test_revenir_apres_deux_affinements_rend_la_lettre_assemblee(connecte):
+    """Par la route : le premier affinement ne prend pas l'étiquette `assemblee`."""
+    offre_id = _offre()
+    _preparer(connecte, offre_id, forcer=True)
+    assemblee = _lire_lettre(offre_id)
+    _affiner(connecte, offre_id, AFFINEE_1)
+    _affiner(connecte, offre_id, AFFINEE_2)
+    _revenir(connecte, offre_id)
+    assert _lire_lettre(offre_id) == assemblee
+    textes = [lettre.texte_de_version(_repertoire(offre_id), v.numero)
+              for v in lettre.versions(_repertoire(offre_id))]
+    assert {assemblee, AFFINEE_1, AFFINEE_2} <= set(textes)
+
+
+def test_revenir_a_un_texte_d_avant_la_regeneration_retire_la_note(connecte):
+    """Un dossier régénéré par une version d'avant ce lot : son historique ne porte pas la
+    lettre régénérée. Le texte rendu est plus ancien que la note, qui part."""
+    offre_id = _offre(**DESTINATAIRE)
+    _preparer(connecte, offre_id, forcer=True)
+    repertoire = _repertoire(offre_id)
+    shutil.rmtree(repertoire / lettre.NOM_HISTORIQUE, ignore_errors=True)
+    lettre.historiser(repertoire, "assemblee")
+    lettre.historiser(repertoire, preparation.ETIQUETTE_REGENERATION)
+    assert dossier.lire_note_destinataire(repertoire) == DESTINATAIRE
+    _revenir(connecte, offre_id)
+    assert dossier.lire_note_destinataire(repertoire) is None
+
+
+def test_revenir_par_l_ancien_fichier_retire_la_note(connecte):
+    """Sans version `assemblee`, `lettre-assemblee.md` ne dit pas de quel destinataire il est."""
+    offre_id = _offre(**DESTINATAIRE)
+    _preparer(connecte, offre_id, forcer=True)
+    repertoire = _repertoire(offre_id)
+    shutil.rmtree(repertoire / lettre.NOM_HISTORIQUE, ignore_errors=True)
+    (repertoire / lettre.NOM_ASSEMBLEE).write_text("Lettre inventée ancienne.", encoding="utf-8")
+    _revenir(connecte, offre_id)
+    assert _lire_lettre(offre_id) == "Lettre inventée ancienne."
+    assert dossier.lire_note_destinataire(repertoire) is None
+
+
+def test_un_dossier_inacheve_se_dit_jusqu_a_la_regeneration_reussie(connecte, monkeypatch):
+    """Le vrai `generer` casse avant le paquet : au retour, « Dossier prêt » le dit, et se tait
+    une fois le dossier refait."""
+    offre_id = _offre()
+    d = _preparer(connecte, offre_id, forcer=True).json()
+    assert preparation.DOSSIER_INACHEVE not in d["avertissements"]
+    repertoire = _repertoire(offre_id)
+    assert not (repertoire / lettre.NOM_GENERATION).exists()
+    with monkeypatch.context() as m:
+        m.setattr(entretien, "preparer", lambda *_, **__: 1 / 0)
+        assert _preparer(connecte, offre_id, regenerer=True).json()["etape"] == "echec"
+    d = _preparer(connecte, offre_id).json()
+    assert d["avertissements"][0] == preparation.DOSSIER_INACHEVE
+    d = _preparer(connecte, offre_id, regenerer=True).json()
+    assert preparation.DOSSIER_INACHEVE not in d["avertissements"]
+    assert not (repertoire / lettre.NOM_GENERATION).exists()
+
+
+def test_un_retour_refuse_garde_la_note(connecte):
+    """Une proposition jamais gardée, dans un dossier sans historique : 404, et rien ne change."""
+    offre_id = _offre(**DESTINATAIRE)
+    _preparer(connecte, offre_id, forcer=True)
+    repertoire = _repertoire(offre_id)
+    shutil.rmtree(repertoire / lettre.NOM_HISTORIQUE)
+    avant = _lire_lettre(offre_id)
+    assert connecte.post(f"/api/offres/{offre_id}/affiner/annuler").status_code == 404
+    assert _lire_lettre(offre_id) == avant
+    assert dossier.lire_note_destinataire(repertoire) == DESTINATAIRE
+
+
+def test_sans_historique_le_premier_affinement_range_la_lettre_assemblee(connecte):
+    """Un dossier d'avant ce lot, jamais régénéré."""
+    offre_id = _offre()
+    _preparer(connecte, offre_id, forcer=True)
+    repertoire = _repertoire(offre_id)
+    shutil.rmtree(repertoire / lettre.NOM_HISTORIQUE)
+    assemblee = _lire_lettre(offre_id)
+    _affiner(connecte, offre_id, AFFINEE_1)
+    _affiner(connecte, offre_id, AFFINEE_2)
+    assert [v.etiquette for v in lettre.versions(repertoire)] == ["assemblee", "affinee", "affinee"]
+    _revenir(connecte, offre_id)
+    assert _lire_lettre(offre_id) == assemblee
+
+
+def test_une_copie_d_avant_regeneration_ne_dit_pas_ce_qu_est_la_lettre(connecte):
+    """Un dossier d'avant ce lot, régénéré deux fois : la lettre courante n'est connue que sous
+    `avant-regeneration`. L'affinement la range sous `assemblee`, et le retour la rend."""
+    offre_id = _offre()
+    _preparer(connecte, offre_id, forcer=True)
+    repertoire = _repertoire(offre_id)
+    courante = _lire_lettre(offre_id)
+    shutil.rmtree(repertoire / lettre.NOM_HISTORIQUE)
+    (repertoire / lettre.NOM_LETTRE).write_text("Lettre inventée ancienne.", encoding="utf-8")
+    lettre.historiser(repertoire, "assemblee")
+    (repertoire / lettre.NOM_LETTRE).write_text(courante, encoding="utf-8")
+    lettre.historiser(repertoire, preparation.ETIQUETTE_REGENERATION)
+    _affiner(connecte, offre_id, AFFINEE_1)
+    _revenir(connecte, offre_id)
+    assert _lire_lettre(offre_id) == courante

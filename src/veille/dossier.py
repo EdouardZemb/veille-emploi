@@ -85,6 +85,21 @@ AVERTISSEMENT_KIT_PROVISOIRE = (
     "de ton CV maitre. Pointe VEILLE_KIT sur le vrai kit des qu'il est livre."
 )
 
+# Ce qui manque à l'envoi. `generer` le dit en générant, et `preparation.dossier_pret` à chaque
+# ouverture, d'après le dossier : les mêmes phrases, pour ne pas les montrer deux fois.
+AVERTISSEMENT_AUCUN_CV = "Aucun CV PDF retenu pour cette offre : à vérifier avant envoi."
+AVERTISSEMENT_PAQUET_VIDE = (
+    "Le paquet d'envoi est VIDE : aucune pièce en PDF. Il manque au "
+    "moins ton CV — exporte-le et dépose-le dans le kit."
+)
+
+
+def avertissement_marqueurs(nombre: int) -> str:
+    return (
+        f"{nombre} marqueur(s) encore à compléter dans la lettre : ils sont surlignés en "
+        f"rouge dans le PDF."
+    )
+
 
 @dataclass
 class ResultatDossier:
@@ -681,6 +696,28 @@ def regenerer_pdf(repertoire) -> dict[str, Any]:
     return {"ok": True, "marqueurs_restants": r.marqueurs_restants}
 
 
+def marquer_inacheve(repertoire: Path) -> None:
+    """Une génération commence : le dossier se dit inachevé jusqu'à `marquer_acheve`. Sans
+    dossier sur le disque, rien à marquer."""
+    if Path(repertoire).is_dir():
+        (Path(repertoire) / lettre.NOM_GENERATION).touch()
+
+
+def marquer_acheve(repertoire: Path) -> None:
+    if Path(repertoire).is_dir():
+        (Path(repertoire) / lettre.NOM_GENERATION).unlink(missing_ok=True)
+
+
+def marqueurs_restants(repertoire: Path) -> int:
+    """Les marqueurs que la lettre du dossier laisse à compléter ; 0 sans lettre."""
+    from . import rendu
+
+    source = Path(repertoire) / lettre.NOM_LETTRE
+    if not source.exists():
+        return 0
+    return rendu.compter_marqueurs(source.read_text(encoding="utf-8"))
+
+
 def chemin_du_dossier(offre: Mapping[str, Any]) -> Path | None:
     """Ou est le dossier de cette offre, sur cette machine ?
 
@@ -743,6 +780,9 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
             repertoire.chmod(0o700)
         except OSError:
             pass  # Windows
+    # Des ici, et jusqu'au bout, le dossier est inacheve : une panne, ou un
+    # processus tue, laisse ce fichier, et « Dossier prêt » le dit.
+    marquer_inacheve(cible)
     # La note du destinataire d'une generation precedente (le meme jour, le meme
     # dossier) ne decrit plus la lettre des que celle-ci se reecrit : elle part
     # d'abord, et ne revient qu'a la fin d'une generation complete. Une generation
@@ -838,7 +878,7 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
             f"Plus › Documents si on te la demande : {', '.join(manuelles)}"
         )
     if not any(f.lower().endswith(".pdf") for f in fichiers):
-        avertissements.append("Aucun CV PDF retenu pour cette offre : à vérifier avant envoi.")
+        avertissements.append(AVERTISSEMENT_AUCUN_CV)
 
     # --- 3. Fiche de l'offre, pour preparer l'entretien ------------------
     explication = offre.get("explication") or []
@@ -886,10 +926,7 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
             pieces_envoi.append(rendu_lettre.chemin.name)
             if rendu_lettre.marqueurs_restants:
                 avertissements.append(
-                    f"{rendu_lettre.marqueurs_restants} marqueur(s) encore à "
-                    f"compléter dans la lettre : ils sont surlignés en rouge "
-                    f"dans le PDF."
-                )
+                    avertissement_marqueurs(rendu_lettre.marqueurs_restants))
         else:
             avertissements.append(rendu_lettre.message)
 
@@ -936,15 +973,13 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
             z.write(cible / f, arcname=rendu.nom_pour_envoi(f))
 
     if not pieces_envoi:
-        avertissements.append(
-            "Le paquet d'envoi est VIDE : aucune piece en PDF. Il manque au "
-            "moins ton CV — exporte-le et depose-le dans le kit."
-        )
+        avertissements.append(AVERTISSEMENT_PAQUET_VIDE)
 
     # La generation est complete : la lettre, s'il y en a une, est faite de ces
     # champs. Sans gabarit, aucune lettre n'a ete ecrite, et aucune note.
     if gabarit_lettre:
         ecrire_note_destinataire(cible, offre)
+    marquer_acheve(cible)
 
     return ResultatDossier(
         chemin=cible,

@@ -29,6 +29,19 @@ NOM_DOSSIER = "2026-11-13_societe-inventee_poste-invente"
 # Le dossier que la même offre reçoit un autre jour : `generer` le date du jour.
 NOM_AUTRE_JOUR = "2026-11-14_societe-inventee_poste-invente"
 GABARIT = "lettre_inventee.md"
+# Les pièces d'un paquet complet, dans l'ordre de leur nom d'envoi : le CV, puis la lettre.
+LETTRE_PDF = f"{rendu.prefixe()}-Lettre-de-motivation.pdf"
+COMPLET = ("cv.fr.pdf", LETTRE_PDF)
+AUCUN_CV = "Aucun CV PDF retenu pour cette offre : à vérifier avant envoi."
+AUCUNE_LETTRE = "Aucune lettre dans le paquet d'envoi : à vérifier avant envoi."
+PAQUET_VIDE = (
+    "Le paquet d'envoi est VIDE : aucune pièce en PDF. Il manque au moins ton CV — exporte-le et "
+    "dépose-le dans le kit."
+)
+INACHEVE = (
+    "Dossier inachevé : la dernière génération n'est pas allée au bout, et la lettre et le zip "
+    "peuvent ne pas se correspondre. Touche « Régénérer le dossier » avant d'envoyer."
+)
 AVERTISSEMENTS_GENERES = ["Avertissement inventé de la génération."]
 RAISON = "raison inventée"
 
@@ -107,7 +120,8 @@ class Voisins:
         self.lettre_avant_la_panne = False
         self.nom_dossier = NOM_DOSSIER
         self.texte_lettre = "Lettre générée inventée."
-        self.pieces = ["cv.fr.pdf"]
+        self.pieces = list(COMPLET)
+        self.gabarit = GABARIT
         self.appels: dict[str, list] = {
             "politique": [], "verifier_cadence": [], "recuperer": [], "evaluer": [], "generer": [],
         }
@@ -153,7 +167,7 @@ class Voisins:
         return dossier.ResultatDossier(
             chemin=cible,
             fichiers=["lettre-de-motivation.md", *self.pieces],
-            gabarit_lettre=GABARIT,
+            gabarit_lettre=self.gabarit,
             kit_provisoire=True,
             avertissements=list(AVERTISSEMENTS_GENERES),
             pieces_envoi=[rendu.nom_pour_envoi(p) for p in self.pieces],
@@ -227,7 +241,7 @@ def _verifier_etape(e, **attendu) -> None:
 
 
 def _dossier_attendu(
-    pieces=("cv.fr.pdf",), avertissements=(), nom=NOM_DOSSIER, note=DESTINATAIRE_VIDE,
+    pieces=COMPLET, avertissements=(), nom=NOM_DOSSIER, note=DESTINATAIRE_VIDE,
 ) -> dict:
     """`note` : le destinataire de la note du dossier, celle qu'écrit le faux `generer` ; None
     pour un dossier sans note."""
@@ -505,7 +519,7 @@ def _alerte(voisins) -> str:
 @pytest.mark.filterwarnings("ignore:Duplicate name")
 def test_l_alerte_eliminatoire_du_texte_colle_se_dit(voisins):
     # Deux pièces au même nom d'envoi : l'avertissement de `dossier_pret` vient en dernier.
-    voisins.pieces = ["cv.fr.pdf", "cv-ancien.fr.pdf"]
+    voisins.pieces = ["cv.fr.pdf", "cv-ancien.fr.pdf", LETTRE_PDF]
     offre_id = _au_dessus_du_seuil()
     e = preparation.preparer(offre_id, texte=_texte(400, GRAINE_ASTREINTE))
     # Le statut s'écrit avant le texte : l'éliminatoire n'écarte pas l'offre. Écrit après, il
@@ -741,7 +755,7 @@ def _dossier_note(**base):
     """Un dossier sur le disque, sa note écrite d'après la base `base`, comme `generer` la
     laisse."""
     offre_id, repertoire = _dossier_sur_disque(
-        ["cv.fr.pdf"], paquet=[rendu.nom_pour_envoi("cv.fr.pdf")],
+        COMPLET, paquet=[rendu.nom_pour_envoi(f) for f in COMPLET],
     )
     if base:
         db.maj_champs(offre_id, **base)
@@ -788,7 +802,7 @@ def test_une_lettre_sans_destinataire_et_une_base_qui_en_a_un():
 
 def test_sans_note_le_dossier_pret_n_affirme_aucun_destinataire():
     """Un dossier d'avant le lot 2, déjà en prod : rien ne dit ce que porte sa lettre."""
-    offre_id, _ = _dossier_sur_disque(["cv.fr.pdf"], paquet=[rendu.nom_pour_envoi("cv.fr.pdf")])
+    offre_id, _ = _dossier_existant()
     db.maj_champs(offre_id, **ADRESSEE)
     d = preparation.dossier_pret(db.lire_offre(offre_id))
     assert d["destinataire_lettre"] is None
@@ -892,8 +906,8 @@ def test_l_ecart_du_destinataire_suit_l_alerte_puis_les_doublons(voisins):
         f"nom, {nom} : le recruteur n'en recevra qu'une. Renomme les autres dans le kit."
     )
     assert e.etape == "pret"
-    assert e.dossier["avertissements"] == [doublon, ECART]
-    assert e.avertissements == [_alerte(voisins), doublon, ECART]
+    assert e.dossier["avertissements"] == [AUCUN_CV, doublon, ECART]
+    assert e.avertissements == [_alerte(voisins), AUCUN_CV, doublon, ECART]
     assert voisins.ordre == []
 
 
@@ -922,9 +936,9 @@ ABSENT = "dossier-absent-invente"
 
 def _dossier_existant(lettre_courante=None, **offre):
     """Une offre « Je postule » et son dossier `NOM_DOSSIER`, tel que `generer` l'a laissé :
-    `cv.fr.pdf` et son paquet d'envoi, et la lettre `lettre_courante` (aucune si None)."""
+    ses pièces (`COMPLET`) et leur paquet d'envoi, et la lettre `lettre_courante` (aucune si None)."""
     offre_id, repertoire = _dossier_sur_disque(
-        ["cv.fr.pdf"], paquet=[rendu.nom_pour_envoi("cv.fr.pdf")], **offre,
+        COMPLET, paquet=[rendu.nom_pour_envoi(f) for f in COMPLET], **offre,
     )
     if lettre_courante is not None:
         _ecrire_lettre(repertoire, lettre_courante)
@@ -980,7 +994,7 @@ def test_un_dossier_existant_dit_l_alerte_puis_les_doublons(voisins):
     )
     e = preparation.preparer(offre_id, texte=_texte(400, GRAINE_ASTREINTE))
     pret = preparation.dossier_pret(db.lire_offre(offre_id))
-    assert len(pret["avertissements"]) == 1
+    assert len(pret["avertissements"]) == 2
     _verifier_etape(
         e, etape="pret", url=db.lire_offre(offre_id)["url"], dossier=pret,
         avertissements=[_alerte(voisins), *pret["avertissements"]],
@@ -994,8 +1008,11 @@ def test_regenerer_le_meme_jour_historise_la_lettre_remplacee(voisins):
     e = preparation.preparer(offre_id, regenerer=True)
     _verifier_generee(e, offre_id)
     versions = lettre.versions(repertoire)
-    assert [(v.numero, v.etiquette) for v in versions] == [(1, "avant-regeneration")]
-    assert lettre.texte_de_version(repertoire, versions[-1].numero) == LETTRE_AFFINEE
+    assert [(v.numero, v.etiquette) for v in versions] == [
+        (1, "avant-regeneration"), (2, "assemblee"),
+    ]
+    assert lettre.texte_de_version(repertoire, 1) == LETTRE_AFFINEE
+    assert lettre.texte_de_version(repertoire, 2) == LETTRE_REGENEREE
     assert _lire_lettre(repertoire) == LETTRE_REGENEREE
     assert db.lire_offre(offre_id)["dossier_chemin"] == str(repertoire)
     assert _journal(offre_id)[-1] == ("dossier_regenere", GABARIT)
@@ -1013,9 +1030,10 @@ def test_regenerer_un_autre_jour_emporte_l_historique(voisins):
     _verifier_generee(e, offre_id, nom=NOM_AUTRE_JOUR)
     assert e.dossier["nom"] == NOM_AUTRE_JOUR
     assert [(v.numero, v.etiquette) for v in lettre.versions(nouveau)] == [
-        (1, "assemblee"), (2, "avant-regeneration"),
+        (1, "assemblee"), (2, "avant-regeneration"), (3, "assemblee"),
     ]
-    assert _noms_de_l_historique(nouveau) == _noms_de_l_historique(ancien)
+    assert _noms_de_l_historique(nouveau)[:2] == _noms_de_l_historique(ancien)
+    assert lettre.texte_de_version(nouveau, 3) == LETTRE_REGENEREE
     assert lettre.texte_de_version(nouveau, 1) == LETTRE_ASSEMBLEE
     assert lettre.texte_de_version(nouveau, 2) == LETTRE_AFFINEE
     assert _lire_lettre(nouveau) == LETTRE_REGENEREE
@@ -1033,7 +1051,8 @@ def test_regenerer_un_autre_jour_sans_historique_dans_l_ancien(voisins):
     _verifier_generee(e, offre_id, nom=NOM_AUTRE_JOUR)
     assert db.lire_offre(offre_id)["dossier_chemin"] == str(nouveau)
     assert not (ancien / lettre.NOM_HISTORIQUE).exists()
-    assert not (nouveau / lettre.NOM_HISTORIQUE).exists()
+    # Rien à emporter : l'historique du nouveau dossier commence à sa propre lettre.
+    assert [(v.numero, v.etiquette) for v in lettre.versions(nouveau)] == [(1, "assemblee")]
     assert _journal(offre_id)[-1] == ("dossier_regenere", GABARIT)
 
 
@@ -1049,7 +1068,10 @@ def test_un_historique_deja_present_n_est_pas_ecrase(voisins):
     e = preparation.preparer(offre_id, regenerer=True)
     _verifier_generee(e, offre_id, nom=NOM_AUTRE_JOUR)
     # Ni écrasé ni fusionné : les numéros des deux historiques se heurteraient.
-    assert {f.name: f.read_bytes() for f in (nouveau / lettre.NOM_HISTORIQUE).iterdir()} == avant
+    apres = {f.name: f.read_bytes() for f in (nouveau / lettre.NOM_HISTORIQUE).iterdir()}
+    assert {nom: apres[nom] for nom in avant} == avant
+    # La lettre régénérée s'y ajoute, à la suite.
+    assert [v.numero for v in lettre.versions(nouveau)] == [1, 2]
     [version] = lettre.versions(ancien)
     assert version.etiquette == "avant-regeneration"
     assert lettre.texte_de_version(ancien, version.numero) == LETTRE_AFFINEE
@@ -1061,12 +1083,12 @@ def test_regenerer_sans_dossier_genere_quand_meme(voisins):
     genere = dossier.CHEMIN_DOSSIERS / NOM_DOSSIER
     _verifier_generee(preparation.preparer(offre_id, regenerer=True), offre_id)
     assert db.lire_offre(offre_id)["dossier_chemin"] == str(genere)
-    assert lettre.versions(genere) == []
+    assert [v.etiquette for v in lettre.versions(genere)] == ["assemblee"]
     # Un dossier qui n'est plus sur le disque : rien à historiser, rien à emporter.
     db.maj_champs(offre_id, dossier_chemin=str(dossier.CHEMIN_DOSSIERS / ABSENT))
     _verifier_generee(preparation.preparer(offre_id, regenerer=True), offre_id)
     assert db.lire_offre(offre_id)["dossier_chemin"] == str(genere)
-    assert lettre.versions(genere) == []
+    assert [v.etiquette for v in lettre.versions(genere)] == ["assemblee"] * 2
     assert not (dossier.CHEMIN_DOSSIERS / ABSENT).exists()
 
 
@@ -1105,3 +1127,113 @@ def test_une_regeneration_en_echec_peut_laisser_le_dossier_a_moitie_refait(voisi
     assert [t for t, _ in _journal(offre_id) if t.startswith("dossier_")] == []
     # Revenu sur « Dossier prêt », l'écran n'affirme aucun destinataire.
     assert preparation.dossier_pret(db.lire_offre(offre_id))["destinataire_lettre"] is None
+
+
+# --------------------------------------------------------------------------
+# Ce que « Dossier prêt » relit sur le dossier, à chaque ouverture
+# --------------------------------------------------------------------------
+
+
+def _avertissements(pieces, texte_lettre=None, inacheve=False) -> list[str]:
+    """Ce que dit « Dossier prêt » d'un dossier de ces `pieces`, toutes dans le paquet."""
+    offre_id, repertoire = _dossier_sur_disque(
+        pieces, paquet=[rendu.nom_pour_envoi(f) for f in pieces], nom=f"dossier-{uuid.uuid4().hex}",
+    )
+    if texte_lettre is not None:
+        _ecrire_lettre(repertoire, texte_lettre)
+    if inacheve:
+        (repertoire / lettre.NOM_GENERATION).touch()
+    return preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"]
+
+
+def test_un_paquet_complet_ne_dit_rien():
+    assert _avertissements(COMPLET) == []
+    assert _avertissements(COMPLET, "Lettre inventée, sans marqueur.") == []
+
+
+def test_un_paquet_vide_se_dit_seul():
+    assert _avertissements([]) == [PAQUET_VIDE]
+
+
+def test_un_paquet_sans_lettre_se_dit():
+    assert _avertissements(["cv.fr.pdf"], "Lettre inventée, [[à compléter]].") == [AUCUNE_LETTRE]
+    assert _avertissements(["annexe-technique.pdf"]) == [AUCUN_CV, AUCUNE_LETTRE]
+
+
+@pytest.mark.parametrize("piece", [
+    "cv.pdf", "cv.fr.pdf", "cv.ch.en.pdf", "CV.PDF", "Camille-Exemple-CV.pdf", "mon_cv_2026.fr.pdf", "cvs.pdf",
+    "curriculum-vitae.pdf",
+])
+def test_un_cv_se_reconnait_a_son_nom(piece):
+    assert _avertissements([piece, LETTRE_PDF]) == []
+
+
+@pytest.mark.parametrize("piece", ["annexe-technique.pdf", "recv.pdf", "cv.docx"])
+def test_un_paquet_sans_cv_se_dit(piece):
+    assert _avertissements([piece, LETTRE_PDF]) == [AUCUN_CV]
+
+
+def test_les_marqueurs_restes_dans_la_lettre_se_comptent():
+    """Comme le PDF : un marqueur d'un commentaire ne se montre pas, il ne compte pas."""
+    texte = "<!-- [[notice]] -->\nBonjour [[nom]],\n\nÀ [[ville]], une lettre inventée."
+    assert _avertissements(COMPLET, texte) == [
+        "2 marqueur(s) encore à compléter dans la lettre : ils sont surlignés en rouge dans le PDF."
+    ]
+
+
+def test_un_dossier_inacheve_se_dit_en_premier():
+    assert _avertissements(COMPLET, inacheve=True) == [INACHEVE]
+    assert _avertissements([LETTRE_PDF], "[[nom]]", inacheve=True) == [
+        INACHEVE, AUCUN_CV,
+        "1 marqueur(s) encore à compléter dans la lettre : ils sont surlignés en rouge dans le PDF.",
+    ]
+
+
+def test_un_dossier_inacheve_se_dit_meme_sans_paquet():
+    offre_id, repertoire = _dossier_sur_disque(["cv.fr.pdf"])
+    (repertoire / lettre.NOM_GENERATION).touch()
+    assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"] == [INACHEVE]
+
+
+def test_un_avertissement_que_le_dossier_redit_ne_se_montre_qu_une_fois(voisins, monkeypatch):
+    voisins.pieces = [LETTRE_PDF]
+    _generer_avec(
+        monkeypatch, voisins, kit_provisoire=False, avertissements=[AUCUN_CV, "avertissement inventé"],
+    )
+    assert preparation.preparer(_offre()).avertissements == ["avertissement inventé", AUCUN_CV]
+
+
+def test_sans_gabarit_la_lettre_du_disque_n_est_pas_dite_assemblee(voisins):
+    """Le même jour, une régénération sans gabarit laisse la lettre d'avant, affinée peut-être :
+    elle n'entre pas dans l'historique comme la version assemblée."""
+    offre_id, repertoire = _dossier_existant(lettre_courante=LETTRE_AFFINEE)
+    voisins.texte_lettre = LETTRE_AFFINEE
+    voisins.gabarit = ""
+    assert preparation.preparer(offre_id, regenerer=True).etape == "pret"
+    assert [v.etiquette for v in lettre.versions(repertoire)] == ["avant-regeneration"]
+
+
+def test_une_regeneration_en_echec_un_autre_jour_se_dit_sur_l_ancien_dossier(voisins):
+    """L'offre garde l'ancien dossier : c'est lui qui le dit, jusqu'à une génération réussie."""
+    offre_id, ancien = _dossier_existant(lettre_courante=LETTRE_ASSEMBLEE)
+    voisins.nom_dossier = NOM_AUTRE_JOUR
+    voisins.panne = RuntimeError("panne inventée")
+    assert preparation.preparer(offre_id, regenerer=True).etape == "echec"
+    assert preparation.preparer(offre_id).avertissements == [INACHEVE]
+    voisins.panne = None
+    assert INACHEVE not in preparation.preparer(offre_id, regenerer=True).avertissements
+    assert not (ancien / lettre.NOM_GENERATION).exists()
+
+
+def test_une_panne_apres_la_generation_se_dit_encore_sur_l_ancien_dossier(voisins, monkeypatch):
+    """L'historique ne se copie pas (disque plein) : l'offre garde l'ancien dossier."""
+    offre_id, _ = _dossier_existant(lettre_courante=LETTRE_ASSEMBLEE)
+    voisins.nom_dossier = NOM_AUTRE_JOUR
+
+    def plein(*_, **__):
+        raise OSError("disque plein inventé")
+
+    monkeypatch.setattr(preparation.shutil, "copytree", plein)
+    with pytest.raises(OSError, match="disque plein inventé"):
+        preparation.preparer(offre_id, regenerer=True)
+    assert preparation.preparer(offre_id).avertissements == [INACHEVE]

@@ -57,12 +57,15 @@ NOM_GABARIT = "gabarit-source.md"
 # Le destinataire dont la lettre a ete faite, note a chaque generation complete
 # (`dossier.ecrire_note_destinataire`) : « Dossier prêt » le compare a la base.
 NOM_DESTINATAIRE = "lettre.destinataire.json"
+# Présent tant qu'une génération n'est pas allée au bout (`dossier.generer`) : le dossier peut
+# alors mêler la lettre neuve et l'ancien paquet. `preparation.dossier_pret` le dit.
+NOM_GENERATION = "generation.en-cours"
 
 # Ce qui ne part JAMAIS au recruteur. Par NOM DECLARE, pas par extension :
 # `fiche-offre.md` n'est exclu du paquet d'envoi aujourd'hui que parce qu'il
 # finit par `.md`, ce qui est un controle accidentel et non une intention.
 JAMAIS_AU_RECRUTEUR = (NOM_META, NOM_HISTORIQUE, NOM_GABARIT, NOM_ASSEMBLEE,
-                       NOM_PROPOSITION, NOM_DESTINATAIRE, "fiche-offre.md",
+                       NOM_PROPOSITION, NOM_DESTINATAIRE, NOM_GENERATION, "fiche-offre.md",
                        "preparation-entretien.md")
 
 ETATS = ("assemblee", "proposee", "redigee")

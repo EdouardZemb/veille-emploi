@@ -331,7 +331,19 @@ Il porte, de haut en bas :
 - « Voir l'annonce › » ;
 - « Je l'ai envoyée », « Ajouter un destinataire »
   (« Modifier le destinataire » quand il y en a un, ou quand la lettre et la
-  base diffèrent) et « Affiner la lettre ».
+  base diffèrent), « Affiner la lettre » et « Régénérer le dossier », qui dit ce
+  qu'il remplace et attend « Régénérer maintenant ». Il sert, par exemple, quand
+  le texte complet de l'annonce est arrivé après la lettre.
+
+En tête, l'écran dit ce qui compte avant d'envoyer. Il le relit sur le dossier à
+chaque ouverture, pas seulement au passage qui génère :
+
+- le dossier est inachevé : la dernière génération n'est pas allée au bout, et la
+  lettre et le zip peuvent ne pas se correspondre ;
+- le paquet d'envoi est vide, ou n'a pas de CV, ou pas de lettre. Un CV se
+  reconnaît au mot `cv`, ou `curriculum`, dans le nom de sa pièce (`cv.fr.pdf`) ;
+- la lettre porte encore des marqueurs à compléter, et combien ;
+- deux pièces partent sous le même nom.
 
 Un paquet d'envoi absent ou illisible (un dossier ancien, un zip tronqué) ne
 donne aucune pièce. L'écran le dit, et « Régénérer le dossier » prend la place
@@ -351,8 +363,7 @@ Un dossier sans note, généré avant le lot 2 de l'ADR-0003 ou laissé par une
 génération en échec, ne dit pas à qui sa lettre est adressée : l'écran affiche
 « Destinataire enregistré », celui de la base, sans affirmer que la lettre le
 porte ; sans destinataire enregistré, il le dit, sans rien affirmer de la
-lettre. « Régénérer le dossier » n'y paraît pas pour autant : « Modifier le
-destinataire », puis « Enregistrer et régénérer », refait la lettre.
+lettre.
 
 Sur la fiche d'une offre « Je postule » qui a déjà son dossier,
 « Dossier prêt › » ouvre cet écran sans rien générer.
@@ -389,9 +400,12 @@ reste sur le disque. Une régénération en échec ne perd rien non plus : la
 lettre remplacée est déjà dans l'historique, et l'offre garde son dossier.
 Mais le même jour, elle peut le laisser à moitié refait : la lettre, et son
 PDF, déjà neufs, le zip encore l'ancien, ou supprimé. L'écran d'échec le dit :
-réessaie avant d'envoyer. La note du destinataire part dès le début de la
-génération, et ne revient qu'à la fin d'une génération complète : « Dossier
-prêt » n'affirme alors aucun destinataire.
+réessaie avant d'envoyer. « Dossier prêt » le redit à chaque ouverture, jusqu'à
+une génération réussie : un fichier du dossier, `generation.en-cours`, posé au
+début de la génération, n'est retiré qu'à la fin. Un autre jour, l'ancien
+dossier, que l'offre garde, le dit aussi. La note du destinataire part
+dès le début de la génération, et ne revient qu'à la fin d'une génération
+complète : « Dossier prêt » n'affirme alors aucun destinataire.
 
 ### La lettre est assemblée à partir de l'annonce
 
@@ -516,6 +530,14 @@ en place et les refus sont affichés nommément.
 `lettre-de-motivation.md` reste la version assemblée tant qu'il n'a pas validé.
 S'il garde la proposition, l'assemblée est conservée sous
 `lettre-assemblee.md` : le retour arrière reste possible **après coup**.
+
+« Revenir à la version assemblée » rend la lettre de la dernière génération,
+même après une régénération ou plusieurs affinements : chaque génération range
+sa lettre dans l'historique, sous l'étiquette `assemblee`. Pour un dossier
+régénéré avant que ce soit le cas, le texte rendu peut dater d'avant la
+régénération : la note du destinataire part alors, et « Dossier prêt »
+n'affirme plus à qui la lettre est adressée. Et si deux affinements y avaient
+déjà été gardés, le texte rendu peut être le premier affinement.
 
 > Une lettre qu'il ne reconnaît pas est une lettre qu'il ne défendra pas en
 > entretien. C'est le critère qui prime sur la qualité du texte.
