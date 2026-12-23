@@ -33,7 +33,7 @@ Sur le poste, où se fait le travail (un environnement par worktree) :
 
 Pour le conteneur (voir `docs/exploitation.md`) :
 
-- `docker exec veille-emploi-app-1 veille empreintes-kit`, sur le serveur : le kit de la prod contre la référence de sa configuration. On attend « Aucun ecart : le kit est celui qui a ete valide. » : son code 0 ne suffit pas, car « Kit indisponible » rend 0 aussi. La copie du kit en prod est dans `docs/exploitation.md`, « Ce qui est propre à la console ».
+- `docker exec veille-emploi-app-1 veille empreintes-kit`, sur le serveur : le kit de la prod contre la référence de sa configuration. On attend « Aucun écart : le kit est celui qui a été validé. » : son code 0 ne suffit pas, car « Kit indisponible » rend 0 aussi. La copie du kit en prod est dans `docs/exploitation.md`, « Ce qui est propre à la console ».
 - `veille instantane creer <dossier>` et `veille instantane verifier <dossier>` : l'instantané de `/donnees` que le modèle sauvegarde et restaure (`deploiement/projet.env`). `verifier` rend 0 (sain), 2 (non sain) ou 64 (usage).
 - `veille oublier-adresse [--oui]` : efface tous les accès, sans tri : toutes les passkeys, les sessions, les liens de connexion et les abonnements push. En prod, juste après la restauration d'une base servie à une autre adresse, tous viennent de cette ancienne adresse (`docs/exploitation.md`, « Restaurer »). Sans `--oui`, elle les compte, n'efface rien et rend 64 ; avec, elle efface toutes leurs lignes en une transaction et rend 0.
 - `veille factice` : charge le jeu de `factice/` dans une base vide (le staging le fait seul au démarrage).

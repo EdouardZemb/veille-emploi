@@ -19,7 +19,7 @@ import os
 import sys
 from pathlib import Path
 
-# Charge le fichier que designe VEILLE_ENV avant tout le reste : les collecteurs
+# Charge le fichier que désigne VEILLE_ENV avant tout le reste : les collecteurs
 # lisent os.environ. Sans VEILLE_ENV, rien n'est lu : un fichier de secrets laisse
 # dans un clone ne l'est plus d'office. Un VEILLE_ENV vide, ou qui designe un
 # fichier absent ou un dossier, est ignore sans un mot : `Path("")` vaut `.`, que
@@ -180,17 +180,17 @@ def cmd_rescorer(args: argparse.Namespace) -> int:
     from . import db
 
     recalculees, ecartees, remises, differees = db.rescorer_tout()
-    print(f"{recalculees} offre(s) recalculee(s) avec les criteres actuels.")
+    print(f"{recalculees} offre(s) recalculée(s) avec les critères actuels.")
     if ecartees:
-        print(f"  {ecartees} offre(s) partie(s) au rebut : les nouveaux criteres les rejettent.")
+        print(f"  {ecartees} offre(s) partie(s) au rebut : les nouveaux critères les rejettent.")
     if differees:
-        print(f"  {differees} offre(s) mise(s) de cote : recevables plus tard, "
-              f"consultables par le filtre d'etat « Mises de cote » de Plus › Toutes les offres, "
+        print(f"  {differees} offre(s) mise(s) de côté : recevables plus tard, "
+              f"consultables par le filtre d'état « Mises de côté » de Plus › Toutes les offres, "
               f"et dans le Bilan.")
     if remises:
         print(f"  {remises} offre(s) revenue(s) dans le flux.")
     if ecartees or remises or differees:
-        print("  (tes propres decisions de tri n'ont pas ete touchees)")
+        print("  (tes propres décisions de tri n'ont pas été touchées)")
     return 0
 
 
@@ -210,25 +210,25 @@ def cmd_verifier(args: argparse.Namespace) -> int:
     from . import verification
 
     r = verification.passe(limite=args.limite, enrichir=not args.sans_enrichir)
-    print(f"{len(r.sondees)} offre(s) examinee(s).")
+    print(f"{len(r.sondees)} offre(s) examinée(s).")
     for verdict, n in sorted(r.par_verdict.items(), key=lambda kv: -kv[1]):
         print(f"  {verdict:16} {n}")
     if r.non_sondables:
         print()
         print(f"{r.non_sondables} offre(s) sur un site qui interdit la lecture "
-              f"automatisee : jamais archivees, a verifier a la main depuis la console.")
+              f"automatisée : jamais archivées, à vérifier à la main depuis la console.")
     if r.enrichies:
-        print(f"  {len(r.enrichies)} offre(s) completees au passage — leur score a change.")
+        print(f"  {len(r.enrichies)} offre(s) complétées au passage — leur score a changé.")
     if r.signalees:
-        print(f"  {len(r.signalees)} offre(s) probablement retirees mais CONSERVEES "
-              f"(tu les as triees ou tu as genere un dossier).")
+        print(f"  {len(r.signalees)} offre(s) probablement retirées mais CONSERVÉES "
+              f"(tu les as triées ou tu as généré un dossier).")
     if r.archivees:
         print()
-        print(f"{len(r.archivees)} offre(s) archivees. Plus › Bilan pour les voir, "
-              f"« Remettre dans le flux » si l'une y est a tort.")
+        print(f"{len(r.archivees)} offre(s) archivées. Plus › Bilan pour les voir, "
+              f"« Remettre dans le flux » si l'une y est à tort.")
     else:
         print()
-        print("Aucune archive : rien n'etait prouve.")
+        print("Aucune archive : rien n'était prouvé.")
     return 0
 
 
@@ -247,16 +247,16 @@ def cmd_etat(args: argparse.Namespace) -> int:
     print(f"Offres en base : {e['total']}")
     for statut, n in sorted(e["par_statut"].items(), key=lambda kv: -kv[1]):
         print(f"  {statut:22} {n}")
-    print(f"\nCandidatures envoyees : {e['envoyees']}  |  reponses : {e['repondues']}  |  taux : {e['taux_reponse_global']}%")
+    print(f"\nCandidatures envoyées : {e['envoyees']}  |  réponses : {e['repondues']}  |  taux : {e['taux_reponse_global']}%")
 
     if e["par_source"]:
         print("\nRendement par source :")
-        print(f"  {'source':22} {'collectees':>10} {'retenues':>9} {'candidatures':>13}")
+        print(f"  {'source':22} {'collectées':>10} {'retenues':>9} {'candidatures':>13}")
         for s in e["par_source"]:
             print(f"  {s['source']:22} {s['collectees']:>10} {s['retenues']:>9} {s['candidatures']:>13}")
 
     if e["motifs_ecartement"]:
-        print("\nMotifs d'ecartement (ce que le scoring rate) :")
+        print("\nMotifs d'écartement (ce que le scoring rate) :")
         for m in e["motifs_ecartement"][:15]:
             print(f"  {m['n']:>3}x  (score moyen {m['score_moyen']:>6})  {m['motif']}")
 
@@ -267,7 +267,7 @@ def cmd_etat(args: argparse.Namespace) -> int:
     if lignes:
         print("\nDerniers passages :")
         for l in lignes:
-            alerte = "  <-- A REGARDER" if "ECHEC" in (l["dernier_resultat"] or "") else ""
+            alerte = "  <-- À REGARDER" if "ECHEC" in (l["dernier_resultat"] or "") else ""
             print(f"  {l['source']:14} {l['derniere_execution'] or '?':20} {l['dernier_resultat'] or ''}{alerte}")
 
     relances = db.relances_dues()
@@ -305,14 +305,14 @@ def cmd_decouvrir_expediteurs(args: argparse.Namespace) -> int:
     try:
         boite = BoiteIMAP()
     except RuntimeError as exc:
-        print(f"Configuration incomplete : {exc}", file=sys.stderr)
+        print(f"Configuration incomplète : {exc}", file=sys.stderr)
         return 1
 
     with boite as b:
         dossier = b.dossier_tous_les_messages()
         b._ouvrir(dossier)
         print(f"Recherche dans « {dossier} » sur les {args.jours} derniers jours.")
-        print("Seuls les en-tetes De: et Objet: sont lus.\n")
+        print("Seuls les en-têtes De: et Objet: sont lus.\n")
 
         from datetime import date as _date, timedelta as _td
 
@@ -325,10 +325,10 @@ def cmd_decouvrir_expediteurs(args: argparse.Namespace) -> int:
                     uids.setdefault(u, None)
 
         if not uids:
-            print("Aucun message d'alerte trouve. Soit les alertes ne sont pas encore")
-            print("creees sur les sites, soit leurs sujets ne ressemblent a aucun de")
-            print("ceux que je cherche. Dans le doute, ouvre une alerte a la main et")
-            print("releve son expediteur.")
+            print("Aucun message d'alerte trouvé. Soit les alertes ne sont pas encore")
+            print("créées sur les sites, soit leurs sujets ne ressemblent à aucun de")
+            print("ceux que je cherche. Dans le doute, ouvre une alerte à la main et")
+            print("relève son expéditeur.")
             return 0
 
         compte: collections.Counter = collections.Counter()
@@ -353,24 +353,24 @@ def cmd_decouvrir_expediteurs(args: argparse.Namespace) -> int:
     def deja_couvert(adresse: str) -> bool:
         return any(c in adresse for c in connus)
 
-    print(f"{len(compte)} expediteur(s) distinct(s) sur {sum(compte.values())} message(s) :\n")
-    print(f"  {'adresse':44} {'nb':>4}  etat")
+    print(f"{len(compte)} expéditeur(s) distinct(s) sur {sum(compte.values())} message(s) :\n")
+    print(f"  {'adresse':44} {'nb':>4}  état")
     print(f"  {'-'*44} {'-'*4}  ----")
     a_ajouter = []
     for adresse, n in compte.most_common():
-        etat = "deja dans ta liste" if deja_couvert(adresse) else "A AJOUTER"
-        if etat == "A AJOUTER":
+        etat = "déjà dans ta liste" if deja_couvert(adresse) else "À AJOUTER"
+        if etat == "À AJOUTER":
             a_ajouter.append(adresse)
         print(f"  {adresse:44} {n:>4}  {etat}")
         print(f"    ex. « {exemples[adresse]} »")
 
     if a_ajouter:
-        print("\nA coller dans le sources.yaml de ta configuration (VEILLE_CONFIG), bloc courriel, "
+        print("\nÀ coller dans le sources.yaml de ta configuration (VEILLE_CONFIG), bloc courriel, "
               "sous `expediteurs:` :")
         for a in a_ajouter:
             print(f'    - "{a}"')
     else:
-        print("\nTa liste couvre tout ce qui a ete trouve.")
+        print("\nTa liste couvre tout ce qui a été trouvé.")
     return 0
 
 
@@ -391,7 +391,7 @@ def cmd_tester_sources(args: argparse.Namespace) -> int:
     # --- France Travail -------------------------------------------------
     print("=== France Travail (API officielle) ===")
     recherches = (sources.get("france_travail") or {}).get("recherches", [])
-    print(f"  recherches configurees : {len(recherches)}")
+    print(f"  recherches configurées : {len(recherches)}")
     identifiants = bool(os.environ.get("FT_CLIENT_ID") and os.environ.get("FT_CLIENT_SECRET"))
 
     try:
@@ -421,11 +421,11 @@ def cmd_tester_sources(args: argparse.Namespace) -> int:
             finally:
                 client.close()
         elif identifiants:
-            print(f"  identifiants           : REFUSES -> {masquer(rep.text)[:160]}")
+            print(f"  identifiants           : REFUSÉS -> {masquer(rep.text)[:160]}")
             souci += 1
         else:
             print("  identifiants           : absents (FT_CLIENT_ID / FT_CLIENT_SECRET)")
-            print("    -> a creer sur https://francetravail.io, voir docs/DEMARRAGE.md")
+            print("    -> à créer sur https://francetravail.io, voir docs/DEMARRAGE.md")
             souci += 1
     except Exception as exc:
         print(f"  service de jetons      : INJOIGNABLE ({masquer(str(exc))})")
@@ -446,21 +446,21 @@ def cmd_tester_sources(args: argparse.Namespace) -> int:
 
     # --- Flux RSS -------------------------------------------------------
     flux = [f for f in (sources.get("rss") or []) if f.get("actif", True)]
-    print(f"\n=== Flux RSS ({len(flux)} declare(s)) ===")
+    print(f"\n=== Flux RSS ({len(flux)} déclaré(s)) ===")
     if not flux:
-        print("  aucun flux configure - normal, a remplir au fur et a mesure")
+        print("  aucun flux configuré - normal, à remplir au fur et à mesure")
     for f in flux:
         try:
             import feedparser
 
             analyse = feedparser.parse(f["url"], agent="veille-emploi/1.0 (usage personnel)")
             n = len(analyse.entries)
-            etat = f"{n} entree(s)" if n else "VIDE ou illisible"
+            etat = f"{n} entrée(s)" if n else "VIDE ou illisible"
             print(f"  {f.get('cle', '?'):22} {etat}")
             if not n:
                 souci += 1
         except Exception as exc:
-            print(f"  {f.get('cle', '?'):22} ECHEC ({masquer(str(exc))})")
+            print(f"  {f.get('cle', '?'):22} ÉCHEC ({masquer(str(exc))})")
             souci += 1
 
     # --- Canal mail -----------------------------------------------------
@@ -475,22 +475,22 @@ def cmd_tester_sources(args: argparse.Namespace) -> int:
     print(f"  compte                 : {utilisateur or '(absent)'}")
     print(f"  mode                   : {mode}")
     if mode in ("expediteurs", "union"):
-        print(f"  expediteurs connus     : {len(expediteurs)}")
+        print(f"  expéditeurs connus     : {len(expediteurs)}")
     if mode in ("libelle", "union"):
         appoint = " (filet, facultatif)" if mode == "union" else " (obligatoire dans ce mode)"
-        print(f"  libelle                : {libelle}{appoint}")
+        print(f"  libellé                : {libelle}{appoint}")
     if mode == "expediteurs" or (mode == "union" and expediteurs):
-        print("  -> AUCUNE regle Gmail a creer : le serveur cherche par expediteur")
+        print("  -> AUCUNE règle Gmail à créer : le serveur cherche par expéditeur")
 
     if not motdepasse:
         print("  mot de passe           : absent")
         print("    -> mot de passe d'application Gmail, voir docs/DEMARRAGE.md")
-        print("    -> c'est la SEULE chose que personne ne peut faire a ta place")
+        print("    -> c'est la SEULE chose que personne ne peut faire à ta place")
         souci += 1
     else:
-        print("  mot de passe           : present -> lance `veille tester-mail`")
+        print("  mot de passe           : présent -> lance `veille tester-mail`")
 
-    print(f"\n{'Tout est pret.' if not souci else f'{souci} point(s) a regler avant collecte complete.'}")
+    print(f"\n{'Tout est prêt.' if not souci else f'{souci} point(s) à régler avant collecte complète.'}")
     return 0
 
 
@@ -501,18 +501,18 @@ def cmd_kit(args: argparse.Namespace) -> int:
 
     print(f"Kit lu depuis : {CHEMIN_KIT}")
     if not CHEMIN_KIT.exists():
-        print("  -> ce dossier n'existe pas. Renseigne VEILLE_KIT dans le fichier que designe "
+        print("  -> ce dossier n'existe pas. Renseigne VEILLE_KIT dans le fichier que désigne "
               "VEILLE_ENV ; en conteneur, le kit se copie dans /donnees/kit")
         return 1
 
     lettres = sorted(p.name for p in CHEMIN_KIT.glob("lettre*.md"))
     pieces = sorted(p for p in CHEMIN_KIT.iterdir() if p.is_file() and p.suffix.lower() in PIECES)
 
-    print(f"\nLettres trouvees ({len(lettres)}) :")
-    for l in lettres or ["  (aucune - la generation echouera)"]:
+    print(f"\nLettres trouvées ({len(lettres)}) :")
+    for l in lettres or ["  (aucune - la génération échouera)"]:
         print(f"  {l}")
 
-    print(f"\nPieces trouvees ({len(pieces)}) :")
+    print(f"\nPièces trouvées ({len(pieces)}) :")
     for p in pieces or []:
         etiquettes = [e for e in p.name.split(".")[1:-1]]
         marque = f"  [{', '.join(etiquettes)}]" if etiquettes else "  [toujours jointe]"
@@ -522,7 +522,7 @@ def cmd_kit(args: argparse.Namespace) -> int:
 
     print("\nCe qui partirait, selon l'offre :")
     exemples = [
-        ("offre francaise", {"titre": "Ingenieur QA", "lieu": "Strasbourg",
+        ("offre française", {"titre": "Ingenieur QA", "lieu": "Strasbourg",
                              "description": "Vous rejoindrez notre equipe et vous serez en charge des tests."}),
         ("offre suisse en anglais", {"titre": "Test Engineer", "lieu": "Basel, Switzerland",
                                      "description": "You will join our team and you will own the test strategy with us."}),
@@ -533,16 +533,16 @@ def cmd_kit(args: argparse.Namespace) -> int:
         langue, pays = detecter_langue(offre), detecter_pays(offre)
         retenues = [p.name for p in pieces if _piece_convient(p, langue, pays)]
         lettre, alerte = _choisir_lettre(offre)
-        print(f"\n  {etiquette} (detectee {langue}/{pays})")
+        print(f"\n  {etiquette} (détectée {langue}/{pays})")
         print(f"    lettre : {lettre.name if lettre else 'AUCUNE'}")
         if alerte:
             print(f"    ! {alerte}")
-        print(f"    pieces : {', '.join(retenues) or 'aucune'}")
+        print(f"    pièces : {', '.join(retenues) or 'aucune'}")
 
     print(
-        "\nConvention de nommage : etiquettes separees par des points avant l'extension.\n"
-        "  cv.fr.pdf            -> offres en francais\n"
-        "  dossier.ch.en.pdf    -> offres suisses redigees en anglais\n"
+        "\nConvention de nommage : étiquettes séparées par des points avant l'extension.\n"
+        "  cv.fr.pdf            -> offres en français\n"
+        "  dossier.ch.en.pdf    -> offres suisses rédigées en anglais\n"
         "  annexe-technique.pdf -> toujours jointe"
     )
     return 0
@@ -568,31 +568,31 @@ def cmd_empreintes_kit(args: argparse.Namespace) -> int:
     etat = empreintes.etat()
     if etat["kit"] is None or etat["raison"]:
         print(f"Kit indisponible : {etat['raison']}")
-        print("Rien a figer. Ce n'est pas une divergence.")
+        print("Rien à figer. Ce n'est pas une divergence.")
         return 0
 
     print(f"Kit        : {etat['kit']}")
-    print(f"Reference  : {empreintes.REFERENCE}")
-    print(f"            {etat['reference']} piece(s) figee(s), "
-          f"{etat['lues']} piece(s) sur le disque")
+    print(f"Référence  : {empreintes.REFERENCE}")
+    print(f"            {etat['reference']} pièce(s) figée(s), "
+          f"{etat['lues']} pièce(s) sur le disque")
     print()
 
     if args.mettre_a_jour:
         lu = empreintes.calculer(empreintes.dossier_kit())
         anciens = empreintes.lire_reference()
         empreintes.ecrire_reference(lu, note=args.note or "")
-        print(f"Reference reecrite : {len(lu)} piece(s).")
+        print(f"Référence réécrite : {len(lu)} pièce(s).")
         for e in empreintes.comparer(anciens, lu):
             print(f"  {e.nature:8} {e.fichier}")
         print()
-        print("Dis dans ton message de validation CE QUI a change et POURQUOI.")
+        print("Dis dans ton message de validation CE QUI a changé et POURQUOI.")
         return 0
 
     if not etat["ecarts"]:
-        print("Aucun ecart : le kit est celui qui a ete valide.")
+        print("Aucun écart : le kit est celui qui a été validé.")
         return 0
 
-    print(f"{len(etat['ecarts'])} ECART(S) :")
+    print(f"{len(etat['ecarts'])} ÉCART(S) :")
     for e in etat["ecarts"]:
         print(f"  - {e}")
         print()
@@ -607,19 +607,19 @@ def cmd_tester_notification(args: argparse.Namespace) -> int:
     print("--- Canal 1 : push web ---")
     cles = notifications.charger_vapid()
     if not cles:
-        print("  cles VAPID absentes : elles naissent au demarrage de la console")
+        print("  clés VAPID absentes : elles naissent au démarrage de la console")
     else:
-        print(f"  cles VAPID presentes (sujet {cles.sujet})")
+        print(f"  clés VAPID présentes (sujet {cles.sujet})")
     abonnements = db.lister_abonnements()
-    print(f"  appareils abonnes : {len(abonnements)}")
+    print(f"  appareils abonnés : {len(abonnements)}")
     if not abonnements:
-        print("  -> aucun appareil. Il faut d'abord ouvrir la console sur le telephone, puis")
-        print("     Plus › Reglages, « Activer les notifications ». Voir docs/DEMARRAGE.md.")
+        print("  -> aucun appareil. Il faut d'abord ouvrir la console sur le téléphone, puis")
+        print("     Plus › Réglages, « Activer les notifications ». Voir docs/DEMARRAGE.md.")
     else:
         ok, ko = notifications.envoyer_push(
             "Veille emploi", "Essai du canal push.", url="/?filtre=nouveau"
         )
-        print(f"  envoyes : {ok} | echecs : {ko}")
+        print(f"  envoyés : {ok} | échecs : {ko}")
 
     print("\n--- Canal 2 : repli mail ---")
     hote, port, utilisateur, motdepasse = notifications._reglages_smtp()
@@ -628,19 +628,19 @@ def cmd_tester_notification(args: argparse.Namespace) -> int:
     print(f"  compte       : {utilisateur or '(aucun)'}")
     print(f"  destinataire : {dest or '(aucun)'}")
     if not (utilisateur and motdepasse and dest):
-        print("  -> configuration incomplete : voir le fichier que designe VEILLE_ENV, ou, en "
+        print("  -> configuration incomplète : voir le fichier que désigne VEILLE_ENV, ou, en "
               "conteneur, les secrets de l'instance")
         return 1
     if not args.envoyer:
-        print("  -> ajoute --envoyer pour expedier reellement un message d'essai")
+        print("  -> ajoute --envoyer pour expédier réellement un message d'essai")
         return 0
     remis = notifications.envoyer_mail(
         "[Veille emploi] essai de notification",
         "Si tu lis ceci, le repli mail fonctionne.\n\n"
         "Il ne sert que quand aucun push n'a pu partir : appareil hors ligne,\n"
-        "permissions de notification revoquees, ou telephone laisse de cote.",
+        "permissions de notification révoquées, ou téléphone laissé de côté.",
     )
-    print(f"  remise : {'OK' if remis else 'ECHEC (voir le message ci-dessus)'}")
+    print(f"  remise : {'OK' if remis else 'ÉCHEC (voir le message ci-dessus)'}")
     return 0 if remis else 1
 
 
@@ -683,15 +683,15 @@ def cmd_tester_mail(args: argparse.Namespace) -> int:
             for i, a in enumerate(annonces, 1):
                 offre = convertir(a, parseur, exp, None, client) if args.reseau else None
                 print(f"{i:>3}. {a.titre[:66]}")
-                print(f"     employeur : {a.employeur or '(non trouve)'}")
-                print(f"     lieu      : {a.lieu or '(non trouve)'}")
+                print(f"     employeur : {a.employeur or '(non trouvé)'}")
+                print(f"     lieu      : {a.lieu or '(non trouvé)'}")
                 print(f"     lien brut : {a.url[:78]}")
                 lien = resoudre(a.url, autoriser_reseau=args.reseau)
-                print(f"     canonique : {lien[:78] or '(non resolu)'}")
+                print(f"     canonique : {lien[:78] or '(non résolu)'}")
                 if offre is not None:
                     scorer(offre)
                     print(f"     score     : {offre.score:g}"
-                          f"{'  [donnees partielles]' if offre.donnees_partielles else ''}")
+                          f"{'  [données partielles]' if offre.donnees_partielles else ''}")
                     for c in offre.explication:
                         print(f"                 {c.points:>+6}  {c.libelle[:52]}")
                 print()
@@ -706,7 +706,7 @@ def cmd_tester_mail(args: argparse.Namespace) -> int:
     try:
         boite = BoiteIMAP()
     except RuntimeError as exc:
-        print(f"Configuration incomplete : {exc}", file=sys.stderr)
+        print(f"Configuration incomplète : {exc}", file=sys.stderr)
         return 1
 
     import email as _email
@@ -714,7 +714,7 @@ def cmd_tester_mail(args: argparse.Namespace) -> int:
 
     from .collectors.courriel import _corps, _decoder
 
-    print(f"Connexion a {boite.hote} en tant que {boite.utilisateur}...")
+    print(f"Connexion à {boite.hote} en tant que {boite.utilisateur}...")
     try:
         with boite as b:
             print("Connexion OK.")
@@ -724,16 +724,16 @@ def cmd_tester_mail(args: argparse.Namespace) -> int:
             print("Dossiers disponibles :")
             for attrs, nom in b.lister_dossiers():
                 roles = " ".join(sorted(a for a in attrs if a != "\\HasNoChildren"))
-                marque = "  <-- libelle configure" if nom == b.libelle else ""
+                marque = "  <-- libellé configuré" if nom == b.libelle else ""
                 print(f"  {nom:44} {roles}{marque}")
 
             try:
                 plan = b.passes()
             except RuntimeError as exc:
-                print(f"\nARRET : {exc}", file=sys.stderr)
+                print(f"\nARRÊT : {exc}", file=sys.stderr)
                 return 1
 
-            print(f"\n{len(plan)} recherche(s) prevue(s) :")
+            print(f"\n{len(plan)} recherche(s) prévue(s) :")
             for p in plan:
                 print(f"  - {p.description}  (dossier « {p.dossier} »)")
 
@@ -754,13 +754,13 @@ def cmd_tester_mail(args: argparse.Namespace) -> int:
                         print(f"       - {a.titre[:58]}")
                         print(f"         employeur={a.employeur[:32] or '?'} | lieu={a.lieu[:28] or '?'}")
                     if examines >= args.nombre:
-                        print(f"\n  (arret apres {args.nombre} messages, utilise --nombre pour en voir plus)")
+                        print(f"\n  (arrêt après {args.nombre} messages, utilise --nombre pour en voir plus)")
                         break
                 if not examines:
-                    print("  aucun message sur la periode")
+                    print("  aucun message sur la période")
             print(f"\nTotal : {total} annonce(s) extraite(s).")
     except Exception as exc:
-        print(f"ECHEC : {exc}", file=sys.stderr)
+        print(f"ÉCHEC : {exc}", file=sys.stderr)
         return 1
     return 0
 
@@ -790,8 +790,8 @@ def _analyser_usage64(prog: str, reste: list[str], declarer) -> tuple[argparse.N
 def cmd_instantane(args: argparse.Namespace) -> int:
     """Les commandes de sauvegarde du modele. Usage incorrect : 64, pas 2 d'argparse."""
     def declarer(sp) -> None:
-        sp.add_parser("creer", add_help=False, help="prend un instantane de /donnees").add_argument("dossier")
-        sp.add_parser("verifier", add_help=False, help="un instantane est-il restaurable ?").add_argument("dossier")
+        sp.add_parser("creer", add_help=False, help="prend un instantané de /donnees").add_argument("dossier")
+        sp.add_parser("verifier", add_help=False, help="un instantané est-il restaurable ?").add_argument("dossier")
 
     a, code = _analyser_usage64("veille instantane", args.reste, declarer)
     if a is None:
@@ -890,58 +890,58 @@ def principal(argv: list[str] | None = None) -> int:
 
     c = sp.add_parser("collecter", help="lance les collecteurs")
     c.add_argument("--source", action="append", choices=["france_travail", "courriel", "rss", "arbeitnow"])
-    c.add_argument("--jours", type=int, default=7, help="fenetre de collecte (defaut : 7)")
+    c.add_argument("--jours", type=int, default=7, help="fenêtre de collecte (défaut : 7)")
     c.add_argument("--sans-notification", action="store_true")
     c.set_defaults(fonction=cmd_collecter)
 
     sp.add_parser("rescorer", help="recalcule les scores").set_defaults(fonction=cmd_rescorer)
     v = sp.add_parser("verifier", help="les annonces sont-elles encore en ligne ?")
-    v.add_argument("--limite", type=int, default=60, help="nombre d'offres a sonder")
+    v.add_argument("--limite", type=int, default=60, help="nombre d'offres à sonder")
     v.add_argument("--sans-enrichir", action="store_true",
-                   help="ne pas completer les offres a extrait au passage")
+                   help="ne pas compléter les offres à extrait au passage")
     v.set_defaults(fonction=cmd_verifier)
-    sp.add_parser("etat", help="resume de la base").set_defaults(fonction=cmd_etat)
+    sp.add_parser("etat", help="résumé de la base").set_defaults(fonction=cmd_etat)
 
-    sp.add_parser("kit", help="verifie le kit de candidature").set_defaults(fonction=cmd_kit)
+    sp.add_parser("kit", help="vérifie le kit de candidature").set_defaults(fonction=cmd_kit)
     e = sp.add_parser("empreintes-kit",
-                      help="le kit a-t-il bouge depuis la derniere validation ?")
+                      help="le kit a-t-il bougé depuis la dernière validation ?")
     e.add_argument("--mettre-a-jour", action="store_true",
-                   help="fige l'etat actuel : a faire SEULEMENT si le changement est voulu")
+                   help="fige l'état actuel : à faire SEULEMENT si le changement est voulu")
     e.add_argument("--note", default="", help="pourquoi ce changement")
     e.set_defaults(fonction=cmd_empreintes_kit)
-    sp.add_parser("tester-sources", help="verifie chaque source de collecte").set_defaults(
+    sp.add_parser("tester-sources", help="vérifie chaque source de collecte").set_defaults(
         fonction=cmd_tester_sources
     )
 
     n = sp.add_parser("tester-notification", help="diagnostic push + repli mail")
-    n.add_argument("--envoyer", action="store_true", help="expedie reellement le mail d'essai")
+    n.add_argument("--envoyer", action="store_true", help="expédie réellement le mail d'essai")
     n.set_defaults(fonction=cmd_tester_notification)
 
     d = sp.add_parser("decouvrir-expediteurs",
-                      help="cherche les expediteurs d'alertes dans ta boite (en-tetes seuls)")
+                      help="cherche les expéditeurs d'alertes dans ta boîte (en-têtes seuls)")
     d.add_argument("--jours", type=int, default=90)
-    d.add_argument("--plafond", type=int, default=300, help="messages examines au plus")
+    d.add_argument("--plafond", type=int, default=300, help="messages examinés au plus")
     d.set_defaults(fonction=cmd_decouvrir_expediteurs)
 
     t = sp.add_parser("tester-mail", help="diagnostic du canal IMAP")
-    t.add_argument("--nombre", type=int, default=5, help="messages a examiner par recherche")
-    t.add_argument("--jours", type=int, default=30, help="fenetre d'examen")
-    t.add_argument("--detail", type=int, default=5, help="annonces a afficher par message")
-    t.add_argument("--fichier", help="analyser un .eml enregistre, sans toucher a la boite")
-    t.add_argument("--reseau", action="store_true", help="avec --fichier : resoudre les liens de suivi")
+    t.add_argument("--nombre", type=int, default=5, help="messages à examiner par recherche")
+    t.add_argument("--jours", type=int, default=30, help="fenêtre d'examen")
+    t.add_argument("--detail", type=int, default=5, help="annonces à afficher par message")
+    t.add_argument("--fichier", help="analyser un .eml enregistré, sans toucher à la boîte")
+    t.add_argument("--reseau", action="store_true", help="avec --fichier : résoudre les liens de suivi")
     t.set_defaults(fonction=cmd_tester_mail)
 
-    i = sp.add_parser("instantane", help="creer | verifier un instantane de /donnees",
+    i = sp.add_parser("instantane", help="creer | verifier un instantané de /donnees",
                       add_help=False)
     i.add_argument("reste", nargs=argparse.REMAINDER)
     i.set_defaults(fonction=cmd_instantane)
 
-    c = sp.add_parser("config", help="verifier un dossier de configuration",
+    c = sp.add_parser("config", help="vérifier un dossier de configuration",
                       add_help=False)
     c.add_argument("reste", nargs=argparse.REMAINDER)
     c.set_defaults(fonction=cmd_config)
 
-    s = sp.add_parser("servir", help="demarre la console")
+    s = sp.add_parser("servir", help="démarre la console")
     s.add_argument("--hote", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8460)
     s.add_argument("--rechargement", action="store_true")
