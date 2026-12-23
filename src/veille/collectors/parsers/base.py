@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Iterable, Protocol
+from typing import Iterable, Iterator, Protocol
 
 from bs4 import BeautifulSoup, Tag
 
@@ -247,3 +247,21 @@ def separer_employeur_lieu(lignes: list[str], titre: str) -> tuple[str, str]:
             lieu = morceaux[-1].strip()
             employeur = " ".join(morceaux[:-1]).strip()
     return nettoyer(employeur), nettoyer(lieu)
+
+
+def liens_d_annonces(soup: BeautifulSoup, motif: re.Pattern[str]) -> Iterator[tuple[Tag, str, str]]:
+    """(lien, adresse, intitulé) de chaque lien dont l'adresse suit `motif`, hors navigation."""
+    for lien in soup.find_all("a", href=True):
+        href = lien["href"]
+        if not motif.search(href):
+            continue
+        titre = nettoyer(lien.get_text(" "))
+        if not est_bruit(titre):
+            yield lien, href, titre
+
+
+def lire_le_bloc(lien: Tag, titre: str) -> tuple[str, str, str]:
+    """(employeur, lieu, texte du bloc) lus autour du lien d'une annonce."""
+    lignes = texte_du_bloc(conteneur_parent(lien, niveaux=4))
+    employeur, lieu = separer_employeur_lieu(lignes, titre)
+    return employeur, lieu, " ".join(lignes)

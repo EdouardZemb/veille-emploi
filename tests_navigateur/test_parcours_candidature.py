@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from playwright.sync_api import expect
 
-from .test_cibles_tactiles import DOIGT, TELEPHONE
+from .test_cibles_tactiles import DOIGT, TELEPHONE, page_au_telephone
 
 SOURCE = "parcours"
 MOTIF = "motif inventé du parcours"
@@ -238,20 +238,8 @@ def console_attendue() -> list[str]:
 
 @pytest.fixture
 def telephone(navigateur, parcours, console_attendue):
-    from veille import auth
-
-    contexte = navigateur.new_context(**TELEPHONE)
-    contexte.add_cookies([{"name": auth.nom_cookie(),
-                           "value": auth.ouvrir_session("Téléphone"), "url": parcours["url"]}])
-    page = contexte.new_page()
-    erreurs: list[str] = []
-    page.on("console", lambda m: erreurs.append(m.text) if m.type == "error" else None)
-    page.on("pageerror", lambda e: erreurs.append(str(e)))
-    try:
+    with page_au_telephone(navigateur, parcours["url"], console_attendue) as page:
         yield page
-    finally:
-        contexte.close()
-    assert [e for e in erreurs if not any(f in e for f in console_attendue)] == []
 
 
 def _ouvrir(page, url: str, chemin: str = "/") -> None:

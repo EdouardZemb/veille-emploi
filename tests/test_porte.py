@@ -25,13 +25,8 @@ from veille.config import ConfigurationInvalide, charger_criteres
 # Un dossier complet et valide : lettre, meta avec filiation, copie du gabarit
 # --------------------------------------------------------------------------
 
-GABARIT = """**Camille Exemple**
-
-Madame, Monsieur,
-
-{{titre}} chez {{employeur}}.
-
-Je suis testeuse logiciel, avec un socle de développeuse. En recette mobile
+# Ce que le gabarit et la lettre ont en commun, sous le premier paragraphe.
+CORPS = """Je suis testeuse logiciel, avec un socle de développeuse. En recette mobile
 chez un distributeur d'énergie, je suis testeuse principale de quatre
 applications clientes et de leur portail web.
 
@@ -40,6 +35,14 @@ présentiel dans tout le Haut-Rhin.
 
 Camille Exemple
 """
+
+GABARIT = f"""**Camille Exemple**
+
+Madame, Monsieur,
+
+{{{{titre}}}} chez {{{{employeur}}}}.
+
+{CORPS}"""
 
 OFFRE = {
     "id": 1,
@@ -100,15 +103,7 @@ Senior WMS Test Engineer chez Lagerhaus Exemple AG.
 
 {CHARNIERE}
 
-Je suis testeuse logiciel, avec un socle de développeuse. En recette mobile
-chez un distributeur d'énergie, je suis testeuse principale de quatre
-applications clientes et de leur portail web.
-
-Préavis de trois mois, négociable. Basée à Altkirch, je suis disponible en
-présentiel dans tout le Haut-Rhin.
-
-Camille Exemple
-"""
+{CORPS}"""
 
 
 def _monter(tmp_path: Path, texte: str = LETTRE, *, gabarit: str = GABARIT,

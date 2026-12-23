@@ -8,11 +8,34 @@ connexion compte les passkeys de la base, partagée par toute la session de test
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+
 import pytest
 
 TELEPHONE = {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True}
 # La cible tactile minimale, en pixels CSS.
 DOIGT = 44
+
+
+@contextmanager
+def page_au_telephone(navigateur, url: str, console_attendue: Sequence[str] = ()) -> Iterator:
+    """Une page neuve à la taille d'un téléphone, la session ouverte. À la sortie, aucune erreur
+    dans la console du navigateur, hors des fragments de `console_attendue`."""
+    from veille import auth
+
+    contexte = navigateur.new_context(**TELEPHONE)
+    contexte.add_cookies([{"name": auth.nom_cookie(),
+                           "value": auth.ouvrir_session("Téléphone"), "url": url}])
+    page = contexte.new_page()
+    erreurs: list[str] = []
+    page.on("console", lambda m: erreurs.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: erreurs.append(str(e)))
+    try:
+        yield page
+    finally:
+        contexte.close()
+    assert [e for e in erreurs if not any(f in e for f in console_attendue)] == []
 
 
 @pytest.fixture(scope="module")
@@ -45,23 +68,13 @@ def offres(serveur):
 
 @pytest.fixture
 def telephone(navigateur, offres):
-    from veille import auth
-
-    contexte = navigateur.new_context(**TELEPHONE)
-    contexte.add_cookies([{"name": auth.nom_cookie(),
-                           "value": auth.ouvrir_session("Téléphone"), "url": offres}])
-    page = contexte.new_page()
-    erreurs: list[str] = []
-    page.on("console", lambda m: erreurs.append(m.text) if m.type == "error" else None)
-    page.on("pageerror", lambda e: erreurs.append(str(e)))
-    page.goto(f"{offres}/")
-    # La console s'ouvre sur « À faire » : la liste des offres est sous « Plus ».
-    page.click('.onglet[data-vue="plus"]')
-    page.click('.lien-plus[data-vue="offres"]:not([data-chercher])')
-    page.wait_for_selector("#liste-offres .ligne-offre")
-    yield page
-    assert erreurs == []
-    contexte.close()
+    with page_au_telephone(navigateur, offres) as page:
+        page.goto(f"{offres}/")
+        # La console s'ouvre sur « À faire » : la liste des offres est sous « Plus ».
+        page.click('.onglet[data-vue="plus"]')
+        page.click('.lien-plus[data-vue="offres"]:not([data-chercher])')
+        page.wait_for_selector("#liste-offres .ligne-offre")
+        yield page
 
 
 def _boite(page, selecteur: str) -> dict:
