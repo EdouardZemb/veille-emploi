@@ -427,7 +427,8 @@ def verifier_dossier(dossier: Path) -> list[str]:
     else:
         try:
             brut = yaml.safe_load(chemin.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        # ValueError : une date impossible (2026-02-30), que PyYAML laisse lever telle quelle.
+        except (OSError, ValueError, yaml.YAMLError) as e:
             problemes.append(f"{chemin} : illisible ({type(e).__name__})")
         else:
             if not isinstance(brut, dict):
@@ -447,7 +448,7 @@ def verifier_dossier(dossier: Path) -> list[str]:
     if sources.exists():
         try:
             contenu = yaml.safe_load(sources.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        except (OSError, ValueError, yaml.YAMLError) as e:
             problemes.append(f"{sources} : illisible ({type(e).__name__})")
         else:
             # Les collecteurs le lisent comme une table ; vide, il vaut une table vide.

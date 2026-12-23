@@ -79,10 +79,11 @@ réglage qui ne sert à rien ou qui se lira mal.
   `acces` ou un `champs` que le code ne connaît pas.
 - **Un texte qui paraît privé de ses accents** : un `libelle`, une formule
   française, une raison affichée. Les motifs se comparent sans accents, et
-  n'avertissent jamais.
+  n'avertissent jamais. Un mot anglais (« Experience ») peut avertir à tort.
 
-Un avertissement ne bloque pas un déploiement : lis-les après un changement de
-critères. La liste des clés connues est dans `src/veille/schema_config.py`.
+Un avertissement ne bloque pas un déploiement. Lis-les en lançant la commande
+après un changement de critères : la CI du dépôt de données ne les montre pas,
+et le déploiement les laisse au journal de la sonde. La liste des clés connues est dans `src/veille/schema_config.py`.
 
 ### `version`
 

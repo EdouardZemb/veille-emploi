@@ -181,6 +181,35 @@ def test_un_atout_dit_non_mis_en_avant_n_avertit_pas(copie):
     assert _pour(copie, lambda c: c["atouts"]["contexte_mobile"].update(mis_en_avant=False)) == []
 
 
+@pytest.mark.parametrize("changer,chemin", [
+    (lambda c: c["zones"]["zone_proche"].update(acces=None), "zones.zone_proche.acces"),
+    (lambda c: c["langues"]["allemand_exige"].update(exigence=""),
+     "langues.allemand_exige.exigence"),
+])
+def test_une_valeur_laissee_vide_se_dit_vide(changer, chemin, copie):
+    trouves = _pour(copie, changer)
+    assert len(trouves) == 1, trouves
+    assert trouves[0].startswith(f"criteres.yaml : {chemin} : valeur vide : ")
+
+
+def test_un_eliminatoire_peut_chercher_dans_le_texte_complet(copie):
+    assert _pour(copie, lambda c: c["eliminatoires"]["astreinte"].update(
+        champs=["texte_complet"])) == []
+
+
+def test_un_contexte_a_ignorer_ne_sert_a_rien_a_cote_de_champs(copie):
+    """`scoring._regle_atouts` ne retire aucune phrase quand `champs` restreint la recherche."""
+    assert _pour(copie, lambda c: c["atouts"]["domaine_logistique"].update(
+        ignorer_contextes=["recrutement"])) == [
+        "criteres.yaml : atouts.domaine_logistique.ignorer_contextes : "
+        "sans effet quand champs est posé"]
+
+
+def test_une_cle_sur_deux_lignes_tient_en_une_ligne(copie):
+    trouves = _pour(copie, lambda c: c.update({"zz\nzz": 1}))
+    assert len(trouves) == 1 and "\n" not in trouves[0]
+
+
 def test_un_texte_ne_s_affiche_pas_en_entier_dans_l_avertissement(copie):
     """Une valeur mal formée est une donnée de l'instance : son chemin suffit."""
     trouves = _pour(copie, lambda c: c["atouts"]["accessibilite"].update(formule="zzsecret"))
@@ -258,6 +287,11 @@ def test_ni_les_motifs_ni_les_formules_anglaises_n_avertissent(copie):
     assert _pour(copie, changer) == []
 
 
+def test_un_mot_juste_sans_accent_n_avertit_pas(copie):
+    assert _pour(copie, lambda c: c["entretien"]["declencheurs"][0].update(
+        pourquoi="l'employeur publie ses outils, le salaire plafonne")) == []
+
+
 def test_un_accent_decompose_reste_un_accent(copie):
     """« é » écrit en deux caractères (macOS) n'est pas un « e » nu."""
     decompose = unicodedata.normalize("NFD", "Qualité des données")
@@ -293,6 +327,23 @@ def test_un_refus_reste_un_refus_et_n_est_pas_repete(capsys, copie):
     assert "avertissement : criteres.yaml : scorin" in sortie.err
 
 
+def test_un_refus_ne_tait_que_son_propre_chemin(copie):
+    """Le dossier peut porter le nom d'une clé : seul le chemin refusé se tait."""
+    _modifier(copie, lambda c: c.update(copie={}))
+    refus = [f"{copie / 'criteres.yaml'} : version absente (versions connues : 1)"]
+    trouves = schema_config.avertissements(copie, refus)
+    assert len(trouves) == 1 and trouves[0].startswith("criteres.yaml : copie : ")
+
+
+@pytest.mark.parametrize("nom", ["criteres.yaml", "sources.yaml"])
+def test_une_date_impossible_est_un_refus(nom, capsys, copie):
+    """PyYAML lève ValueError sur `2026-02-30` : la commande le dit, elle ne tombe pas."""
+    with (copie / nom).open("a", encoding="utf-8") as f:
+        f.write("\nzz: 2026-02-30\n")
+    assert cli.principal(["config", "verifier", str(copie)]) == 2
+    assert f"{nom} : illisible (ValueError)" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("contenu", ["a: [", "- 1\n", "texte\n"])
 def test_un_fichier_illisible_ne_donne_que_le_refus(contenu, capsys, copie):
     (copie / "criteres.yaml").write_text(contenu, encoding="utf-8")
@@ -321,7 +372,8 @@ def test_verifier_dossier_ne_rend_pas_les_avertissements(copie):
 
 
 def test_chaque_cle_connue_est_encore_lue_par_le_code():
-    """Une clé que plus aucun module ne lit est sans effet : elle quitte la liste."""
+    """Une clé que plus aucun module ne lit est sans effet : elle quitte la liste. Simple
+    recherche dans le texte : une clé commune (`libelle`) y paraît tant qu'une section la lit."""
     code = "\n".join(f.read_text(encoding="utf-8")
                      for f in sorted((RACINE / "src" / "veille").rglob("*.py"))
                      if f.name != "schema_config.py")

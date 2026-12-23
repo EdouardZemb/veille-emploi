@@ -30,16 +30,17 @@ from .scoring import PAYS_SERVIS
 
 # Orthographes désaccentuées de mots qui en portent. En trouver une dans un texte
 # destiné à être lu, c'est le défaut (invariant 1 : on normalise pour comparer,
-# jamais pour écrire). `tests/test_accents.py` lit cette même liste.
+# jamais pour écrire). `tests/test_accents.py` lit cette même liste. Un mot juste sans
+# accent (« il publie ») n'y va pas ; un mot anglais (« Experience ») peut avertir à tort.
 DESACCENTUES = (
     "reglementee", "qualite", "donnees", "reperee", "eliminatoire",
     "systeme", "systemes", "informatises", "developpement",
     "ingenierie", "conformite", "teletravail", "genere", "generee",
     "annoncee", "detectee", "validee", "differee", "ecartee", "completer",
     "preparation", "interet", "verifier",
-    "experience", "publie", "metier", "maitrise", "geographique",
+    "experience", "metier", "maitrise", "geographique",
     "imprecis", "interim", "region", "duree", "soiree",
-    "clientele", "plafonne", "securite", "precise", "indetermine", "exigee",
+    "clientele", "securite", "precise", "indetermine", "exigee",
     "bareme",
 )
 _DESACCENTUE = re.compile(r"\b(" + "|".join(DESACCENTUES) + r")\b", re.IGNORECASE)
@@ -96,7 +97,7 @@ TEXTES = Liste(TEXTE)
 
 def _parmi(*valeurs: str) -> Valeur:
     choix = ", ".join(valeurs[:-1]) + f" ou {valeurs[-1]}"
-    return Valeur((str,), f"valeur inconnue, sans effet : {choix} est attendu", parmi=valeurs)
+    return Valeur((str,), f"valeur inconnue : {choix} est attendu", parmi=valeurs)
 
 
 # La phrase du CV se compose dans ces deux langues (`assemblage.phrase_cv`).
@@ -105,7 +106,8 @@ _FORMULE = Table({"fr": LISIBLE, "en": TEXTE})
 # Un atout lit le contrat sous `contrat` (`scoring._regle_atouts`), un éliminatoire sous le
 # nom de l'attribut de l'offre, `type_contrat` (`scoring._texte_des_champs`).
 _CHAMPS_D_ATOUT = Liste(_parmi("titre", "employeur", "lieu", "description", "contrat"))
-_CHAMPS_D_OFFRE = Liste(_parmi("titre", "employeur", "lieu", "description", "type_contrat"))
+_CHAMPS_D_OFFRE = Liste(_parmi("titre", "employeur", "lieu", "description", "type_contrat",
+                               "texte_complet"))
 
 _BAREME = Table({
     "devise": TEXTE, "plancher": NOMBRE, "cible_basse": NOMBRE, "cible_haute": NOMBRE,
@@ -227,10 +229,18 @@ def cles_connues(*formes: Any) -> set[str]:
 # --------------------------------------------------------------------------
 
 
+def _nom(cle: Any) -> str:
+    """Une clé dans un chemin, sur une seule ligne quoi qu'elle contienne."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in str(cle))
+
+
 def _parcourir(noeud: Any, forme: Any, chemin: str) -> Iterator[tuple[str, str]]:
     """(chemin, écart) pour chaque écart de `noeud` à sa forme. Aucun ne cite une valeur
     mal formée : c'est une donnée de l'instance, et son chemin suffit à la retrouver."""
     if isinstance(forme, Valeur):
+        if noeud is None or (noeud == "" and forme.parmi):
+            yield chemin, f"valeur vide : {forme.attendu.removeprefix('valeur inconnue : ')}"
+            return
         # `True` est un entier en Python : un oui/non n'est pas un nombre.
         booleen_de_trop = isinstance(noeud, bool) and bool not in forme.types
         if not isinstance(noeud, forme.types) or booleen_de_trop:
@@ -257,7 +267,7 @@ def _parcourir(noeud: Any, forme: Any, chemin: str) -> Iterator[tuple[str, str]]
             yield chemin, "une table est attendue"
         return
     for cle, valeur in noeud.items():
-        sous = f"{chemin}.{cle}" if chemin else str(cle)
+        sous = f"{chemin}.{_nom(cle)}" if chemin else _nom(cle)
         if isinstance(forme, Noms):
             yield from _parcourir(valeur, forme.element, sous)
         elif cle in forme.cles:
@@ -284,7 +294,7 @@ def _renvois(brut: dict[str, Any]) -> list[str]:
         table = brut.get(section)
         for nom, bloc in (table.items() if isinstance(table, dict) else ()):
             if isinstance(bloc, dict):
-                yield f"criteres.yaml : {section}.{nom}", bloc
+                yield f"criteres.yaml : {section}.{_nom(nom)}", bloc
 
     def textes(valeur: Any) -> Iterator[tuple[int, str]]:
         for rang, element in enumerate(valeur if isinstance(valeur, list) else ()):
@@ -296,6 +306,8 @@ def _renvois(brut: dict[str, Any]) -> list[str]:
     for chemin, atout in blocs("atouts"):
         trouves += [f"{chemin}.ignorer_contextes[{rang}] : absent de contextes_ignores, sans effet"
                     for rang, nom in textes(atout.get("ignorer_contextes")) if nom not in declares]
+        if atout.get("champs") and atout.get("ignorer_contextes"):
+            trouves.append(f"{chemin}.ignorer_contextes : sans effet quand champs est posé")
     for chemin, langue in blocs("langues"):
         exigence = langue.get("exigence")
         if not isinstance(exigence, str) or exigence not in ATTRIBUTS:
@@ -312,15 +324,15 @@ def _lire_table(chemin: Path) -> dict[str, Any] | None:
     refusé par `config.verifier_dossier`, ou n'a rien à dire."""
     try:
         brut = yaml.safe_load(chemin.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except (OSError, ValueError, yaml.YAMLError):
         return None
     return brut if isinstance(brut, dict) else None
 
 
 def _deja_refuse(avertissement: str, refus: list[str]) -> bool:
     """Vrai si un refus nomme déjà le chemin de cet avertissement."""
-    chemin = avertissement.split(" : ")[1]
-    motif = re.compile(rf"(?<![\w.]){re.escape(chemin)}(?![\w.\[])")
+    fichier, chemin = avertissement.split(" : ")[:2]
+    motif = re.compile(rf"{re.escape(fichier)} : {re.escape(chemin)}(?![\w.\[])")
     return any(motif.search(r) for r in refus)
 
 

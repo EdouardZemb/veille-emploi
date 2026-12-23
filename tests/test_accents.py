@@ -30,7 +30,7 @@ import pytest
 from veille import config, scoring
 from veille.config import charger_criteres, normaliser
 from veille.models import Offre
-from veille.schema_config import mots_sans_accents
+from veille.schema_config import DESACCENTUES, mots_sans_accents
 
 RACINE = Path(__file__).resolve().parent.parent
 
@@ -129,6 +129,9 @@ NON_AFFICHES = ("_CONSIGNE_MODELE", "_SCRIPT", "_SURVENTE", "prompt")
 
 # Seulement des formes sans autre lecture : « enregistre » ou « change » sont aussi des mots justes.
 DESACCENTUES_DES_MESSAGES = DESACCENTUES + (
+    # Cette liste respecte la casse : les capitales s'y écrivent. Les deux derniers mots se
+    # disent aussi sans accent (« il publie ») : ils ne jugent que les messages du code.
+    "ELIMINATOIRE", "COMPLETER", "VERIFIER", "publie", "plafonne",
     "recalculee", "criteres", "cote", "ete", "decisions", "touchees", "examinee", "automatisee",
     "archivee", "archivees", "completees", "retiree", "retirees", "CONSERVEES", "triees", "etait",
     "envoyee", "Envoyee", "envoyees", "reponse", "Reponse", "reponses", "collectees",
