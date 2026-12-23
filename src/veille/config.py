@@ -351,10 +351,6 @@ class Criteres:
     def scoring(self) -> dict[str, Any]:
         return self.brut.get("scoring", {})
 
-    @property
-    def zone_inconnue_poids(self) -> float:
-        return float(self.brut.get("zone_inconnue_poids", 0))
-
 
 def _lire_yaml(chemin: Path) -> dict[str, Any]:
     if not chemin.exists():
@@ -427,7 +423,9 @@ def verifier_dossier(dossier: Path) -> list[str]:
     else:
         try:
             brut = yaml.safe_load(chemin.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        # PyYAML laisse lever d'autres erreurs que les siennes : ValueError sur une date
+        # impossible (2026-02-30), AttributeError sur une étiquette de type mal employée.
+        except Exception as e:  # noqa: BLE001 — un fichier illisible est un refus, pas une panne
             problemes.append(f"{chemin} : illisible ({type(e).__name__})")
         else:
             if not isinstance(brut, dict):
@@ -447,7 +445,7 @@ def verifier_dossier(dossier: Path) -> list[str]:
     if sources.exists():
         try:
             contenu = yaml.safe_load(sources.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
+        except Exception as e:  # noqa: BLE001 — comme pour criteres.yaml
             problemes.append(f"{sources} : illisible ({type(e).__name__})")
         else:
             # Les collecteurs le lisent comme une table ; vide, il vaut une table vide.

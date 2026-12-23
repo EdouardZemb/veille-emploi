@@ -598,8 +598,12 @@ def test_aucune_regle_d_affirmation_n_est_ecrite_dans_le_code():
     assert not hasattr(preferences, "REPLI_AFFIRMATIONS")
     en_dur = []
     for fichier in sorted((config.RACINE / "src" / "veille").rglob("*.py")):
-        en_dur += [f"{fichier.name}:{t}"
-                   for t in _preferences_en_dur(fichier.read_text(encoding="utf-8"))]
+        trouves = _preferences_en_dur(fichier.read_text(encoding="utf-8"))
+        if fichier.name == "schema_config.py":
+            # Le schema des cles connues a la forme d'une regle, sans en dire aucune. Lui
+            # seul, et pour ce seul constat : une `Preference` y resterait une faute.
+            trouves = [t for t in trouves if "table de regles" not in t]
+        en_dur += [f"{fichier.name}:{t}" for t in trouves]
     assert en_dur == [], en_dur
 
 

@@ -69,6 +69,22 @@ Le rescorage t'annonce les deux mouvements :
 rend 0 (`sain`), 2 (un problème par ligne, sur la sortie d'erreur) ou 64
 (usage).
 
+Il **avertit** aussi, sans changer ce code : une ligne « avertissement : … » par
+réglage qui ne sert à rien ou qui se lira mal.
+
+- **Une clé inconnue** (`formul` pour `formule`), avec la clé la plus proche. Les
+  noms que tu choisis (familles, atouts, zones, pays) sont libres. Dans `profil`
+  et dans une recherche France Travail, seule une clé presque connue avertit.
+- **Une valeur mal formée ou inconnue** : une chaîne à la place d'une liste, un
+  `acces` ou un `champs` que le code ne connaît pas.
+- **Un texte qui paraît privé de ses accents** : un `libelle`, une formule
+  française, une raison affichée. Les motifs se comparent sans accents, et
+  n'avertissent jamais. Un mot anglais (« Experience ») peut avertir à tort.
+
+Un avertissement ne bloque pas un déploiement. Lis-les en lançant la commande
+après un changement de critères : la CI du dépôt de données ne les montre pas,
+et le déploiement les laisse au journal de la sonde. La liste des clés connues est dans `src/veille/schema_config.py`.
+
 ### `version`
 
 ```yaml
