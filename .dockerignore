@@ -1,5 +1,5 @@
 # Le contexte de construction de l'image (Dockerfile, `COPY . .`) : le dépôt, moins ce qui est
-# privé, propre au poste, ou inutile à la console. Restent : pyproject.toml, src/, exemple/ (la
+# privé, propre au poste, ou inutile à la console. Restent : pyproject.toml, uv.lock, src/, exemple/ (la
 # configuration par défaut) et factice/ (le jeu de données du staging), que la console lit sous /app.
 # La configuration de l'instance vit au dépôt de données : elle se monte sur /config, et rien de ce
 # qu'un clone en recevrait (instance/, config/, contenu/) n'entre dans l'image.

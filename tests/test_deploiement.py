@@ -213,24 +213,41 @@ def test_l_image_installe_le_verrou_avant_de_copier_le_code():
         assert [mots[i + 1] for i, m in enumerate(mots) if m == "--extra"] == ["pdf"]
         # sans --inexact, uv retirerait de /usr/local ce que le verrou ne nomme pas
         assert "--inexact" in mots
-    assert not [r for m, r in instructions if m == "RUN" and "pip install" in r]
+    # rien d'autre ne résout : ni pip, ni un `uv lock` qui referait le verrou avant de le lire
+    runs = "\n".join(r for m, r in instructions if m == "RUN")
+    assert not re.search(r"\bpip\b", runs)
+    assert re.findall(r"\buv +([a-z]+)", runs) == ["sync", "sync"]
+    # uv n'est que monté : aucune copie ne le laisse dans l'image
+    assert [r for m, r in instructions if m in ("COPY", "ADD")] == [
+        "pyproject.toml uv.lock ./", ". ."]
 
 
 def test_la_suite_tourne_sur_les_versions_du_verrou():
     """Le job `verifier` prend ses versions au même verrou que l'image : ce qui est testé
-    est ce qui part. Un `pip install -e` les résoudrait de nouveau."""
+    est ce qui part. Toute autre commande de pip ou d'uv pourrait les résoudre de nouveau :
+    la liste est fermée."""
     ci = RACINE / ".github" / "workflows" / "ci.yml"
     etapes = yaml.safe_load(ci.read_text(encoding="utf-8"))["jobs"]["verifier"]["steps"]
-    commandes = "\n".join(e.get("run", "") for e in etapes)
-    assert "uv sync --locked --extra dev --extra pdf" in commandes
-    assert ".venv/bin/python -m pytest" in commandes
-    assert "pip install -e" not in commandes
+    lignes = [l.strip() for e in etapes for l in e.get("run", "").splitlines()]
+    installe, synchronise = [l for l in lignes if re.search(r"\b(pip|uv)\b", l)]
+    # la version d'uv se lit dans le Dockerfile, à un seul endroit
+    # (l'expression de sed est rejouée ici par `re` : le poste, sous Windows, n'a pas sed)
+    lecture = re.fullmatch(
+        r"""pip install "uv==\$\(sed -nE 's\|(.+)\|\\1\|p' Dockerfile\)\"""", installe)
+    lues = re.findall(lecture[1], (RACINE / "Dockerfile").read_text(encoding="utf-8"), re.M)
+    images = [r for m, r in _instructions() if m == "FROM" and "/uv:" in r]
+    assert len(lues) == len(images) == 1
+    assert re.fullmatch(r"[0-9]+(\.[0-9]+)+", lues[0])
+    assert images[0].startswith(f"ghcr.io/astral-sh/uv:{lues[0]}@sha256:")
+    assert synchronise == "uv sync --locked --extra dev --extra pdf"
+    assert [l for l in lignes if "pytest" in l][0].startswith(".venv/bin/python -m pytest ")
 
 
 def test_dependabot_tient_le_verrou_a_jour():
-    """L'écosystème `uv` de Dependabot récrit `uv.lock`. `lockfile-only` : les bornes de
-    pyproject.toml (webauthn < 4) restent une décision. `all` : les dépendances des
-    dépendances montent aussi, sinon seules les directes suivraient."""
+    """L'écosystème `uv` de Dependabot récrit `uv.lock`, chaque lundi, en une PR
+    groupée. `lockfile-only` : les bornes de pyproject.toml (webauthn < 4) restent une
+    décision. `all` : demande aussi les dépendances des dépendances ; que Dependabot le
+    fasse se voit à ses PR."""
     reglages = yaml.safe_load((RACINE / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
     uv = [u for u in reglages["updates"] if u["package-ecosystem"] == "uv"]
     assert len(uv) == 1
@@ -238,6 +255,9 @@ def test_dependabot_tient_le_verrou_a_jour():
     assert uv[0]["versioning-strategy"] == "lockfile-only"
     assert uv[0]["allow"] == [{"dependency-type": "all"}]
     assert uv[0]["cooldown"] == {"default-days": 3}
+    assert (uv[0]["schedule"]["interval"], uv[0]["schedule"]["day"]) == ("weekly", "monday")
+    assert uv[0]["groups"] == {"python": {"patterns": ["*"]}}
+    assert "ignore" not in uv[0]
 
 
 def _servir_sans_serveur(journal: list[str]) -> subprocess.CompletedProcess[str]:

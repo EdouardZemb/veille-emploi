@@ -15,8 +15,8 @@ updates:
       actions:
         patterns: ["*"]
   # Le verrou des dépendances Python (uv.lock), que lisent l'image et le job verifier.
-  # lockfile-only : les bornes de pyproject.toml restent une décision. all : les dépendances des
-  # dépendances montent aussi.
+  # lockfile-only : les bornes de pyproject.toml restent une décision. all : demande
+  # aussi les dépendances des dépendances.
   - package-ecosystem: uv
     directory: /
     schedule:
