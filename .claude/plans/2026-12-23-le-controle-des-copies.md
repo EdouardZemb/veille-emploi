@@ -1,8 +1,8 @@
 # Le contrôle des copies, et l'issue « Au prochain passage »
 
 **Objectif.** Refuser en CI le code recopié, tests compris, et recueillir les petites suites sans
-urgence d'un lot dans une issue que chaque PR regarde. Les deux habitudes viennent du dépôt
-`ancrage`.
+urgence d'un lot dans une issue que chaque PR regarde (#51). Les deux habitudes viennent du dépôt
+`ancrage`. L'issue du lot est #50.
 
 **Décisions.**
 
