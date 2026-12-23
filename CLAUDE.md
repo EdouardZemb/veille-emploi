@@ -20,7 +20,7 @@ La console se connecte par passkeys (ADR-0001) et suit le parcours de l'ADR-0003
 
 Restent ouverts : `scripts/tailnet/maj-jeton-claude.sh`, que le dépôt de données garde jusqu'à ce qu'Edouard décide où il va (l'écart déclaré du lot « la fin du mode systemd », accepté le 22/11/2026, constat LE-21) ; un push que le service push accepte peut se perdre quand le téléphone n'est pas joignable (AM-5).
 
-Dernière chose faite : le contrôle des copies en CI, et l'issue « Au prochain passage » (`veille-emploi#50`). Prochain : la suite de l'éditeur, à placer par Edouard.
+Dernière chose faite : le contrôle des copies en CI, et l'issue « Au prochain passage » (`veille-emploi#50`). Avant elle : `veille config verifier` avertit, sans refuser, des clés sans effet, des valeurs mal formées et des libellés sans accents (`veille-emploi#52`). Prochain : la suite de l'éditeur, à placer par Edouard.
 
 ## Commandes
 
