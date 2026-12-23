@@ -22,7 +22,7 @@
 - `src/veille/dossier.py:841` — `Aucun CV PDF retenu` — cet avertissement et celui du paquet vide ne se disent qu'au passage qui génère
 - `src/veille/rendu.py:116` — `def _en_html` — il compte les marqueurs que le PDF montre, sans ceux des blocs internes ; `_corps` a retiré les commentaires avant lui
 - `src/veille/documents.py:32` — `EXTENSIONS = {` — *Plus › Documents* ne sert que ces extensions : un fichier `.en-cours` n'y paraît pas
-- `src/veille/static/app.js:1084` — `id="btn-regenerer"` — « Régénérer le dossier » ne paraît que sans paquet d'envoi
+- `src/veille/static/app.js:1107` — `id="btn-regenerer"` — « Régénérer le dossier » ne paraît que sans paquet d'envoi
 - `pyproject.toml:54` — `only_mutate` — la mutation porte sur `preparation.py`, sous `tests/test_preparation.py` seulement
 
 ## Outils et cas limites
