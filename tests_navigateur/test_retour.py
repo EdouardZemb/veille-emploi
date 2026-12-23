@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 import pytest
 from playwright.sync_api import expect
 
-from .test_cibles_tactiles import TELEPHONE
+from .test_cibles_tactiles import page_au_telephone
 # `console_attendue` est une fixture : importée, elle sert à la fixture `telephone` d'ici.
 from .test_parcours_candidature import (_etape, _inventer, _ouvrir, _simuler_preparation,
                                         console_attendue)
@@ -147,20 +147,8 @@ def a_defiler(serveur):
 
 @pytest.fixture
 def telephone(navigateur, serveur, console_attendue):
-    from veille import auth
-
-    contexte = navigateur.new_context(**TELEPHONE)
-    contexte.add_cookies([{"name": auth.nom_cookie(),
-                           "value": auth.ouvrir_session("Téléphone"), "url": serveur}])
-    page = contexte.new_page()
-    erreurs: list[str] = []
-    page.on("console", lambda m: erreurs.append(m.text) if m.type == "error" else None)
-    page.on("pageerror", lambda e: erreurs.append(str(e)))
-    try:
+    with page_au_telephone(navigateur, serveur, console_attendue) as page:
         yield page
-    finally:
-        contexte.close()
-    assert [e for e in erreurs if not any(f in e for f in console_attendue)] == []
 
 
 # ---------------------------------------------------------------------------

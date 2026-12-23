@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
-from .base import AnnonceBrute, conteneur_parent, est_bruit, nettoyer, separer_employeur_lieu, texte_du_bloc
+from .base import AnnonceBrute, est_bruit, lire_le_bloc, nettoyer
 
 # Un segment d'URL qui annonce une fiche de poste.
 _SEGMENT_METIER = re.compile(
@@ -127,10 +127,7 @@ class ParseurGenerique:
                 continue
             vues.add(cle_dedup)
 
-            bloc = conteneur_parent(lien, niveaux=4)
-            lignes = texte_du_bloc(bloc)
-            employeur, lieu = separer_employeur_lieu(lignes, titre)
-            bloc_texte = " ".join(lignes)
+            employeur, lieu, bloc_texte = lire_le_bloc(lien, titre)
             m_sal = _RE_SALAIRE.search(bloc_texte)
 
             annonces.append(

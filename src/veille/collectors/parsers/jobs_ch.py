@@ -12,7 +12,7 @@ from typing import Iterable
 
 from bs4 import BeautifulSoup
 
-from .base import AnnonceBrute, conteneur_parent, est_bruit, nettoyer, separer_employeur_lieu, texte_du_bloc
+from .base import AnnonceBrute, lire_le_bloc, liens_d_annonces
 
 _RE_LIEN_OFFRE = re.compile(
     r"(jobs\.ch|jobup\.ch|jobscout24\.ch)/[^\"'\s]*?(vacancies?/detail|job/|stelle|emploi)",
@@ -35,25 +35,14 @@ class ParseurJobsCh:
         vues: set[str] = set()
         annonces: list[AnnonceBrute] = []
 
-        for lien in soup.find_all("a", href=True):
-            href = lien["href"]
-            if not _RE_LIEN_OFFRE.search(href):
-                continue
-
-            titre = nettoyer(lien.get_text(" "))
-            if est_bruit(titre):
-                continue
-
+        for lien, href, titre in liens_d_annonces(soup, _RE_LIEN_OFFRE):
             m_id = _RE_ID.search(href)
             cle_dedup = m_id.group(1) if m_id else titre.lower()
             if cle_dedup in vues:
                 continue
             vues.add(cle_dedup)
 
-            bloc = conteneur_parent(lien, niveaux=4)
-            lignes = texte_du_bloc(bloc)
-            employeur, lieu = separer_employeur_lieu(lignes, titre)
-            bloc_texte = " ".join(lignes)
+            employeur, lieu, bloc_texte = lire_le_bloc(lien, titre)
 
             m_sal = _RE_SALAIRE_CHF.search(bloc_texte)
             m_taux = _RE_TAUX.search(bloc_texte)

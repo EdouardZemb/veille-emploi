@@ -12,7 +12,7 @@ from typing import Iterable
 
 from bs4 import BeautifulSoup
 
-from .base import AnnonceBrute, conteneur_parent, est_bruit, nettoyer, separer_employeur_lieu, texte_du_bloc
+from .base import AnnonceBrute, lire_le_bloc, liens_d_annonces
 
 _RE_LIEN_OFFRE = re.compile(r"indeed\.[a-z.]{2,6}/(?:rc/clk|pagead/clk|viewjob|applystart)", re.IGNORECASE)
 _RE_JK = re.compile(r"[?&]jk=([0-9a-f]{10,20})", re.IGNORECASE)
@@ -36,15 +36,7 @@ class ParseurIndeed:
         vues: set[str] = set()
         annonces: list[AnnonceBrute] = []
 
-        for lien in soup.find_all("a", href=True):
-            href = lien["href"]
-            if not _RE_LIEN_OFFRE.search(href):
-                continue
-
-            titre = nettoyer(lien.get_text(" "))
-            if est_bruit(titre):
-                continue
-
+        for lien, href, titre in liens_d_annonces(soup, _RE_LIEN_OFFRE):
             jk = _RE_JK.search(href)
             # Sans identifiant on se rabat sur l'intitule pour eviter les doublons
             # a l'interieur du meme mail.
@@ -53,10 +45,7 @@ class ParseurIndeed:
                 continue
             vues.add(cle_dedup)
 
-            bloc = conteneur_parent(lien, niveaux=4)
-            lignes = texte_du_bloc(bloc)
-            employeur, lieu = separer_employeur_lieu(lignes, titre)
-            bloc_texte = " ".join(lignes)
+            employeur, lieu, bloc_texte = lire_le_bloc(lien, titre)
 
             m_sal = _RE_SALAIRE.search(bloc_texte)
             m_ctr = _RE_CONTRAT.search(bloc_texte)
