@@ -167,8 +167,6 @@ def preparer(
         return Etape(
             "echec", message=str(erreur) or type(erreur).__name__, url=lien, avertissements=alertes,
         )
-    if ancien is not None:
-        dossier.marquer_acheve(ancien)
     _emporter_l_historique(ancien, resultat.chemin)
     if resultat.gabarit_lettre:
         # « Revenir à la version assemblée » rend la dernière version `assemblee` : celle-ci, pas
@@ -176,6 +174,9 @@ def preparer(
         # du disque, s'il y en a une, est d'une génération d'avant.
         lettre.historiser(resultat.chemin, ETIQUETTE_ASSEMBLEE)
     db.maj_champs(offre_id, dossier_chemin=str(resultat.chemin))
+    if ancien is not None:
+        # Une fois l'offre passée au nouveau dossier, pas avant : une panne d'ici là se dit encore.
+        dossier.marquer_acheve(ancien)
     db.journaliser(
         offre_id, "dossier_regenere" if regenerer else "dossier_genere", resultat.gabarit_lettre,
     )

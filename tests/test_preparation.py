@@ -1223,3 +1223,17 @@ def test_une_regeneration_en_echec_un_autre_jour_se_dit_sur_l_ancien_dossier(voi
     voisins.panne = None
     assert INACHEVE not in preparation.preparer(offre_id, regenerer=True).avertissements
     assert not (ancien / lettre.NOM_GENERATION).exists()
+
+
+def test_une_panne_apres_la_generation_se_dit_encore_sur_l_ancien_dossier(voisins, monkeypatch):
+    """L'historique ne se copie pas (disque plein) : l'offre garde l'ancien dossier."""
+    offre_id, _ = _dossier_existant(lettre_courante=LETTRE_ASSEMBLEE)
+    voisins.nom_dossier = NOM_AUTRE_JOUR
+
+    def plein(*_, **__):
+        raise OSError("disque plein inventé")
+
+    monkeypatch.setattr(preparation.shutil, "copytree", plein)
+    with pytest.raises(OSError, match="disque plein inventé"):
+        preparation.preparer(offre_id, regenerer=True)
+    assert preparation.preparer(offre_id).avertissements == [INACHEVE]

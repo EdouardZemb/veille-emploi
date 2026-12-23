@@ -704,7 +704,8 @@ def marquer_inacheve(repertoire: Path) -> None:
 
 
 def marquer_acheve(repertoire: Path) -> None:
-    (Path(repertoire) / lettre.NOM_GENERATION).unlink(missing_ok=True)
+    if Path(repertoire).is_dir():
+        (Path(repertoire) / lettre.NOM_GENERATION).unlink(missing_ok=True)
 
 
 def marqueurs_restants(repertoire: Path) -> int:
