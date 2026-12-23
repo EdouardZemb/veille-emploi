@@ -11,9 +11,11 @@ urgence d'un lot dans une issue que chaque PR regarde (#51). Les deux habitudes 
    `package.json` : ce dépôt n'est pas un projet Node.
 2. La version et les réglages vivent dans `scripts/copies.py` seul. La CI, le poste et les tests
    passent par lui.
-3. Le seuil est celui d'`ancrage` : 10 lignes et 50 jetons, sans tolérance. Sur 43 000 lignes,
-   jscpd trouve 5 copies le 23/12/2026 ; une sixième, cachée par l'une d'elles, paraît une fois
-   celle-ci retirée. Aucune liste d'exceptions n'est nécessaire.
+3. Toute copie d'au moins 10 lignes et 50 jetons est refusée, sans tolérance. jscpd compare l'écart
+   entre la première et la dernière ligne : réglé à 10, il laisse passer une copie de 10 lignes qui
+   finit un fichier. Il est donc réglé à 9, et refuse aussi certaines copies de 9 lignes. Sur
+   43 000 lignes, il trouvait 5 copies le 23/12/2026 à 10 ; une sixième, cachée par l'une d'elles,
+   et une septième, à 9, sont retirées avec elles. Aucune liste d'exceptions n'est nécessaire.
 4. L'étape vit dans le job `verifier`, que `deploiement` et `image` attendent déjà : une copie
    empêche la publication de l'image, sans changer la règle de protection.
 
@@ -29,8 +31,9 @@ urgence d'un lot dans une issue que chaque PR regarde (#51). Les deux habitudes 
 
 ## Outils et cas limites
 
-- jscpd — le seuil exact : 9 lignes communes passent, 10 sont refusées — `test_un_bloc_commun_de_neuf_lignes_passe` et `test_une_copie_de_dix_lignes_est_refusee`
-- jscpd — sans fichier à lire, il rend 0 par défaut ; `--fail-on-empty` le fait échouer — `test_un_controle_qui_n_a_rien_lu_echoue`
+- jscpd — une copie de 10 lignes est refusée, suivie de code ou en fin de fichier ; 8 lignes passent — `test_une_copie_de_dix_lignes_est_refusee`, `test_une_copie_en_fin_de_fichier_est_refusee` et `test_un_bloc_commun_de_huit_lignes_passe`
+- jscpd — un dossier sans fichier à lire passe, quand un autre en a ; le script le refuse — `test_un_dossier_sans_rien_a_lire_echoue`
+- jscpd — une marque `jscpd:ignore-start` jamais refermée éteint le contrôle jusqu'au bout du fichier ; le script la refuse, comme une marque sans raison — `test_une_marque_mal_formee_est_refusee`
 - jscpd — une copie encadrée par `jscpd:ignore-start` et `jscpd:ignore-end` ne compte pas — `test_une_copie_voulue_se_marque`
 - npx — absent, le script rend 1 et le dit, au lieu de passer — `test_sans_npx_le_controle_echoue`
 
@@ -38,7 +41,7 @@ urgence d'un lot dans une issue que chaque PR regarde (#51). Les deux habitudes 
 
 - Une copie de 10 lignes ou plus est refusée — toute PR, le job `verifier` — l'étape « Chercher les copies (jscpd) » lue dans le journal de la PR du code
 - Le contrôle se lance sur le poste — Windows, où npx est un `.cmd` — `python scripts/copies.py` lancé sur le poste, code 0
-- Les trois lecteurs d'alertes partagent deux aides de `base.py` — la collecte des courriels, en prod — `tests/test_parsers.py` passe sans être modifié
+- Les lecteurs d'alertes partagent des aides de `base.py` — la collecte des courriels, en prod — `tests/test_parsers.py` passe sans être modifié
 - Les suites sans urgence vont dans l'issue « Au prochain passage » — le `CLAUDE.md`, lu par chaque session — la règle écrite dans « Ce qui fait foi »
 
 ## Revues
@@ -48,13 +51,13 @@ urgence d'un lot dans une issue que chaque PR regarde (#51). Les deux habitudes 
 
 ### Tâche 1 : le contrôle et ses tests
 
-`tests/test_copies.py` d'abord, puis `scripts/copies.py`. Le seuil changé à 9, puis à 11, doit
+`tests/test_copies.py` d'abord, puis `scripts/copies.py`. Le seuil changé à 8, puis à 10, doit
 faire échouer un test. Vérification : `python -m pytest -q tests/test_copies.py`.
 
 ### Tâche 2 : retirer les copies, puis brancher la CI
 
-- `liens_d_annonces` et `lire_le_bloc` dans `parsers/base.py`, pour les lecteurs Indeed, jobs.ch et
-  générique. `base.py` garde ses fins de ligne CRLF (invariant 7).
+- Dans `parsers/base.py`, `lire_le_bloc` pour les lecteurs Indeed, jobs.ch et générique, et
+  `liens_d_annonces` pour les deux premiers. `base.py` garde ses fins de ligne CRLF (invariant 7).
 - `CORPS` dans `tests/test_porte.py`, commun au gabarit et à la lettre ; leurs textes ne changent pas.
 - `page_au_telephone` dans `tests_navigateur/test_cibles_tactiles.py`, pour les quatre fixtures
   `telephone`.
