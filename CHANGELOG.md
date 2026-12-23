@@ -2,7 +2,7 @@
 
 *L'histoire de veille-emploi, la plus récente d'abord : une entrée par version, puis les alignements sur `modele-projet`. Le présent est dans `CLAUDE.md`, « État » ; ce qu'il raconte d'un lot clos vient ici, à chaque étiquette ou clôture. Un numéro d'issue ou de PR cité sans dépôt est celui de `veille-emploi-donnees` ; ceux de ce dépôt se citent `veille-emploi#N`. Les dates des titres sont celles des étiquettes ; la mise en prod suit.*
 
-## Pas encore étiqueté
+## Depuis v0.5.0, sans étiquette
 
 Le lot du contrôle des copies (`veille-emploi#50`) est clos le 23/12/2026 (le plan par `veille-emploi#54`, le code par `veille-emploi#57`). Le job `verifier` refuse toute copie d'au moins 10 lignes et 50 jetons dans le code et les tests (`scripts/copies.py`), et les sept copies trouvées sont retirées. L'issue « Au prochain passage » (`veille-emploi#51`) recueille les petites suites des lots. Les deux habitudes viennent du dépôt `ancrage`. Rien ne change dans la console.
 
