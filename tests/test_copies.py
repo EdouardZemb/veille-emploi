@@ -48,6 +48,21 @@ def test_une_copie_de_dix_lignes_est_refusee(tmp_path):
 
 
 @avec_npx
+@pytest.mark.parametrize("suffixe, ligne", [
+    (".js", "const valeur_{i} = calcul(entree, {i}, 'texte {i}');\n"),
+    (".css", ".classe-{i} {{ color: red; margin: {i}px; }}\n"),
+    (".html", '<p class="classe-{i}" id="p{i}">texte {i}</p>\n'),
+])
+def test_une_copie_est_refusee_hors_de_python(tmp_path, suffixe, ligne):
+    bloc = "".join(ligne.format(i=i) for i in range(12))
+    for nom in ("un", "deux"):
+        (tmp_path / f"{nom}{suffixe}").write_text(bloc, encoding="utf-8")
+    r = _controler(tmp_path)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "Found 1 clones" in r.stdout
+
+
+@avec_npx
 def test_une_copie_en_fin_de_fichier_est_refusee(tmp_path):
     """Dix lignes qui finissent les deux fichiers : réglé à 10, jscpd les laisserait passer."""
     _deux_fichiers(tmp_path, 10, fin=False)
@@ -83,6 +98,13 @@ def test_un_dossier_sans_rien_a_lire_echoue(tmp_path):
     r = _controler(tmp_path / "plein", tmp_path / "vide")
     assert r.returncode == 1, r.stdout + r.stderr
     assert "aucun fichier à lire" in r.stderr
+
+
+def test_un_fichier_hors_d_utf_8_est_refuse(tmp_path):
+    (tmp_path / "un.py").write_bytes("texte = 'é'\n".encode("latin-1"))
+    r = _controler(tmp_path)
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "pas en UTF-8" in r.stderr
 
 
 @pytest.mark.parametrize("marques, dit", [
