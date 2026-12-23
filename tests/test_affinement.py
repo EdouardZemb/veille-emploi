@@ -82,7 +82,7 @@ def test_la_suppression_dun_marqueur_est_refusee():
 
 def test_un_texte_ampute_de_moitie_est_refuse():
     faux = ORIGINAL[: len(ORIGINAL) // 3]
-    assert any("ampute" in r for r in affinement.verifier_bornes(ORIGINAL, faux))
+    assert any("amputé" in r for r in affinement.verifier_bornes(ORIGINAL, faux))
 
 
 # --------------------------------------------------------------------------
@@ -189,7 +189,7 @@ def test_un_resultat_hors_bornes_nest_jamais_applique(monkeypatch, tmp_path):
     r = affinement.affiner(ORIGINAL, "annonce")
     assert not r.ok
     assert r.refus
-    assert "PAS applique" in r.message
+    assert "PAS appliqué" in r.message
 
 
 # --------------------------------------------------------------------------
@@ -214,7 +214,7 @@ def test_le_message_dauthentification_est_lisible():
     m = affinement._message_echec("Failed to authenticate: OAuth session expired")
     assert "aucun jeton exploitable" in m.lower()
     assert "setup-token" in m, "il doit savoir quoi faire"
-    assert "lettre assemblee reste complete" in m
+    assert "lettre assemblée reste complète" in m
     # Ce qu'on interdit, c'est la trace TECHNIQUE, pas la ponctuation.
     for marque in (".mjs", "at Object", "node:internal", "=>", "function(",
                    "ERR_", "Traceback"):
@@ -349,7 +349,7 @@ def test_le_message_dechec_donne_le_vrai_remede():
     assert "setup-token" in m
     assert "VEILLE_ENV" in m
     assert "ne suffit pas" in m
-    assert "lettre assemblee reste complete" in m
+    assert "lettre assemblée reste complète" in m
 
 
 def test_le_sous_processus_recoit_le_path_de_la_console(monkeypatch, tmp_path):
@@ -515,8 +515,8 @@ def test_un_depassement_nest_pas_un_refus(monkeypatch, tmp_path):
     assert not r.ok
     assert r.depassement is True, "l'ecran doit pouvoir le distinguer d'un refus"
     assert r.refus == [], "rien n'a ete propose, donc rien n'a ete refuse"
-    assert "lettre assemblee est intacte" in r.message
-    assert "reessayer" in r.message.lower()
+    assert "lettre assemblée est intacte" in r.message
+    assert "réessayer" in r.message.lower()
     assert "interrompu" in r.message
     assert r.as_dict()["depassement"] is True
 
@@ -673,7 +673,7 @@ def test_une_virgule_collee_ne_compte_pas_non_plus():
 def test_un_vrai_chiffre_nouveau_est_toujours_refuse():
     """Le filet ne doit pas s'etre desserre."""
     refus = affinement.verifier_bornes("J'ai 64 cas.", "J'ai 64 cas et 2000 regles.")
-    assert any("chiffres inventes" in r and "2000" in r for r in refus), refus
+    assert any("chiffres inventés" in r and "2000" in r for r in refus), refus
 
 
 def test_les_nombres_a_espace_ou_virgule_restent_compares_entiers():

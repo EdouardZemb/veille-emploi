@@ -3,8 +3,8 @@
 Depuis le lot 3, l'archive est au Bilan, les offres mises de côté se trouvent par le filtre d'état
 de Toutes les offres, et un appareil s'abonne aux notifications dans Plus › Réglages : l'en-tête
 n'a plus de bouton « Notifications ». Les clés VAPID naissent au démarrage de la console, dans
-tous les modes : `veille init` est retirée (la fin du mode systemd). Les messages restent sans
-accents, comme leurs voisins.
+tous les modes : `veille init` est retirée (la fin du mode systemd). Les messages portent
+leurs accents (`tests/test_accents.py`).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ def test_verifier_renvoie_au_bilan_pour_les_archivees(monkeypatch, capsys):
     )
     assert cli.cmd_verifier(argparse.Namespace(limite=60, sans_enrichir=True)) == 0
     sortie = capsys.readouterr().out
-    assert "1 offre(s) archivees. Plus › Bilan pour les voir, " in sortie
+    assert "1 offre(s) archivées. Plus › Bilan pour les voir, " in sortie
     assert "Archive pour" not in sortie
 
 
@@ -29,8 +29,8 @@ def test_rescorer_renvoie_au_filtre_d_etat_pour_les_mises_de_cote(monkeypatch, c
     assert cli.cmd_rescorer(argparse.Namespace()) == 0
     sortie = capsys.readouterr().out
     assert (
-        "2 offre(s) mise(s) de cote : recevables plus tard, consultables par le filtre d'etat "
-        "« Mises de cote » de Plus › Toutes les offres, et dans le Bilan." in sortie
+        "2 offre(s) mise(s) de côté : recevables plus tard, consultables par le filtre d'état "
+        "« Mises de côté » de Plus › Toutes les offres, et dans le Bilan." in sortie
     )
     assert "filtre Statut" not in sortie
 
@@ -43,9 +43,9 @@ def test_tester_notification_dit_ou_naissent_les_cles_et_ou_s_abonner(monkeypatc
         db.supprimer_abonnement(a["endpoint"])
     cli.cmd_tester_notification(argparse.Namespace(envoyer=False))
     sortie = capsys.readouterr().out
-    assert "  cles VAPID absentes : elles naissent au demarrage de la console\n" in sortie
+    assert "  clés VAPID absentes : elles naissent au démarrage de la console\n" in sortie
     assert "veille init" not in sortie
-    assert "Il faut d'abord ouvrir la console sur le telephone, puis" in sortie
-    assert "Plus › Reglages, « Activer les notifications »" in sortie
+    assert "Il faut d'abord ouvrir la console sur le téléphone, puis" in sortie
+    assert "Plus › Réglages, « Activer les notifications »" in sortie
     assert "lance `veille init`" not in sortie
     assert "tailnet" not in sortie
