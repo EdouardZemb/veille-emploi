@@ -1276,6 +1276,31 @@ def test_sans_paquet_dossier_pret_propose_de_regenerer(telephone, parcours, fich
     assert corps == [{}, {"regenerer": True}]
 
 
+def test_dossier_pret_propose_toujours_de_regenerer(telephone, parcours, fiches):
+    """Le paquet existe : « Régénérer le dossier », discret, dit ce qu'il remplace, et ne
+    régénère qu'une fois confirmé."""
+    offre_id = fiches["sans_paquet"]
+    corps = _simuler_preparation(telephone, offre_id, [
+        _etape("pret", url=ANNONCE, dossier=_dossier()),
+        _etape("pret", url=ANNONCE, genere=True, dossier=_dossier()),
+    ])
+    _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
+    fenetre = telephone.locator("#fenetre")
+    expect(_titre(telephone)).to_have_text("Dossier prêt")
+    expect(fenetre.get_by_role("link", name="Tout en un zip")).to_be_visible()
+    fenetre.get_by_role("button", name="Régénérer le dossier").click()
+    expect(fenetre).to_contain_text("l'ancienne reste dans l'historique du dossier")
+    assert corps == [{}]
+    for texte, hauteur in _cibles(telephone):
+        assert hauteur >= DOIGT, (texte, hauteur)
+    _tient_dans_l_ecran(telephone)
+    fenetre.get_by_role("button", name="Régénérer maintenant").click()
+    # L'écran regénéré : le bouton est revenu, la confirmation est partie.
+    expect(fenetre.get_by_role("button", name="Régénérer le dossier")).to_be_visible()
+    expect(fenetre.get_by_role("button", name="Régénérer maintenant")).to_have_count(0)
+    assert corps == [{}, {"regenerer": True}]
+
+
 def test_affiner_la_lettre_ne_regenere_pas(telephone, parcours, fiches):
     """« Affiner la lettre » montre l'affinement, sans rien régénérer (point reporté 4)."""
     offre_id = fiches["affiner"]
@@ -1340,7 +1365,7 @@ def test_dossier_pret_se_touche_du_doigt_et_tient_dans_l_ecran(telephone, parcou
             assert hauteur >= DOIGT, (texte, hauteur)
         _tient_dans_l_ecran(telephone)
 
-    mesurer(("Modifier le destinataire", "Affiner la lettre"))
+    mesurer(("Modifier le destinataire", "Affiner la lettre", "Régénérer le dossier"))
     fenetre.get_by_role("button", name="Modifier le destinataire").click()
     expect(fenetre.get_by_role("button", name="Enregistrer et régénérer")).to_be_visible()
     fenetre.get_by_role("button", name="Affiner la lettre").click()

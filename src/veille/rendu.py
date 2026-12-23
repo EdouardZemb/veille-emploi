@@ -144,6 +144,11 @@ def _en_html(texte: str) -> tuple[str, int]:
     return chr(10).join(paragraphes), restants
 
 
+def compter_marqueurs(markdown: str) -> int:
+    """Les marqueurs `[[...]]` que le PDF de cette lettre montre en rouge."""
+    return _en_html(_corps(markdown))[1]
+
+
 def lettre_en_pdf(markdown: str, destination: Path) -> Rendu:
     """Ecrit la lettre en PDF. Dit franchement si elle n'a pas pu l'etre."""
     try:

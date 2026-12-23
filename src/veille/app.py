@@ -573,8 +573,19 @@ def api_appliquer_affinement(offre_id: int):
     # recevait la version COURANTE, donc apres deux affinements il contenait le
     # premier affinement, et « retour a la version assemblee » restaurait un
     # texte produit par un modele.
+    #
+    # Sauf si l'historique la connait deja : un premier affinement, que rien ne
+    # distingue d'une lettre assemblee sur le disque, y entrerait une seconde
+    # fois sous l'etiquette `assemblee`, et le retour le rendrait. Une copie
+    # `avant-...` ne compte pas : elle ne dit pas ce qu'est la lettre.
     courante = _lettre.lire(base)
-    _lettre.historiser(base, courante.etat)
+    texte = (base / "lettre-de-motivation.md").read_text(encoding="utf-8")
+    connue = any(
+        not v.etiquette.startswith("avant-")
+        and _lettre.texte_de_version(base, v.numero) == texte
+        for v in _lettre.versions(base))
+    if not connue:
+        _lettre.historiser(base, courante.etat)
 
     # `lettre-assemblee.md` est garde pour la compatibilite, mais N'EST PLUS
     # ECRASE : il conserve la premiere assemblee, celle que son nom promet.
@@ -610,7 +621,8 @@ def api_annuler_affinement(offre_id: int):
     # LA VERSION ASSEMBLEE, VRAIMENT. On demande a l'historique la derniere
     # version etiquetee `assemblee`, et on ne se rabat sur
     # `lettre-assemblee.md` que faute d'historique — dossier genere avant.
-    v = _lettre.derniere_version(base, "assemblee")
+    v = _lettre.derniere_version(base, preparation.ETIQUETTE_ASSEMBLEE)
+    regeneree = _lettre.derniere_version(base, preparation.ETIQUETTE_REGENERATION)
     if v is not None:
         contenu = _lettre.texte_de_version(base, v.numero)
         origine = f"historique {v.fichier}"
@@ -624,6 +636,10 @@ def api_annuler_affinement(offre_id: int):
     # Ce qu'on remplace entre d'abord dans l'historique : un retour arriere est
     # une NOUVELLE VERSION, jamais une suppression.
     _lettre.historiser(base, "avant-retour-arriere")
+    if v is None or (regeneree is not None and regeneree.numero > v.numero):
+        # Le texte rendu date peut-etre d'avant la derniere generation : la note
+        # du destinataire ne parle pas de lui. Dans le doute, elle part.
+        (base / _lettre.NOM_DESTINATAIRE).unlink(missing_ok=True)
     (base / "lettre-de-motivation.md").write_text(contenu, encoding="utf-8")
     _lettre.historiser(base, "assemblee-restauree")
     resultat = _dossier.regenerer_pdf(base)

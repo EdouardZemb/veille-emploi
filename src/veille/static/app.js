@@ -1062,12 +1062,16 @@ function afficherEtapeEchec(id, r, options = {}) {
   $('#btn-reessayer').onclick = ev => preparerCandidature(id, ev.currentTarget, options);
 }
 
+const REGENERER_REMPLACE =
+  "Régénérer remplace la lettre, même affinée : l'ancienne reste dans l'historique du dossier.";
+
 // « Dossier prêt » : à qui la lettre est adressée, chaque pièce sous son nom d'envoi (un
 // formulaire en ligne, au téléphone, les demande une à une), le paquet en zip, l'annonce,
 // puis l'envoi. Le destinataire n'est jamais demandé avant : l'ajouter l'enregistre, puis
-// régénère la lettre. Affiner la lettre ne régénère rien. Sans paquet d'envoi lisible (un
-// dossier ancien, un paquet tronqué), ni pièce ni zip, mais « Régénérer le dossier »
-// (décision 12 du plan).
+// régénère la lettre. Affiner la lettre ne régénère rien. « Régénérer le dossier » est toujours
+// là : discret quand le paquet existe (un texte d'annonce collé depuis, par exemple), il dit
+// alors ce qu'il remplace, et se confirme ; sans paquet d'envoi lisible (un dossier ancien, un
+// paquet tronqué), ni pièce ni zip, et il prend la place du zip et régénère aussitôt.
 //
 // Le destinataire montré est celui de la lettre, d'après la note que chaque génération laisse
 // (`destinataire_lettre`) : la base peut en porter un autre, enregistré depuis sans régénérer,
@@ -1126,17 +1130,31 @@ function afficherDossierPret(id, r) {
       <button id="btn-envoyee-pret">Je l'ai envoyée</button>
       <button class="discret" id="btn-destinataire-pret">${qui.length || ecart ? 'Modifier le destinataire' : 'Ajouter un destinataire'}</button>
       <button class="discret" id="btn-affiner-pret">Affiner la lettre</button>
+      ${d.archive ? '<button class="discret" id="btn-regenerer-pret">Régénérer le dossier</button>' : ''}
     </div>
+    <div id="zone-regenerer"></div>
     <div id="zone-destinataire"></div>
     <div id="zone-affinement"></div>`);
   $('#btn-envoyee-pret').onclick = () => demanderCanal(id);
   const regenerer = $('#btn-regenerer');
   if (regenerer) regenerer.onclick = () => preparerCandidature(id, regenerer, { regenerer: true });
   // Chaque bouton s'efface devant ce qu'il montre : le bloc porte son propre titre.
+  const refaire = $('#btn-regenerer-pret');
+  if (refaire) refaire.onclick = () => {
+    refaire.hidden = true;
+    $('#zone-regenerer').innerHTML = `<div class="bloc">
+      <h3>Régénérer le dossier</h3>
+      <p class="resume menu">La lettre et les pièces se refont d'après l'offre et ton kit
+        d'aujourd'hui. ${REGENERER_REMPLACE}</p>
+      <div class="actions"><button class="discret" id="btn-regenerer-oui">Régénérer maintenant</button></div>
+    </div>`;
+    const oui = $('#btn-regenerer-oui');
+    oui.onclick = () => preparerCandidature(id, oui, { regenerer: true });
+  };
   $('#btn-destinataire-pret').onclick = ev => {
     ev.currentTarget.hidden = true;
     $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et régénérer',
-      "Régénérer remplace la lettre, même affinée : l'ancienne reste dans l'historique du dossier.");
+      REGENERER_REMPLACE);
     brancherDestinataire(id, bouton => preparerCandidature(id, bouton, { regenerer: true }));
   };
   $('#btn-affiner-pret').onclick = async ev => {

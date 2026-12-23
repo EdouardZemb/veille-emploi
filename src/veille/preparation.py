@@ -22,6 +22,7 @@ L'ORDRE COMPTE.
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import zipfile
 from collections.abc import Mapping
@@ -36,6 +37,8 @@ log = logging.getLogger(__name__)
 ETAPES: tuple[str, ...] = ("texte", "mince", "pret", "echec")
 # L'étiquette, dans l'historique de la lettre, de celle qu'une régénération remplace.
 ETIQUETTE_REGENERATION = "avant-regeneration"
+# Celle de la lettre que chaque génération écrit : « Revenir à la version assemblée » la rend.
+ETIQUETTE_ASSEMBLEE = "assemblee"
 # Les statuts que « Je postule » fait passer en `interessante`. `differee` aussi : la fiche
 # d'une offre mise de côté propose « Je postule » depuis le lot 1.
 STATUTS_A_PRENDRE: tuple[str, ...] = ("nouveau", "a_traiter", "differee")
@@ -54,6 +57,15 @@ ECART_DESTINATAIRE = (
     "« Modifier le destinataire », puis « Enregistrer et régénérer »."
 )
 
+# La dernière génération n'est pas allée au bout : la lettre peut être neuve, et le zip l'ancien.
+DOSSIER_INACHEVE = (
+    "Dossier inachevé : la dernière génération n'est pas allée au bout, et la lettre et le zip "
+    "peuvent ne pas se correspondre. Touche « Régénérer le dossier » avant d'envoyer."
+)
+AUCUNE_LETTRE = "Aucune lettre dans le paquet d'envoi : à vérifier avant envoi."
+# Un CV que `rendu.nom_pour_envoi` ne nomme pas « -CV » : « Camille-Exemple-CV.pdf ».
+_CV = re.compile(r"(^|[-_. ])(cv[-_. ]|curriculum)", re.IGNORECASE)
+
 
 class OffreInconnue(LookupError):
     """Aucune offre ne porte cet identifiant."""
@@ -70,7 +82,7 @@ class Etape:
     `url` porte toujours le lien de l'annonce. `mince` porte la complétude et ses manques les
     plus lourds ; `pret`, le dossier, et au seul passage qui génère, la complétude, `genere`,
     `kit_provisoire` et les avertissements de la génération, sans la phrase du kit provisoire,
-    que dit `kit_provisoire`. `avertissements` commence par
+    que dit `kit_provisoire`, ni celles que le dossier redit. `avertissements` commence par
     l'alerte éliminatoire du texte enregistré par ce passage, s'il en porte une, et une étape
     `pret` le finit par ceux du dossier."""
 
@@ -145,6 +157,9 @@ def preparer(
         # et y reste si la génération échoue. Sans lettre, `historiser` n'écrit rien. Hors
         # régénération, on n'arrive ici que sans dossier sur le disque : rien à historiser.
         lettre.historiser(ancien, ETIQUETTE_REGENERATION)
+        # Un autre jour, `generer` travaille dans un autre dossier : en échec, l'offre garde
+        # l'ancien, qui doit dire lui aussi que la génération demandée n'a pas abouti.
+        dossier.marquer_inacheve(ancien)
     try:
         resultat = dossier.generer(offre)
     except Exception as erreur:
@@ -152,7 +167,14 @@ def preparer(
         return Etape(
             "echec", message=str(erreur) or type(erreur).__name__, url=lien, avertissements=alertes,
         )
+    if ancien is not None:
+        dossier.marquer_acheve(ancien)
     _emporter_l_historique(ancien, resultat.chemin)
+    if resultat.gabarit_lettre:
+        # « Revenir à la version assemblée » rend la dernière version `assemblee` : celle-ci, pas
+        # la lettre d'avant la régénération. Sans gabarit, aucune lettre n'a été écrite, et celle
+        # du disque, s'il y en a une, est d'une génération d'avant.
+        lettre.historiser(resultat.chemin, ETIQUETTE_ASSEMBLEE)
     db.maj_champs(offre_id, dossier_chemin=str(resultat.chemin))
     db.journaliser(
         offre_id, "dossier_regenere" if regenerer else "dossier_genere", resultat.gabarit_lettre,
@@ -162,6 +184,7 @@ def preparer(
     generes = [
         a for a in resultat.avertissements
         if not (resultat.kit_provisoire and a == dossier.AVERTISSEMENT_KIT_PROVISOIRE)
+        and a not in pret["avertissements"]
     ]
     return Etape(
         "pret", url=lien, completude=bilan.as_dict(), dossier=pret, genere=True,
@@ -225,6 +248,9 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     dossier ancien, un paquet tronqué) ne donne aucune pièce, et `archive` le dit. Deux pièces
     au même nom d'envoi n'arriveraient pas toutes les deux : un avertissement les nomme.
 
+    Les avertissements se lisent sur le dossier, à chaque ouverture : une génération qui n'est
+    pas allée au bout, d'abord, puis ce qui manque au paquet (`_manques_du_paquet`).
+
     `destinataire` est celui de la base, que « Modifier le destinataire » préremplit ;
     `destinataire_lettre`, celui que porte la lettre, d'après la note que chaque génération
     complète laisse dans le dossier, ou None sans note (un dossier d'avant le lot 2, une
@@ -251,7 +277,12 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     par_nom: dict[str, list[str]] = {}
     for piece in pieces:
         par_nom.setdefault(piece["nom"], []).append(piece["fichier"])
-    avertissements = [
+    avertissements = []
+    if (repertoire / lettre.NOM_GENERATION).exists():
+        avertissements.append(DOSSIER_INACHEVE)
+    if archive:
+        avertissements += _manques_du_paquet(repertoire, pieces)
+    avertissements += [
         f"{', '.join(memes)} partent sous le même nom, {nom} : le recruteur n'en recevra "
         f"qu'une. Renomme les autres dans le kit."
         for nom, memes in par_nom.items()
@@ -269,3 +300,25 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
         "destinataire_lettre": note,
         "avertissements": avertissements,
     }
+
+
+def _manques_du_paquet(repertoire: Path, pieces: list[dict[str, str]]) -> list[str]:
+    """Ce qui manque au paquet d'envoi : tout, sinon le CV, la lettre, ou ce que la lettre laisse
+    à compléter. Les phrases de `dossier` sont celles de la génération."""
+    if not pieces:
+        return [dossier.AVERTISSEMENT_PAQUET_VIDE]
+    manques = []
+    nom_cv = f"{rendu.prefixe()}-CV"
+    if not any(
+        piece["fichier"].lower().endswith(".pdf")
+        and (piece["nom"].startswith(nom_cv) or _CV.search(piece["fichier"]))
+        for piece in pieces
+    ):
+        manques.append(dossier.AVERTISSEMENT_AUCUN_CV)
+    nom_lettre = f"{rendu.prefixe()}-Lettre-de-motivation.pdf"
+    if not any(piece["nom"] == nom_lettre for piece in pieces):
+        return [*manques, AUCUNE_LETTRE]
+    restants = dossier.marqueurs_restants(repertoire)
+    if restants:
+        manques.append(dossier.avertissement_marqueurs(restants))
+    return manques
