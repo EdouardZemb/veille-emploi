@@ -14,6 +14,26 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  # Le verrou des dépendances Python (uv.lock), que lisent l'image et le job verifier.
+  # lockfile-only : les bornes de pyproject.toml restent une décision. all : demande
+  # aussi les dépendances des dépendances.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+      timezone: Europe/Zurich
+    cooldown:
+      default-days: 3
+    versioning-strategy: lockfile-only
+    allow:
+      - dependency-type: all
+    commit-message:
+      prefix: chore
+    groups:
+      python:
+        patterns: ["*"]
   # Les images épinglées par empreinte : le Dockerfile du projet, à la racine, et celui de l'image
   # de test de la mécanique (tests/deploiement/Dockerfile, géré par le modèle).
   - package-ecosystem: docker

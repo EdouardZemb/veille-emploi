@@ -41,8 +41,13 @@ jobs:
       # Pango et HarfBuzz, pour que WeasyPrint rende la lettre en PDF comme sur le serveur.
       - name: Bibliothèques de WeasyPrint
         run: sudo apt-get update && sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+      # Les versions de uv.lock, celles qui partent dans l'image (Dockerfile). --locked : un verrou
+      # en retard sur pyproject.toml échoue ici. La version d'uv est celle du Dockerfile, que Dependabot
+      # fait monter ; illisible, elle fait échouer pip.
       - name: Installer
-        run: pip install -e ".[dev,pdf]"
+        run: |
+          pip install "uv==$(sed -nE 's|^FROM ghcr.io/astral-sh/uv:([0-9.]+)@.*|\1|p' Dockerfile)"
+          uv sync --locked --extra dev --extra pdf
       # Aucune copie de 10 lignes ou plus dans le code et les tests : scripts/copies.py règle la porte.
       - name: Chercher les copies (jscpd)
         run: python scripts/copies.py
@@ -54,7 +59,7 @@ jobs:
       - name: Tests
         env:
           SUITE_COMPLETE: "1"
-        run: python -m pytest -q -rs -p no:cacheprovider
+        run: .venv/bin/python -m pytest -q -rs -p no:cacheprovider
 
   # La mutation des états et de la préparation (ADR-0003) : un mutant qui survit fait échouer le
   # job, et chaque survivant appelle un test de plus. mutmut ne tourne pas sous Windows : ce job
