@@ -24,7 +24,7 @@ from typing import Any
 
 from .config import CHEMIN_GABARITS, CHEMIN_KIT
 
-# En-deca, ce n'est pas une relance, c'est de l'impatience. Au-dela de 45
+# En-deca, ce n'est pas une relance, c'est de l'impatience. Au-delà de 45
 # jours, le recrutement est souvent clos et la relance se transforme en
 # candidature spontanee — ce n'est plus le meme texte.
 DELAI_RAISONNABLE = 10
@@ -117,30 +117,30 @@ def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
     envoyee = _jour(offre.get("date_candidature"))
     if not envoyee:
         r.avertissements.append(
-            "Aucune date d'envoi enregistree : la relance ne peut pas dire "
+            "Aucune date d'envoi enregistrée : la relance ne peut pas dire "
             "depuis quand tu attends. Renseigne la date de candidature.")
     else:
         r.jours = (aujourdhui - envoyee).days
         if r.jours < DELAI_RAISONNABLE:
             r.avertissements.append(
-                f"Envoyee il y a {r.jours} jour(s). En dessous de "
+                f"Envoyée il y a {r.jours} jour(s). En dessous de "
                 f"{DELAI_RAISONNABLE} jours, une relance passe pour de "
-                f"l'impatience — sauf si l'annonce annoncait une reponse rapide.")
+                f"l'impatience — sauf si l'annonce annonçait une réponse rapide.")
         elif r.jours > DELAI_TARDIF:
             r.avertissements.append(
-                f"Envoyee il y a {r.jours} jours. Au-dela de {DELAI_TARDIF} "
+                f"Envoyée il y a {r.jours} jours. Au-delà de {DELAI_TARDIF} "
                 f"jours le poste est souvent pourvu : relis le texte avant de "
                 f"l'envoyer, il parle d'une candidature encore en cours.")
 
     if (offre.get("statut") or "") == "relance_envoyee":
         r.avertissements.append(
-            "Tu as deja relance cette offre une fois. Une seconde relance se "
-            "fait, mais elle se voit : verifie que tu as quelque chose de "
-            "nouveau a dire.")
+            "Tu as déjà relancé cette offre une fois. Une seconde relance se "
+            "fait, mais elle se voit : vérifie que tu as quelque chose de "
+            "nouveau à dire.")
     if offre.get("archivee_le"):
         r.avertissements.append(
-            "Cette annonce est archivee : la verification l'a trouvee retiree "
-            "de son site. Relancer reste possible — une annonce retiree veut "
+            "Cette annonce est archivée : la vérification l'a trouvée retirée "
+            "de son site. Relancer reste possible — une annonce retirée veut "
             "souvent dire que le recrutement avance.")
 
     chemin = gabarit_pour(offre)
@@ -151,11 +151,11 @@ def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
         if langue not in LANGUES_SERVIES:
             r.avertissements.append(
                 f"Langue de l'annonce : {langue_lisible(langue)}. Aucune "
-                f"relance n'a ete redigee — une relance dans la mauvaise "
+                f"relance n'a été rédigée — une relance dans la mauvaise "
                 f"langue se remarque autant qu'une lettre.")
         else:
             r.avertissements.append(
-                "Aucun gabarit de relance trouve. Depose `relance.md` dans ton kit.")
+                "Aucun gabarit de relance trouvé. Dépose `relance.md` dans ton kit.")
         return r
     r.gabarit = chemin.name
 

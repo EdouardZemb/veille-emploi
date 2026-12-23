@@ -68,7 +68,7 @@ def test_une_relance_tres_tardive_est_signalee():
 
 def test_une_seconde_relance_est_signalee():
     r = relance.preparer(_offre(statut="relance_envoyee"))
-    assert any("deja relance" in a for a in r.avertissements)
+    assert any("déjà relancé" in a for a in r.avertissements)
 
 
 def test_sans_date_denvoi_la_relance_le_dit():
@@ -80,7 +80,7 @@ def test_sans_date_denvoi_la_relance_le_dit():
 def test_une_annonce_archivee_est_signalee_sans_blocage():
     r = relance.preparer(_offre(archivee_le="2026-09-30"))
     assert r.texte
-    assert any("archivee" in a for a in r.avertissements)
+    assert any("archivée" in a for a in r.avertissements)
 
 
 def test_la_notice_du_gabarit_ne_part_pas_au_recruteur():

@@ -44,9 +44,9 @@ Le moteur peut revenir sur **ses** décisions, jamais sur les tiennes :
 Le rescorage t'annonce les deux mouvements :
 
 ```
-120 offre(s) recalculee(s) avec les criteres actuels.
-  87 offre(s) partie(s) au rebut : les nouveaux criteres les rejettent.
-  (tes propres decisions de tri n'ont pas ete touchees)
+120 offre(s) recalculée(s) avec les critères actuels.
+  87 offre(s) partie(s) au rebut : les nouveaux critères les rejettent.
+  (tes propres décisions de tri n'ont pas été touchées)
 ```
 
 > Sans la première ligne de ce tableau, une nouvelle règle éliminatoire ne

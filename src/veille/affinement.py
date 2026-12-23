@@ -206,7 +206,7 @@ def consigne() -> str:
 def disponible() -> Disponibilite:
     """L'affinement est-il utilisable ? Sinon on le dit, sans erreur obscure."""
     if not shutil.which("node"):
-        return Disponibilite(False, "Node n'est pas installe sur ce serveur.")
+        return Disponibilite(False, "Node n'est pas installé sur ce serveur.")
     if RACINE_SDK is None:
         return Disponibilite(
             False,
@@ -219,24 +219,24 @@ def disponible() -> Disponibilite:
         return Disponibilite(
             False,
             f"Le SDK Agent est introuvable dans {RACINE_SDK}. L'affinement "
-            f"reutilise l'installation du SDK : si tu l'as "
-            f"deplacee, le bouton reste inactif et la lettre assemblee suffit.",
+            f"réutilise l'installation du SDK : si tu l'as "
+            f"déplacée, le bouton reste inactif et la lettre assemblée suffit.",
         )
     if not (jeton_present() or _fichier_porte_un_jeton()):
         return Disponibilite(
             False,
             "Aucun jeton exploitable. Le fichier ~/.claude/.credentials.json "
             "existe mais ses jetons sont vides : une session interactive ne "
-            "les y reecrit pas. Pose CLAUDE_CODE_OAUTH_TOKEN (rendu par "
+            "les y réécrit pas. Pose CLAUDE_CODE_OAUTH_TOKEN (rendu par "
             "`claude setup-token`) dans l'environnement de la console, ou dans "
-            "le fichier que designe VEILLE_ENV.",
+            "le fichier que désigne VEILLE_ENV.",
         )
     return Disponibilite(
         True,
         ce_qui_part=(
-            "Le texte de ta lettre et celui de l'annonce sont envoyes a "
-            "Anthropic pour etre retravailles. Ils quittent ton serveur. "
-            "La version assemblee reste enregistree : tu peux y revenir."
+            "Le texte de ta lettre et celui de l'annonce sont envoyés à "
+            "Anthropic pour être retravaillés. Ils quittent ton serveur. "
+            "La version assemblée reste enregistrée : tu peux y revenir."
         ),
     )
 
@@ -296,16 +296,16 @@ def verifier_bornes(avant: str, apres: str) -> list[str]:
     nouveaux_chiffres = _nombres(apres) - _nombres(avant)
     nouveaux_chiffres = {c for c in nouveaux_chiffres if len(c) > 1}
     if nouveaux_chiffres:
-        refus.append(f"chiffres inventes : {', '.join(sorted(nouveaux_chiffres)[:5])}")
+        refus.append(f"chiffres inventés : {', '.join(sorted(nouveaux_chiffres)[:5])}")
 
     nouvelles_annees = set(_ANNEES.findall(apres)) - set(_ANNEES.findall(avant))
     if nouvelles_annees:
-        refus.append(f"dates inventees : {', '.join(sorted(nouvelles_annees))}")
+        refus.append(f"dates inventées : {', '.join(sorted(nouvelles_annees))}")
 
     nouveaux_sigles = set(_SIGLES.findall(apres)) - set(_SIGLES.findall(avant))
     if nouveaux_sigles:
         refus.append(
-            f"certifications ou outils ajoutes : {', '.join(sorted(nouveaux_sigles)[:5])}"
+            f"certifications ou outils ajoutés : {', '.join(sorted(nouveaux_sigles)[:5])}"
         )
 
     survente = [m for m in _SURVENTE if m in b and m not in a]
@@ -314,10 +314,10 @@ def verifier_bornes(avant: str, apres: str) -> list[str]:
 
     perdus = len(_MARQUEURS.findall(avant)) - len(_MARQUEURS.findall(apres))
     if perdus > 0:
-        refus.append(f"{perdus} marqueur(s) a completer supprime(s)")
+        refus.append(f"{perdus} marqueur(s) à compléter supprimé(s)")
 
     if len(apres.strip()) < len(avant.strip()) * 0.5:
-        refus.append("texte ampute de plus de la moitie")
+        refus.append("texte amputé de plus de la moitié")
 
     return refus
 
@@ -381,11 +381,11 @@ def _message_echec(brut: str) -> str:
         return (
             "Le serveur n'a aucun jeton exploitable. Se reconnecter dans une "
             "session interactive ne suffit pas : les jetons ne sont pas "
-            "reecrits dans ~/.claude/.credentials.json, qui reste une coquille "
-            "vide. Le remede : `claude setup-token`, puis poser le jeton rendu "
+            "réécrits dans ~/.claude/.credentials.json, qui reste une coquille "
+            "vide. Le remède : `claude setup-token`, puis poser le jeton rendu "
             "sous CLAUDE_CODE_OAUTH_TOKEN dans l'environnement de la console, ou "
-            "dans le fichier que designe VEILLE_ENV. "
-            "En attendant, la lettre assemblee reste complete et utilisable."
+            "dans le fichier que désigne VEILLE_ENV. "
+            "En attendant, la lettre assemblée reste complète et utilisable."
         )
     return f"Affinement indisponible : {_ligne_derreur(brut)[:200]}"
 
@@ -468,9 +468,9 @@ def appeler_modele(prompt: str, consigne: str) -> Reponse:
             _tuer_larbre(proc)
             return Reponse(
                 False, depassement=True,
-                message=f"Pas de reponse en {DELAI} s. L'appel a ete "
-                        f"interrompu, rien ne continue a tourner dans le vide. "
-                        f"Ta lettre assemblee est intacte : tu peux reessayer, "
+                message=f"Pas de réponse en {DELAI} s. L'appel a été "
+                        f"interrompu, rien ne continue à tourner dans le vide. "
+                        f"Ta lettre assemblée est intacte : tu peux réessayer, "
                         f"ou la garder telle quelle.")
     except Exception as exc:
         if proc is not None:
@@ -491,9 +491,9 @@ def appeler_modele(prompt: str, consigne: str) -> Reponse:
     try:
         texte = (json.loads(sortie) or {}).get("texte", "").strip()
     except json.JSONDecodeError:
-        return Reponse(False, message="Reponse illisible.")
+        return Reponse(False, message="Réponse illisible.")
     if not texte:
-        return Reponse(False, message="Reponse vide.")
+        return Reponse(False, message="Réponse vide.")
     if _est_echec_auth(texte):
         # Le SDK rend l'echec comme du TEXTE : sans ce controle, « Failed to
         # authenticate » partirait comme proposition de lettre.
@@ -519,10 +519,10 @@ def affiner(lettre: str, annonce: str) -> Affinement:
     if refus:
         return Affinement(
             False, texte=texte, refus=refus,
-            message="Le texte propose sort des bornes : il a introduit des "
-                    "elements qui ne sont pas dans ta lettre. Il n'est PAS "
-                    "applique — la version assemblee reste en place.",
+            message="Le texte proposé sort des bornes : il a introduit des "
+                    "éléments qui ne sont pas dans ta lettre. Il n'est PAS "
+                    "appliqué — la version assemblée reste en place.",
         )
     return Affinement(True, texte=texte,
                       message="Proposition. Relis-la : si tu ne la reconnais "
-                              "pas, reviens a la version assemblee.")
+                              "pas, reviens à la version assemblée.")

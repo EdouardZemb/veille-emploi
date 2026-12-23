@@ -579,7 +579,7 @@ def test_sans_gabarit_dans_la_bonne_langue_la_console_ne_sert_RIEN(tmp_path, mon
     monkeypatch.setattr(dossier, "CHEMIN_GABARITS", tmp_path / "vide")
     choisie, alerte = dossier._choisir_lettre(_offre_fr())
     assert choisie is None, "mieux vaut rien qu'une lettre eliminatoire"
-    assert "francais" in alerte
+    assert "français" in alerte
     assert "lettre_famille_inventee_fr.md" in alerte
 
 
