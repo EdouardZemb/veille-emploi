@@ -449,7 +449,7 @@ async function chargerReglages() {
         <p class="resume">Une offre ne fait sonner ton téléphone qu'au-dessus de ce score.
           Monte-le si tu es dérangé pour rien, descends-le si tu rates des choses.</p>
         <div class="formulaire enligne">
-          <input type="number" id="seuil" value="${r.seuil}" min="0" max="200" step="5">
+          <input type="number" id="seuil" aria-label="Seuil de notification" value="${r.seuil}" min="0" max="200" step="5">
           <button id="btn-seuil">Enregistrer</button>
         </div>
       </div>
@@ -588,7 +588,7 @@ async function ajouterAppareil(ev) {
     });
     $('#zone-lien').innerHTML = `
       <p class="resume">Ouvre ce lien sur le nouvel appareil. Il vaut 24 heures et ne sert qu'une fois.</p>
-      <input type="text" id="adresse-lien" readonly value="${echapper(d.adresse)}">`;
+      <input type="text" id="adresse-lien" aria-label="Le lien du nouvel appareil" readonly value="${echapper(d.adresse)}">`;
     const champ = $('#adresse-lien');
     champ.onfocus = () => champ.select();
     champ.select();
@@ -798,7 +798,7 @@ function demanderNon(id, titre) {
     <p class="titre-panneau">${echapper(titre)}</p>
     <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.</p>
     <div class="motifs" data-pour="${Number(id)}"></div>
-    <textarea id="motif-non" placeholder="Ou écris-le : trop junior, stack sans rapport…"></textarea>
+    <textarea id="motif-non" aria-label="Le motif" placeholder="Ou écris-le : trop junior, stack sans rapport…"></textarea>
     <div class="actions">
       <button id="btn-ecarter-non">Écarter</button>
       <button class="discret" id="btn-plus-en-ligne">N'est plus en ligne</button>
@@ -1378,7 +1378,7 @@ function blocTexteComplet(id, o, enr) {
   }
 
   const lien = enr.url
-    ? `<a href="${echapper(enr.url)}" target="_blank" rel="noopener noreferrer">Ouvrir l'annonce dans ton navigateur</a>`
+    ? lienAnnonce(enr.url, "Ouvrir l'annonce dans ton navigateur ›")
     : '<span class="menu">pas de lien exploitable</span>';
 
   return `
@@ -1387,8 +1387,8 @@ function blocTexteComplet(id, o, enr) {
       ? 'Cette offre n\'a qu\'un <b>extrait</b> : les critères éliminatoires n\'ont pas pu s\'appliquer.'
       : 'Le texte complet est disponible.'}</p>
     ${action}
-    <p>${lien} — puis sélectionne tout, copie, et colle ci-dessous.</p>
-    <textarea id="texte-annonce" placeholder="Colle ici le texte de l'annonce, mise en forme comprise — je m'occupe du nettoyage."></textarea>
+    <p>${lien}<br>Puis sélectionne tout, copie, et colle ci-dessous.</p>
+    <textarea id="texte-annonce" aria-label="Texte de l'annonce" placeholder="Colle ici le texte de l'annonce, mise en forme comprise — je m'occupe du nettoyage."></textarea>
     <div class="actions">
       <button id="btn-coller">Enregistrer et rescorer</button>
       ${enr.deja_enrichie ? `<button class="discret" id="btn-annuler-texte">Revenir a l'extrait</button>` : ''}
@@ -1577,7 +1577,7 @@ async function ouvrirDetail(id) {
       ${blocDestinataire(o)}
       ${blocVerification(o)}
       <h3>Notes</h3>
-      <textarea id="notes">${echapper(o.notes || '')}</textarea>
+      <textarea id="notes" aria-label="Notes">${echapper(o.notes || '')}</textarea>
       <div class="actions"><button id="enregistrer-notes">Enregistrer</button></div>
       <h3>Historique</h3>
       <ul class="fichiers">${evts || '<li>aucun</li>'}</ul>
@@ -2034,7 +2034,7 @@ function blocVerification(o) {
       d'elle-même. Ouvre l'annonce et dis-lui ce que tu vois.</p>` : ''}
     <div class="actions">
       ${!interdite ? `<button id="btn-verifier">Vérifier maintenant</button>` : ''}
-      ${o.url ? `<a class="discret" href="${echapper(o.url)}" target="_blank" rel="noopener noreferrer">Ouvrir l'annonce</a>` : ''}
+      ${lienAnnonce(o.url, "Ouvrir l'annonce ›")}
       <button class="discret" id="btn-retiree">Elle n'y est plus → archiver</button>
     </div>
     <p id="rapport-verification" class="resume"></p>
@@ -2232,7 +2232,7 @@ async function ouvrirRelance(id) {
       ${r.objet ? `<p class="resume"><b>Objet</b> : ${echapper(r.objet)}</p>` : ''}
       ${r.marqueurs_restants.length ? `<p class="avert">À compléter :
         ${r.marqueurs_restants.map(echapper).join(' · ')}</p>` : ''}
-      <textarea id="texte-relance" rows="16">${echapper(r.texte)}</textarea>
+      <textarea id="texte-relance" aria-label="Le mot de relance" rows="16">${echapper(r.texte)}</textarea>
       <div class="actions">
         <button id="btn-copier-relance">Copier</button>
         <button class="discret" id="btn-relance-envoyee">Je l'ai envoyée</button>
@@ -2313,7 +2313,12 @@ function afficherVue(nom, { historique = true } = {}) {
   }
   vueCourante = nom;
   const onglet = ONGLET_DE_VUE[nom] || nom;
-  $$('.onglet').forEach(o => o.classList.toggle('actif', o.dataset.vue === onglet));
+  $$('.onglet').forEach(o => {
+    const actif = o.dataset.vue === onglet;
+    o.classList.toggle('actif', actif);
+    if (actif) o.setAttribute('aria-current', 'page');
+    else o.removeAttribute('aria-current');
+  });
   $$('.vue').forEach(v => v.classList.toggle('cachee', v !== vue));
   // Un écran s'ouvre par le haut : un lien touché au bas de la file ne mène pas au
   // milieu de la liste suivante.
@@ -2365,6 +2370,14 @@ function revenirAuDebut() {
   history.replaceState({ vue: 'a-faire', precedente: null, profondeur: 0 }, '', '/');
   afficherVue('a-faire', { historique: false });
 }
+
+// Un lecteur d'écran annonce la fenêtre par le titre de ce qu'elle montre, quel que soit l'écran
+// qui l'a remplie.
+function nommerFenetre() {
+  const titre = $('#fenetre-contenu h2');
+  if (titre) titre.id = 'titre-fenetre';
+}
+new MutationObserver(nommerFenetre).observe($('#fenetre-contenu'), { childList: true });
 
 // Seule à ouvrir la fenêtre. Fermée, elle entre dans l'historique, puis s'ouvre ; déjà ouverte,
 // elle n'y entre pas une seconde fois, et l'appelant ne fait qu'en remplacer le contenu.

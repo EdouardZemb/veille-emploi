@@ -20,8 +20,8 @@
   <h1>Veille emploi</h1>
 </header>
 
-<nav class="onglets">
-  <button class="onglet actif" data-vue="a-faire">À faire</button>
+<nav class="onglets" aria-label="Les onglets">
+  <button class="onglet actif" data-vue="a-faire" aria-current="page">À faire</button>
   <button class="onglet" data-vue="candidatures">Candidatures</button>
   <button class="onglet" data-vue="plus">Plus <span id="pastille-plus" class="pastille"></span></button>
 </nav>
@@ -33,6 +33,7 @@
 </div>
 </div>
 
+<main>
 {% if sert_l_exemple %}
 <!-- Le mode local, sans VEILLE_EMPLOI_ENV ni configuration désignée : un oubli de
      VEILLE_CONFIG. La console sert les critères et les gabarits de l'exemple, et refuse la
@@ -153,8 +154,10 @@
   </div>
 </section>
 
-<!-- Fenetre de detail ------------------------------------------------- -->
-<dialog id="fenetre">
+</main>
+
+<!-- La fenêtre : son titre est celui de ce qu'elle montre (`nommerFenetre`, app.js). -->
+<dialog id="fenetre" aria-labelledby="titre-fenetre">
   <div id="fenetre-contenu"></div>
   <form method="dialog"><button class="discret">Fermer</button></form>
 </dialog>
