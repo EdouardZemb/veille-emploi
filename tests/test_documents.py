@@ -188,6 +188,13 @@ def test_un_dossier_genere_apparait_et_se_telecharge(client, kit, tmp_path, monk
     assert entree["titre"] == "Test Engineer"
     assert entree["offre_id"] == oid
 
+    # Un seul fichier est le paquet du recruteur : l'écran le montre, et replie le reste.
+    from veille import rendu
+
+    assert [f["nom"] for f in entree["fichiers"] if f["envoi"]] == [
+        f"{rendu.prefixe()}-candidature.zip"]
+    assert len(entree["fichiers"]) > 1
+
     nom = next(f["nom"] for f in entree["fichiers"] if f["nom"].endswith(".md"))
     r = client.get(f"/api/documents/dossiers/{entree['dossier']}/{nom}")
     assert r.status_code == 200

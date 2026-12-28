@@ -850,7 +850,7 @@ _MEME = object()
 
 
 def _dossier(pieces: list[dict] = PIECES, archive: bool = True, lettre=_MEME,
-             **destinataire) -> dict:
+             en_rouge: bool = False, lisible: bool = False, **destinataire) -> dict:
     """Le `dossier` d'une étape `pret`, tel que `preparation.dossier_pret` le rend
     (`test_le_dossier_simule_a_les_cles_du_vrai`). `destinataire` est celui de la base ;
     `lettre`, celui de la note de la lettre : par défaut le même, comme après une génération,
@@ -861,6 +861,7 @@ def _dossier(pieces: list[dict] = PIECES, archive: bool = True, lettre=_MEME,
     return {"nom": "dossier-invente", "pieces": list(pieces), "archive": archive,
             "destinataire": base,
             "destinataire_lettre": dict(base) if lettre is _MEME else lettre,
+            "destinataire_en_rouge": en_rouge, "lettre": lisible,
             "avertissements": []}
 
 
@@ -1396,23 +1397,22 @@ def test_dossier_pret_sans_destinataire_le_dit_et_montre_la_reference(telephone,
     le kit provisoire, son bloc ; sans adresse, pas de « Voir l'annonce › »."""
     reference = DESTINATAIRE["reference_annonce"]
     phrases = {
-        "note": "La lettre n'a pas de destinataire : elle le laisse en rouge dans le PDF, à "
-                "compléter.",
+        "rouge": "La lettre n'a pas de destinataire : elle le laisse en rouge dans le PDF, à "
+                 "compléter.",
+        "note": "La lettre ne nomme aucun destinataire.",
         "sans_note": "Aucun destinataire n'est enregistré.",
     }
     _ouvrir(telephone, parcours["url"])
     fenetre = telephone.locator("#fenetre")
-    for cas, lettre in (("note", _MEME), ("sans_note", None)):
-        etape = _etape("pret", kit_provisoire=True,
-                       dossier=_dossier(lettre=lettre, reference_annonce=reference))
+    for cas, lettre in (("rouge", _MEME), ("note", _MEME), ("sans_note", None)):
+        etape = _etape("pret", kit_provisoire=True, dossier=_dossier(
+            lettre=lettre, en_rouge=cas == "rouge", reference_annonce=reference))
         telephone.evaluate("([id, r]) => afficherDossierPret(id, r)", [fiches["doigt"], etape])
         expect(_titre(telephone)).to_have_text("Dossier prêt")
         expect(fenetre).to_contain_text(phrases[cas])
-        autre = phrases["sans_note" if cas == "note" else "note"]
-        expect(fenetre).not_to_contain_text(autre)
-        if cas == "sans_note":
-            # Sans note, la lettre peut porter un destinataire d'avant : rien n'en est affirmé.
-            expect(fenetre).not_to_contain_text("rouge dans le PDF")
+        # Sans note, la lettre peut porter un destinataire d'avant : rien n'en est affirmé.
+        for autre in set(phrases) - {cas}:
+            expect(fenetre).not_to_contain_text(phrases[autre])
         expect(fenetre).not_to_contain_text("Adressée à")
         expect(fenetre).not_to_contain_text("Destinataire enregistré")
         expect(fenetre).to_contain_text(f"Référence de l'annonce : {reference}")
@@ -1479,7 +1479,7 @@ def test_un_ecart_sur_la_seule_reference_propose_de_modifier(telephone, parcours
     _ouvrir(telephone, parcours["url"])
     telephone.evaluate("([id, r]) => afficherDossierPret(id, r)", [fiches["doigt"], etape])
     fenetre = telephone.locator("#fenetre")
-    expect(fenetre).to_contain_text("La lettre n'a pas de destinataire")
+    expect(fenetre).to_contain_text("La lettre ne nomme aucun destinataire")
     expect(fenetre).to_contain_text("Référence de l'annonce : REF-A")
     expect(fenetre.get_by_role("button", name="Modifier le destinataire")).to_be_visible()
     expect(fenetre.locator("button", has_text="Ajouter un destinataire")).to_have_count(0)
@@ -1573,3 +1573,58 @@ def test_la_relance_fait_choisir_la_langue_puis_se_redige(telephone, parcours, f
     boutons.click()
     expect(fenetre.locator("#texte-relance")).to_have_value("Relance inventée (fr).")
     expect(boutons).to_have_text(["Anglais"])
+
+
+def test_la_lettre_se_lit_sur_dossier_pret(telephone, parcours, fiches):
+    """Le volet se charge à l'ouverture, et se relit à chaque fois : un affinement a pu changer la
+    lettre. Sans lettre, pas de volet."""
+    offre_id = fiches["doigt"]
+    versions = ["<p>Première version.</p>",
+                '<p>Seconde version, <span class="acompleter">[trou]</span>.</p>']
+    telephone.route(f"**/api/offres/{offre_id}/lettre/lecture", lambda route: route.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps({"html": versions.pop(0)}, ensure_ascii=False)))
+    _ouvrir(telephone, parcours["url"])
+    montrer = "([id, r]) => afficherDossierPret(id, r)"
+    telephone.evaluate(montrer, [offre_id, _etape("pret", dossier=_dossier())])
+    volet = telephone.locator("#volet-lettre")
+    expect(volet).to_have_count(0)
+
+    telephone.evaluate(montrer, [offre_id, _etape("pret", dossier=_dossier(lisible=True))])
+    resume = volet.locator("summary")
+    expect(resume).to_have_text("Lire la lettre")
+    assert resume.bounding_box()["height"] >= 44
+    assert len(versions) == 2, "rien ne se charge avant l'ouverture"
+    resume.click()
+    expect(volet.locator(".lettre-lue")).to_have_text("Première version.")
+    resume.click()
+    resume.click()
+    expect(volet.locator(".lettre-lue")).to_have_text("Seconde version, [trou].")
+    expect(volet.locator(".acompleter")).to_have_count(1)
+    _tient_dans_l_ecran(telephone)
+
+
+def test_documents_montre_le_paquet_d_envoi_et_replie_le_reste(telephone, parcours):
+    def fichier(nom, envoi=False):
+        return {"nom": nom, "contexte": "", "taille": "1 ko", "modifie_le": "01/01/2026",
+                "envoi": envoi}
+
+    dossiers = [
+        {"dossier": "d1", "titre": "Poste inventé", "employeur": "", "statut": "",
+         "cree_le": "01/01/2026",
+         "fichiers": [fichier("cv.fr.pdf"), fichier("Inventee-candidature.zip", True)]},
+        {"dossier": "d2", "titre": "Poste ancien", "employeur": "", "statut": "",
+         "cree_le": "01/01/2026", "fichiers": [fichier("fiche-offre.md")]},
+    ]
+    telephone.route("**/api/documents/dossiers", lambda route: route.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps({"dossiers": dossiers}, ensure_ascii=False)))
+    _ouvrir(telephone, parcours["url"])
+    telephone.evaluate("afficherVue('documents')")
+    vue = telephone.locator("#contenu-documents")
+    expect(vue.get_by_role("link", name="Inventee-candidature.zip")).to_be_visible()
+    expect(vue.locator("summary")).to_have_text(
+        ["Le reste du dossier (1)", "Les fichiers du dossier (1)"])
+    expect(vue.get_by_role("link", name="cv.fr.pdf")).to_be_hidden()
+    vue.locator("summary").first.click()
+    expect(vue.get_by_role("link", name="cv.fr.pdf")).to_be_visible()
