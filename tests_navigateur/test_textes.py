@@ -91,3 +91,26 @@ def test_le_bilan_nomme_les_sources(telephone):
     telephone.evaluate("afficherVue('bilan')")
     expect(telephone.locator("#contenu-bilan")).to_contain_text("France Travail")
     expect(telephone.locator("#contenu-bilan")).not_to_contain_text("france_travail")
+
+
+@pytest.mark.parametrize("adresse, lien", [
+    ("https://annonces.example.invalid/1", True), ("http://annonces.example.invalid/1", True),
+    ("javascript:alert(1)", False), ("data:text/html,x", False), ("", False), (None, False)])
+def test_seule_une_adresse_web_devient_un_lien(telephone, adresse, lien):
+    assert ("<a " in telephone.evaluate("u => lienAnnonce(u, 'Voir')", adresse)) is lien
+
+
+def test_une_adresse_piegee_n_est_un_lien_nulle_part(telephone, offre):
+    from veille import db
+
+    with db.connexion() as cx:
+        avant = cx.execute("SELECT url FROM offres WHERE id = ?", (offre,)).fetchone()["url"]
+        cx.execute("UPDATE offres SET url = 'javascript:void(0)' WHERE id = ?", (offre,))
+    try:
+        telephone.evaluate("id => ouvrirDetail(id)", offre)
+        expect(telephone.locator("#notes")).to_be_visible()
+        telephone.evaluate("afficherVue('offres')")
+        assert telephone.locator('a[href^="javascript"]').count() == 0
+    finally:
+        with db.connexion() as cx:
+            cx.execute("UPDATE offres SET url = ? WHERE id = ?", (avant, offre))

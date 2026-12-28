@@ -328,6 +328,24 @@ def test_les_en_tetes_de_securite(client, chemin):
     r = client.get(chemin)
     assert r.headers["content-security-policy"] == CSP
     assert r.headers["referrer-policy"] == "same-origin"
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_le_plan_de_l_api_ne_se_sert_pas(connecte):
+    assert connecte.get("/openapi.json").status_code == 404
+
+
+def test_une_note_sur_une_offre_absente_est_refusee(connecte):
+    """Elle rendait « ok » : la note paraissait enregistrée, et se perdait."""
+    r = connecte.post("/api/offres/990099", json={"notes": "note inventée"})
+    assert r.status_code == 404
+
+
+def test_la_liste_ne_porte_pas_le_texte_des_annonces(connecte):
+    offre = connecte.get("/api/offres?inclure_ecartees=true").json()["offres"][0]
+    assert "description" not in offre
+    assert offre["completude"]["score"] >= 0
+    assert connecte.get(f"/api/offres/{offre['id']}").json()["description"]
 
 
 def test_un_refus_porte_aussi_les_en_tetes(client, horloge):

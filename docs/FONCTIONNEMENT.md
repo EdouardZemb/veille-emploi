@@ -164,7 +164,7 @@ est exactement leur somme** — l'explication affichée dans la console *est* le
 calcul, il n'y a rien derrière. Avec les critères de l'exemple :
 
 ```
-+32  Famille : Automatisation des tests (web, mobile, API)   "test automation" dans l'intitule
++32  Famille : Automatisation des tests (web, mobile, API)   "test automation" dans l'intitulé
 +18  Zone : Télétravail intégral                              "full remote" dans le texte de l'annonce
 +12  Salaire publié                                           48 000 EUR - dans ta cible
 ────

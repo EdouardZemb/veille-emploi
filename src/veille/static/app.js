@@ -1424,9 +1424,7 @@ function contenuFiche(o) {
   const n = niveau(o.score);
   const meta = [o.employeur, o.lieu].filter(Boolean)
     .map(x => `<span>${echapper(x)}</span>`).join('');
-  const annonce = o.url
-    ? `<a class="lien-annonce" href="${echapper(o.url)}" target="_blank" rel="noopener noreferrer">Voir l'annonce ›</a>`
-    : '';
+  const annonce = lienAnnonce(o.url, "Voir l'annonce ›");
   const contribs = listeContributions(o);
   const etat = libelleEtat(o);
   return `
@@ -1575,9 +1573,10 @@ function avertissementsEtape(r) {
   return (r.avertissements || []).map(a => `<p class="avert">${echapper(a)}</p>`).join('');
 }
 
-// Le lien de l'annonce ; sans adresse, rien.
+// Le lien de l'annonce ; sans adresse, rien. L'adresse vient d'un mail ou d'un flux : tout autre
+// schéma que http et https (`javascript:`) n'est jamais un lien.
 function lienAnnonce(url, texte) {
-  return url
+  return /^https?:\/\//i.test(url || '')
     ? `<a class="lien-annonce" href="${echapper(url)}" target="_blank" rel="noopener noreferrer">${texte}</a>`
     : '';
 }
@@ -2473,7 +2472,7 @@ function carteArchivee(o) {
     <p class="avert"><b>Pourquoi elle est ici</b><br>${echapper(o.archive_motif || 'motif non enregistré')}</p>
     <div class="actions">
       <button data-action="desarchiver">Remettre dans le flux</button>
-      ${o.url ? `<a class="lien-annonce" href="${echapper(o.url)}" target="_blank" rel="noopener noreferrer">Ouvrir l'annonce ›</a>` : ''}
+      ${lienAnnonce(o.url, "Ouvrir l'annonce ›")}
     </div>
   </article>`;
 }
