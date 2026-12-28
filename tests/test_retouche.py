@@ -508,6 +508,15 @@ def test_chaque_remplacement_se_montre_avec_ses_mots_voisins():
         "apres": "vous écris auprès d'Anne Petit, par une phrase"}]
 
 
+def test_un_remplacement_garde_les_lignes_voisines():
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **NOUVEAU)
+    r = retouche.poser_destinataire(
+        offre_id, ["Employeur inventé\n9 rue Inventée\nBâle\nLe 2 mai"], [ANCIEN])
+    assert r["remplacements"] == [{"avant": "Employeur inventé\n9 rue Inventée\nBâle\nLe 2 mai",
+                                   "apres": "Employeur inventé\n1 rue Fictive\nColmar\nLe 2 mai"}]
+
+
 def test_la_route_du_destinataire(client):
     offre_id, _ = _offre()
     db.maj_champs(offre_id, **NOUVEAU)

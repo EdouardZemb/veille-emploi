@@ -437,3 +437,38 @@ def test_couche_clavier_ouvert_la_ligne_tapee_se_voit(telephone, dossier_invente
     assert zone["haut"] <= zone["debut"] and zone["bas"] <= zone["fond"]
     assert telephone.locator(".barre-lettre").evaluate(
         "b => b.getBoundingClientRect().top") >= zone["bas"]
+
+
+@pytest.mark.parametrize("retour", ["historique", "fenetre"])
+def test_le_retour_d_android_revient_au_dossier(telephone, dossier_invente, retour):
+    """Un Chrome récent demande à la fenêtre (`cancel`, ici Échap), un autre passe par l'historique."""
+    offre_id, _ = dossier_invente
+    fenetre = telephone.locator("#fenetre")
+
+    def revenir():
+        if retour == "historique":
+            telephone.go_back()
+        else:
+            telephone.keyboard.press("Escape")
+
+    _editer(telephone, offre_id).nth(1).fill("Bonjour,")
+    revenir()
+    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
+    expect(_bouton(telephone, "Reprendre ma retouche")).to_be_visible()
+    assert telephone.evaluate("history.state.fenetre") is True
+    revenir()
+    expect(fenetre).to_be_hidden()
+    expect(telephone.locator("#vue-a-faire")).to_be_visible()
+
+
+def test_un_second_retour_quitte_l_editeur_sans_serveur(telephone, dossier_invente, console_attendue):
+    console_attendue.append("500 (Internal Server Error)")
+    offre_id, _ = dossier_invente
+    _editer(telephone, offre_id).nth(1).fill("Bonjour,")
+    telephone.route(f"**/api/offres/{offre_id}/preparer",
+                    lambda route: route.fulfill(status=500, body="panne inventée"))
+    telephone.go_back()
+    expect(_bouton(telephone, "Revenir au dossier")).to_be_enabled()
+    telephone.go_back()
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+    assert "Bonjour," in telephone.evaluate("id => lireBrouillon(id).paragraphes", offre_id)
