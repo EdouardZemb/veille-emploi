@@ -867,7 +867,7 @@ class DemandeLettre(BaseModel):
 
 
 @app.get("/api/offres/{offre_id}/lettre", dependencies=[Depends(auth.exiger_session)])
-def api_lire_lettre(offre_id: int):
+def api_ouvrir_lettre(offre_id: int):
     """La lettre du dossier, telle que l'éditeur la montre (`retouche.ouvrir`)."""
     try:
         return retouche.ouvrir(offre_id)

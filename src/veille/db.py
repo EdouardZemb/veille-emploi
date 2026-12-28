@@ -11,13 +11,14 @@ et l'effacement.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
-from .config import CHEMIN_DB
+from .config import CHEMIN_DB, plier
 from .models import Contribution, Offre
 
 SCHEMA = """
@@ -152,12 +153,25 @@ CREATE TABLE IF NOT EXISTS passkeys (
 """
 
 
+# Ces signes separent deux mots : « saint louis » trouve « Saint-Louis ».
+_SEPARATEURS = re.compile("[-\u2010-\u2015'\u2019,;:()/]")
+# Une annonce entiere collee dans la recherche depasserait ce que SQLite accepte de clauses.
+MOTS_CHERCHES = 20
+
+
+def cherchable(texte: str | None) -> str:
+    """Le texte tel que la recherche le compare : sans accents, sans casse, ses signes gardes.
+    Les minuscules d'abord : `plier` ne deplie que « œ », pas « Œ »."""
+    return _SEPARATEURS.sub(" ", plier((texte or "").lower()))
+
+
 def _connexion() -> sqlite3.Connection:
     CHEMIN_DB.parent.mkdir(parents=True, exist_ok=True)
     cx = sqlite3.connect(CHEMIN_DB, timeout=15)
     cx.row_factory = sqlite3.Row
     cx.execute("PRAGMA journal_mode=WAL")
     cx.execute("PRAGMA foreign_keys=ON")
+    cx.create_function("cherchable", 1, cherchable, deterministic=True)
     return cx
 
 
@@ -565,9 +579,13 @@ def _clauses_offres(
     if source:
         clauses.append("source LIKE ?")
         params.append(f"{source}%")
-    if recherche:
-        clauses.append("(titre LIKE ? OR employeur LIKE ? OR lieu LIKE ?)")
-        params += [f"%{recherche}%"] * 3
+    # Chaque mot se cherche seul, dans l'intitule, l'employeur ou le lieu. `instr`, pas `LIKE` :
+    # « % » et « _ » y sont des signes comme les autres.
+    for mot in list(dict.fromkeys(cherchable(recherche).split()))[:MOTS_CHERCHES]:
+        clauses.append(
+            "instr(cherchable(titre || ' ' || COALESCE(employeur, '') || ' ' || COALESCE(lieu, '')), ?)"
+        )
+        params.append(mot)
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     return where, params
