@@ -118,10 +118,8 @@ def avertissement_langue(langue: str, *, cv: bool) -> str:
 
 
 def avertissement_marqueurs(nombre: int) -> str:
-    return (
-        f"{nombre} marqueur(s) encore à compléter dans la lettre : ils sont surlignés en "
-        f"rouge dans le PDF."
-    )
+    s = "s" if nombre > 1 else ""
+    return f"{nombre} passage{s} à compléter dans la lettre, surligné{s} en rouge dans le PDF."
 
 
 @dataclass

@@ -1720,7 +1720,8 @@ const REGENERER_EFFACE = "Tu as retouché cette lettre : régénérer la refait 
 // régénère la lettre. Affiner la lettre ne régénère rien. « Régénérer le dossier » est toujours
 // là : discret quand le paquet existe (un texte d'annonce collé depuis, par exemple), il dit
 // alors ce qu'il remplace, et se confirme ; sans paquet d'envoi lisible (un dossier ancien, un
-// paquet tronqué), ni pièce ni zip, et il prend la place du zip et régénère aussitôt.
+// paquet tronqué), ni pièce ni zip, et il prend la place du zip et régénère aussitôt, sauf sur
+// une lettre retouchée, où il prévient et se confirme.
 //
 // Le destinataire montré est celui de la lettre, d'après la note que chaque génération laisse
 // (`destinataire_lettre`) : la base peut en porter un autre, enregistré depuis sans régénérer,
@@ -1804,12 +1805,9 @@ function afficherDossierPret(id, r) {
   suivreRedaction(id);
   const modifier = $('#btn-modifier-lettre');
   if (modifier) modifier.onclick = () => gesteNeuf(modifier, () => ouvrirEditeur(id));
-  const regenerer = $('#btn-regenerer');
-  if (regenerer) regenerer.onclick = () => preparerCandidature(id, regenerer, { regenerer: true });
   // Chaque bouton s'efface devant ce qu'il montre : le bloc porte son propre titre.
-  const refaire = $('#btn-regenerer-pret');
-  if (refaire) refaire.onclick = () => {
-    refaire.hidden = true;
+  const confirmer = bouton => {
+    bouton.hidden = true;
     $('#zone-regenerer').innerHTML = `<div class="bloc">
       <h3>Régénérer le dossier</h3>
       <p class="resume menu">La lettre et les pièces se refont d'après l'offre et ton kit
@@ -1822,8 +1820,20 @@ function afficherDossierPret(id, r) {
     const oui = $('#btn-regenerer-oui');
     oui.onclick = () => preparerCandidature(id, oui, { regenerer: true });
   };
+  const refaire = $('#btn-regenerer-pret');
+  if (refaire) refaire.onclick = () => confirmer(refaire);
+  const regenerer = $('#btn-regenerer');
+  if (regenerer) regenerer.onclick = () => (d.retouchee ? confirmer(regenerer)
+    : preparerCandidature(id, regenerer, { regenerer: true }));
   $('#btn-destinataire-pret').onclick = ev => {
     ev.currentTarget.hidden = true;
+    // Une lettre reprise de sa main ne se régénère pas pour un nom : il s'y met, et il relit.
+    if (d.retouchee || enAttente) {
+      $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et le mettre dans la lettre',
+        'Tes retouches restent : tu relis la lettre avant de l\'enregistrer.');
+      brancherDestinataire(id, bouton => gesteNeuf(bouton, () => poserDestinataire(id, [montre, dest])));
+      return;
+    }
     $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et régénérer',
       remplace);
     brancherDestinataire(id, bouton => preparerCandidature(id, bouton, { regenerer: true }));
@@ -1966,17 +1976,41 @@ async function ouvrirEditeur(id, brouillon = lireBrouillon(id)) {
     brouillon.depart === enregistree.empreinte ? BROUILLON_REPRIS : LETTRE_CHANGEE, brouillon.avant);
 }
 
+const DESTINATAIRE_POSE = 'Le destinataire est mis dans la lettre. Relis-la, puis enregistre.';
+const DESTINATAIRE_SANS_PLACE = "La lettre n'a pas de place pour ce destinataire : écris-le où tu veux, puis enregistre.";
+
+// `anciens` : le destinataire de la lettre, et celui qui était enregistré, qu'une retouche en
+// attente porte peut-être déjà. Rien ne s'écrit : l'éditeur s'ouvre sur le
+// texte proposé, gardé comme une retouche qui attend.
+async function poserDestinataire(id, anciens) {
+  const brouillon = lireBrouillon(id);
+  const enregistree = await api(`/api/offres/${Number(id)}/lettre`);
+  const depart = brouillon ? brouillon.depart : enregistree.empreinte;
+  const r = await api(`/api/offres/${Number(id)}/lettre/destinataire`, {
+    method: 'POST',
+    body: JSON.stringify({
+      paragraphes: brouillon ? brouillon.paragraphes : enregistree.paragraphes, anciens,
+    }),
+  });
+  if (r.pose) garderBrouillon(id, depart, r.paragraphes, brouillon?.avant || null);
+  const change = depart !== enregistree.empreinte ? ` ${LETTRE_CHANGEE}` : '';
+  afficherEditeur(id, enregistree, r.paragraphes,
+    (r.pose ? DESTINATAIRE_POSE : DESTINATAIRE_SANS_PLACE) + change, brouillon?.avant || null);
+}
+
 // `enregistree` est la lettre du dossier, telle que la route la rend. `avis`, quand le texte montré
 // n'est pas la lettre enregistrée : il dit d'où il vient. `avant` est le texte pas enregistré que
 // celui-ci a remplacé : il reste à un bouton, jusqu'à l'enregistrement.
 function afficherEditeur(id, enregistree, paragraphes, avis, avant = null) {
+  // « Lettre enregistrée. », encore là si on revient aussitôt, couvrirait la barre du bas.
+  $$('#messages .message:not(.erreur):not(.action)').forEach(m => m.remove());
   // Une lettre vide garde une zone où écrire.
   const textes = paragraphes.length ? paragraphes : [''];
   montrerEtape(`<h2>Modifier la lettre</h2>
     ${avis ? `<p class="avert">${echapper(avis)}</p>
       <div class="actions ligne-actions"><button class="discret" id="btn-oublier-brouillon">Repartir de la lettre enregistrée</button></div>` : ''}
     ${avant ? `<p class="resume">Le texte que tu n'avais pas enregistré est gardé à part, jusqu'à ce que tu enregistres.</p>
-      <div class="actions ligne-actions"><button class="discret" id="btn-texte-avant">Retrouver mon texte</button></div>` : ''}
+      <div class="actions ligne-actions texte-avant"><button class="discret" id="btn-texte-avant">Retrouver mon texte</button></div>` : ''}
     <div class="paragraphes-lettre"></div>
     <p class="menu">« Enregistrer » refait aussi le PDF et le zip. Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.
       Entre deux paires d'étoiles, **comme ici**, le texte est en gras.</p>

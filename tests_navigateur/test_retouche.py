@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -134,14 +135,20 @@ def test_l_editeur_tient_dans_l_ecran_et_montre_tout_le_texte(telephone, dossier
     assert telephone.eval_on_selector("#fenetre", "f => f.scrollWidth <= f.clientWidth")
 
 
-def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente):
-    offre_id, _ = dossier_invente
+@pytest.mark.parametrize("pdf", ["rendu", "impossible"])
+def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente, monkeypatch, pdf):
+    """Sans PDF, le dossier n'a pas de zip et le bouton prend sa place : il prévient aussi."""
+    if pdf == "impossible":
+        monkeypatch.setitem(sys.modules, "weasyprint", None)
+    offre_id, lettre = dossier_invente
     _editer(telephone, offre_id).nth(1).fill("Bonjour,")
     _bouton(telephone, "Enregistrer").click()
     fenetre = telephone.locator("#fenetre")
     expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
-    fenetre.get_by_role("button", name="destinataire").click()
+    fenetre.locator("#btn-regenerer, #btn-regenerer-pret").click()
     expect(fenetre).to_contain_text("régénérer la refait sans tes retouches")
+    expect(_bouton(telephone, "Régénérer maintenant")).to_be_visible()
+    assert "Bonjour," in lettre.read_text(encoding="utf-8")
 
 
 def test_un_paragraphe_se_deplace_s_ajoute_et_s_enleve(telephone, dossier_invente):
@@ -356,3 +363,29 @@ def test_un_paragraphe_enleve_se_remet_a_sa_place(telephone, dossier_invente):
     assert [z.input_value() for z in zones.all()] == [avant[0], "Bonjour,", *avant[2:]]
     expect(remettre).to_have_count(0)
     assert telephone.evaluate("id => lireBrouillon(id).paragraphes[1]", offre_id) == "Bonjour,"
+
+
+def test_un_destinataire_se_met_dans_une_lettre_retouchee(telephone, dossier_invente):
+    offre_id, lettre = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("Bonjour,")
+    _bouton(telephone, "Enregistrer").click()
+    fenetre = telephone.locator("#fenetre")
+    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
+    fenetre.locator("#btn-destinataire-pret").click()
+    fenetre.locator("#d-contact").fill("Anne Inventée")
+    _bouton(telephone, "Enregistrer et le mettre dans la lettre").click()
+    expect(fenetre).to_contain_text("Le destinataire est mis dans la lettre")
+    expect(zones.nth(1)).to_have_value("Bonjour,")
+    expect(zones.nth(2)).to_have_value(re.compile("auprès d'Anne Inventée, par"))
+    # Rien n'est écrit avant qu'il ait relu, et il peut encore changer de destinataire.
+    assert "Anne" not in lettre.read_text(encoding="utf-8")
+    _bouton(telephone, "Revenir au dossier").click()
+    fenetre.locator("#btn-destinataire-pret").click()
+    fenetre.locator("#d-contact").fill("Paul Fictif")
+    _bouton(telephone, "Enregistrer et le mettre dans la lettre").click()
+    expect(zones.nth(2)).to_have_value(re.compile("auprès de Paul Fictif, par"))
+    _bouton(telephone, "Enregistrer").click()
+    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
+    texte = lettre.read_text(encoding="utf-8")
+    assert "Bonjour," in texte and "de Paul Fictif" in texte
