@@ -134,7 +134,7 @@ qui lit ou écrit des données la porte aussi.
 ## 5. Aucun fait inventé dans les candidatures
 
 `redaction.py` fait écrire par Claude le corps de la lettre, à la demande
-d'Edouard (ADR-0004). Tout fait y vient du CV du kit, jamais des lettres types,
+d'Edouard (ADR-0005). Tout fait y vient du CV du kit, jamais des lettres types,
 et trois gardes le vérifient avant de montrer le brouillon. N'en retire aucune,
 et n'ajoute aucune autre source de faits : une lettre qui prête à quelqu'un ce
 qu'il n'a pas se retourne contre lui en entretien. Personne d'autre que lui

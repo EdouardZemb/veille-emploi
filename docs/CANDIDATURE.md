@@ -233,8 +233,10 @@ de ton gabarit que la console retouche, dans la lettre et dans la relance.
 Un marqueur inconnu ou vide **reste visible** dans le fichier généré :
 
 ```
-[[nom_du_marqueur - A COMPLETER]]
+[[civilité du contact - À COMPLÉTER]]
 ```
+
+Il porte le nom de ce qui manque ; un marqueur inconnu garde le nom que ton gabarit écrit.
 
 C'est délibéré. Une case vide se voit à la relecture ; une valeur inventée,
 non.
@@ -245,23 +247,32 @@ non.
 
 Sur « Dossier prêt », ou dans la fiche de l'offre, touche **« Je l'ai envoyée »** et choisis le canal. La console :
 
-- horodate l'envoi ;
-- programme la **relance à 10 jours** : sa date paraît sur la ligne « Envoyée » de « Candidatures », et la relance due passe en tête d'« À finir », sous « À faire » ;
+- date l'envoi du jour, ou du jour que tu choisis ;
+- programme la **relance à 10 jours**, ou au jour que tu choisis : sa date paraît sur la ligne « Envoyée » de « Candidatures », et la relance due passe dans « À finir », sous « À faire », devant les dossiers ;
 - compte ce canal dans l'entonnoir, pour que tu voies lesquels répondent.
+
+Ces dates se changent ensuite dans la fiche, par « Changer les dates ». Une date impossible, un envoi dans le futur ou une relance avant l'envoi sont refusés.
+
+Quand l'employeur répond, la fiche propose :
+
+- **« Réponse d'attente »** : la relance se tait, et l'offre revient dans « À finir » au jour choisi, dix jours après par défaut ;
+- **« Entretien »** : son jour et son heure se rappellent en tête d'« À finir ». Sept jours après, sans nouvelles, il y revient. Sans date, il y revient sept jours plus tard, pour la noter ; reporté, sa date s'efface par « Changer les dates » ;
+- **« Refus »** ou **« Acceptée »**.
+
+Les délais par défaut sont dans `src/veille/suivi.py`.
 
 ### Le mot de relance
 
 « Mot de relance », dans la fiche d'une offre envoyée, remplit ton gabarit
 (`relance.md`, ou `relance_en.md` pour une annonce en anglais). La console n'envoie
-rien : tu relis, tu copies, tu envoies.
+rien : tu relis, tu copies, tu envoies. Chaque passage à compléter a son bouton au-dessus
+du texte, comme dans « Modifier la lettre » : tu le touches, puis tu tapes par-dessus.
 
 Quand la langue de l'annonce n'est pas reconnue, ou n'est ni le français ni
 l'anglais, l'écran propose « Français » et « Anglais », puis rédige depuis le gabarit
 de la langue choisie. Le choix est gardé sur l'offre, et vaut aussi pour sa lettre et
 ses pièces à la prochaine génération. L'écran propose ensuite l'autre langue, pour
 corriger une erreur.
-
-Le délai de relance se règle dans `db.changer_statut(delai_relance_jours=…)`.
 
 ---
 
@@ -349,6 +360,7 @@ Il porte, de haut en bas :
   et doit recevoir `Camille-Exemple-CV-France.pdf`, jamais `cv.fr.pdf` ;
 - « Tout en un zip », le paquet d'envoi ;
 - « Voir l'annonce › » ;
+- « Modifier la lettre » (voir plus bas) ;
 - « Je l'ai envoyée », « Ajouter un destinataire »
   (« Modifier le destinataire » quand il y en a un, ou quand la lettre et la
   base diffèrent), « Affiner la lettre » et « Régénérer le dossier », qui dit ce
@@ -362,6 +374,7 @@ chaque ouverture, pas seulement au passage qui génère :
   lettre et le zip peuvent ne pas se correspondre ;
 - le paquet d'envoi est vide, ou n'a pas de CV, ou pas de lettre. Un CV se
   reconnaît au mot `cv`, ou `curriculum`, dans le nom de sa pièce (`cv.fr.pdf`) ;
+- le PDF n'a pas encore ta dernière retouche de la lettre ;
 - la lettre est encore le squelette de la configuration, sans aucune de tes
   phrases ; l'avertissement part dès que tu la retouches ou l'affines ;
 - la lettre porte encore des marqueurs à compléter, et combien ;
@@ -407,6 +420,47 @@ demande explicitement, dans *Plus › Documents*.
 
 Les paquets d'une génération précédente sont **supprimés** à chaque
 régénération : un paquet périmé qui traîne est un paquet qui peut partir.
+
+### Modifier la lettre
+
+« Modifier la lettre », sur « Dossier prêt », ouvre les paragraphes que le PDF
+montre, chacun dans sa zone, sans les notes du gabarit. C'est toi qui écris : la
+console n'y ajoute rien.
+
+- Une ligne vide commence un nouveau paragraphe ; un paragraphe vidé disparaît.
+- Sous le paragraphe touché : « Monter », « Descendre », « Ajouter », « Enlever ».
+  « Remettre » rend un paragraphe enlevé.
+- « À compléter », en bas de l'écran, sélectionne le passage suivant :
+  tu tapes par-dessus, puis tu touches de nouveau. Il dit combien il en reste.
+- Un paragraphe tout en gras, comme l'objet, se montre en gras, sans ses étoiles.
+- « Enregistrer » écrit la lettre, puis refait le PDF, le zip d'envoi et le
+  dossier complet, et revient à « Dossier prêt ».
+- Un texte pas encore enregistré se garde sur l'appareil : fermer l'écran ou
+  l'application ne le perd pas, et l'éditeur le reprend, en le disant.
+  « Dossier prêt » avertit que le PDF et le zip ne l'ont pas encore.
+- Si la lettre du dossier a changé pendant que tu écrivais, « Enregistrer » ne la
+  remplace pas d'emblée : l'éditeur le dit et garde ton texte. Enregistre de
+  nouveau pour garder le tien, ou repars de la lettre enregistrée.
+
+La lettre remplacée reste dans l'historique du dossier, notes du gabarit
+comprises. « Versions d'avant », au bas de l'éditeur, les montre, la plus
+récente d'abord. « Reprendre cette version » la met dans l'éditeur, et rien ne
+s'écrit avant « Enregistrer », qui en fait une version de plus. Si tu avais un
+texte pas enregistré, il est gardé à part jusque-là : « Retrouver mon texte » le
+rend. Si le PDF ne peut pas être refait, ton texte est gardé, et « Dossier prêt »
+le dit jusqu'à ce qu'il le soit : enregistre de nouveau.
+
+Rien de ce que dit le texte n'empêche d'enregistrer. « Dossier prêt » avertit
+d'une lettre vide, d'une affirmation que ta configuration interdit
+(`affirmations_refusees`), et d'une phrase que le PDF prendrait pour une note
+interne, comme « ne pas envoyer » : il s'arrêterait là, sans la suite.
+
+**Régénérer refait la lettre sans tes retouches.** L'écran le dit avant, pour
+« Régénérer le dossier » comme pour le destinataire. Pour changer un nom ou une
+adresse dans une lettre retouchée, modifie la lettre : le reste ne bouge pas.
+« Dossier prêt » cesse alors d'affirmer à qui elle est adressée.
+
+Une candidature envoyée ne se retouche plus.
 
 ### Régénérer sans rien perdre
 
@@ -458,7 +512,7 @@ Le dossier est rendu tout de suite, avec la lettre assemblée. Claude écrit
 ensuite un corps propre à l'offre, en arrière-plan : fermer l'écran n'arrête
 rien. « Dossier prêt » dit où il en est, puis montre le brouillon, le passage du
 CV dont vient chaque paragraphe, et ce que l'annonce demande et que le CV ne
-montre pas (ADR-0004).
+montre pas (ADR-0005).
 
 - **Les faits viennent du CV seul.** Les lettres types du kit ne donnent que la
   voix.
@@ -482,7 +536,7 @@ demande `ANTHROPIC_API_KEY` ; sans elle, rien ne part, et l'écran le dit.
 Rendu par WeasyPrint, installé **dans le venv du projet** — aucun paquet
 système, la règle d'isolation tient. Les marqueurs non remplis sont
 **surlignés en rouge** dans le PDF : impossible d'envoyer un
-`[[contact - A COMPLETER]]` sans le voir.
+`[[nom du contact - À COMPLÉTER]]` sans le voir.
 
 ### La phrase du CV
 

@@ -53,6 +53,14 @@ def connecte(client):
 # --------------------------------------------------------------------------
 
 
+def test_le_favicon_se_sert_sans_session(client):
+    """Le navigateur la demande de lui-même, page de connexion comprise : un 404 s'écrivait
+    dans sa console."""
+    r = client.get("/favicon.ico")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/png"
+
+
 def test_racine_redirige_vers_la_connexion_sans_session(client):
     client.cookies.clear()
     r = client.get("/")
@@ -243,7 +251,7 @@ def test_generer_dit_le_kit_provisoire_par_sa_phrase(connecte):
     assert resultat.kit_provisoire is True
     assert resultat.avertissements[0] == dossier.AVERTISSEMENT_KIT_PROVISOIRE
     assert dossier.AVERTISSEMENT_KIT_PROVISOIRE.startswith("Kit de candidature provisoire : ")
-    assert dossier.AVERTISSEMENT_KIT_PROVISOIRE.endswith("Pointe VEILLE_KIT sur le vrai kit des qu'il est livre.")
+    assert dossier.AVERTISSEMENT_KIT_PROVISOIRE.endswith("Ton kit se copie dans le dossier des données du serveur.")
 
 
 def test_dossier_refuse_de_sortir_de_son_repertoire(connecte):

@@ -116,6 +116,112 @@ def test_candidatures_groupe_les_trois_etats(connecte):
     assert e not in tous
 
 
+def _dans(jours: int) -> str:
+    return (date.today() + timedelta(days=jours)).isoformat()
+
+
+def _poser(client, offre_id: int, **corps):
+    return client.post(f"/api/offres/{offre_id}/statut", json=corps)
+
+
+def test_je_l_ai_envoyee_prend_les_dates_choisies(connecte):
+    offre_id = _offre("interessante")
+    r = _poser(connecte, offre_id, statut="candidature_envoyee", canal="LinkedIn",
+               date_candidature=_dans(-3), date_relance_due=_dans(4))
+    assert r.status_code == 200
+    offre = db.lire_offre(offre_id)
+    assert (offre["date_candidature"], offre["date_relance_due"]) == (_dans(-3), _dans(4))
+    assert offre["canal_candidature"] == "LinkedIn"
+
+
+@pytest.mark.parametrize("corps, phrase", [
+    ({"date_relance_due": "2027-02-30"}, "La date de relance n'est pas une date valide."),
+    ({"date_candidature": _dans(2)}, "La date d'envoi est dans le futur."),
+    ({"date_candidature": _dans(-1), "date_relance_due": _dans(-2)}, "La relance ne peut pas"),
+])
+def test_une_date_refusee_ne_change_rien(connecte, corps, phrase):
+    offre_id = _offre("interessante")
+    r = _poser(connecte, offre_id, statut="candidature_envoyee", **corps)
+    assert r.status_code == 400
+    assert r.json()["detail"].startswith(phrase)
+    assert db.lire_offre(offre_id)["statut"] == "interessante"
+
+
+def test_une_relance_invalide_est_refusee_a_la_mise_a_jour(connecte):
+    offre_id = _offre("candidature_envoyee")
+    avant = db.lire_offre(offre_id)
+    r = connecte.post(f"/api/offres/{offre_id}", json={"date_relance_due": "n'importe quoi",
+                                                      "notes": "note inventée"})
+    assert r.status_code == 400
+    assert db.lire_offre(offre_id) == avant
+
+
+def test_les_dates_se_changent_et_se_journalisent(connecte):
+    offre_id = _offre("candidature_envoyee")
+    r = connecte.post(f"/api/offres/{offre_id}", json={"date_relance_due": _dans(20)})
+    assert r.status_code == 200
+    offre = db.lire_offre(offre_id)
+    assert offre["date_relance_due"] == _dans(20)
+    assert offre["evenements"][-1]["type"] == "dates"
+
+
+def test_mettre_a_jour_une_offre_inconnue_repond_404(connecte):
+    assert connecte.post("/api/offres/99999", json={"notes": "x"}).status_code == 404
+
+
+def test_une_reponse_d_attente_fait_taire_la_relance_jusqu_au_jour_choisi(connecte):
+    offre_id = _offre("candidature_envoyee", date_relance_due=_dans(-1))
+    assert _poser(connecte, offre_id, statut="reponse_recue",
+                  date_reprise=_dans(5)).status_code == 200
+    assert offre_id not in _ids(connecte.get("/api/a-faire").json()["a_finir"])
+    db.maj_champs(offre_id, date_reprise=_dans(0))
+    fini = {o["id"]: o for o in connecte.get("/api/a-faire").json()["a_finir"]}
+    assert fini[offre_id]["raison"] == "a_reprendre"
+
+
+def test_une_relance_apres_une_reponse_d_attente_garde_la_reponse(connecte):
+    offre_id = _offre("reponse_recue", date_reprise=_dans(-1))
+    assert connecte.post(f"/api/offres/{offre_id}/relance/envoyee").status_code == 200
+    offre = db.lire_offre(offre_id)
+    assert (offre["statut"], offre["date_reprise"]) == ("reponse_recue", _dans(10))
+    assert "relance_envoyee" in [e["type"] for e in offre["evenements"]]
+
+
+def test_un_entretien_date_est_en_tete_d_a_finir(connecte):
+    relance = _offre("candidature_envoyee", date_relance_due=_dans(-1))
+    offre_id = _offre("candidature_envoyee")
+    r = _poser(connecte, offre_id, statut="entretien", date_entretien=f"{_dans(3)}T14:30")
+    assert r.status_code == 200
+    a_finir = connecte.get("/api/a-faire").json()["a_finir"]
+    assert [o["id"] for o in a_finir] == [offre_id, relance]
+    assert a_finir[0]["date_entretien"] == f"{_dans(3)}T14:30"
+    offre = db.lire_offre(offre_id)
+    assert offre["date_reprise"] == _dans(10)
+    assert offre["evenements"][-1]["detail"] == f"date_entretien {_dans(3)}T14:30"
+
+
+def test_plus_tard_revient_le_jour_venu_meme_sous_le_seuil(connecte):
+    offre_id = _offre("a_traiter", score=reglages.lire_seuil() - 10)
+    assert db.lire_offre(offre_id)["date_reprise"] == _dans(7)
+    assert offre_id in _ids(connecte.get("/api/a-faire").json()["plus_tard"])
+    db.maj_champs(offre_id, date_reprise=_dans(0))
+    d = connecte.get("/api/a-faire").json()
+    assert offre_id in _ids(d["a_voir"])
+    assert offre_id not in _ids(d["plus_tard"])
+    assert connecte.get(f"/api/offres/{offre_id}").json()["revenue"] is True
+
+
+def test_une_base_d_avant_recoit_les_dates_sans_rien_perdre(connecte):
+    offre_id = _offre("entretien")
+    with db.connexion() as cx:
+        cx.execute("ALTER TABLE offres DROP COLUMN date_entretien")
+        cx.execute("ALTER TABLE offres DROP COLUMN date_reprise")
+    db.initialiser()
+    offre = db.lire_offre(offre_id)
+    assert (offre["statut"], offre["date_entretien"], offre["date_reprise"]) == (
+        "entretien", None, None)
+
+
 def test_les_motifs_frequents_sans_les_automatiques(connecte):
     for _ in range(3):
         _offre("ecartee", motif="motif inventé A")
@@ -155,6 +261,23 @@ _TOUS_LES_STATUTS = (
     "nouveau", "a_traiter", "interessante", "candidature_envoyee", "relance_envoyee",
     "reponse_recue", "entretien", "ecartee", "refus", "accepte", "differee",
 )
+
+
+@pytest.mark.parametrize("champs, extrait", [
+    ({"source": "france_travail", "description": "x" * 400}, False),
+    ({"source": "france_travail", "description": "x" * 399}, True),
+    ({"source": "france_travail", "description": "x" * 900, "donnees_partielles": 1}, True),
+    # Un mail de 400 caractères et plus n'est pas marqué partiel, et n'est pourtant pas l'annonce.
+    ({"source": "mail:indeed", "description": "x" * 600}, True),
+    ({"source": "mail:indeed", "description": "x" * 600, "enrichi_le": "2026-12-01"}, False),
+    ({"source": None, "description": "x" * 400}, False),
+])
+def test_l_offre_dit_si_son_texte_n_est_qu_un_extrait(connecte, champs, extrait):
+    offre_id = _offre()
+    with db.connexion() as cx:
+        for champ, valeur in {"donnees_partielles": 0, **champs}.items():
+            cx.execute(f"UPDATE offres SET {champ} = ? WHERE id = ?", (valeur, offre_id))
+    assert connecte.get(f"/api/offres/{offre_id}").json()["extrait"] is extrait
 
 
 def _une_offre_par_statut() -> dict[str, int]:
@@ -261,6 +384,105 @@ def test_une_recherche_sans_mot_ne_filtre_rien(connecte):
         assert _ids(r["offres"]) == {offre_id}
 
 
+# --------------------------------------------------------------------------
+# « Annuler », après un geste
+# --------------------------------------------------------------------------
+
+
+def _etat(offre_id: int) -> dict:
+    offre = db.lire_offre(offre_id)
+    return {cle: offre[cle] for cle in (
+        "statut", "motif_ecartement", "canal_candidature", "date_candidature", "date_relance_due",
+        "date_entretien", "date_reprise")}
+
+
+def _changer(client, offre_id: int, **corps) -> dict:
+    r = client.post(f"/api/offres/{offre_id}/statut", json=corps)
+    assert r.status_code == 200
+    corps = r.json()
+    return {"avant": corps["avant"], "apres": corps["apres"]}
+
+
+def _annuler(client, offre_id: int, geste: dict):
+    return client.post(f"/api/offres/{offre_id}/statut/annuler", json=geste)
+
+
+@pytest.mark.parametrize("geste", [
+    {"statut": "ecartee", "motif": "autre motif inventé"},
+    {"statut": "a_traiter"},
+    {"statut": "candidature_envoyee", "canal": "mail direct"},
+])
+def test_annuler_rend_l_etat_d_avant(connecte, geste):
+    """Statut, motif, dates et canal : ceux d'une offre écartée après un envoi, aucun n'est vide."""
+    offre_id = _offre("candidature_envoyee")
+    db.changer_statut(offre_id, "ecartee", motif="motif inventé")
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET date_candidature = '2026-01-02', canal_candidature = 'cooptation',"
+                   " date_relance_due = '2026-01-12', date_entretien = '2026-01-20T09:30',"
+                   " date_reprise = '2026-01-27' WHERE id = ?", (offre_id,))
+    etat = _etat(offre_id)
+    assert all(etat.values())
+    fait = _changer(connecte, offre_id, **geste)
+    assert fait == {"avant": etat, "apres": _etat(offre_id)}
+    assert etat != _etat(offre_id)
+    assert _annuler(connecte, offre_id, fait).status_code == 200
+    assert _etat(offre_id) == etat
+    dernier = db.lire_offre(offre_id)["evenements"][-1]
+    assert (dernier["type"], dernier["detail"]) == ("statut:ecartee", "geste annulé")
+
+
+@pytest.mark.parametrize(("chemin", "corps"), [
+    ("/statut", {"statut": "a_traiter"}),
+    # Le statut reste celui du geste : la date ou le canal, corrigés ailleurs, ne se perdent pas.
+    ("", {"date_relance_due": (date.today() + timedelta(days=20)).isoformat()}),
+    ("", {"canal_candidature": "cooptation"}),
+])
+def test_annuler_n_ecrase_pas_un_geste_plus_recent(connecte, chemin, corps):
+    offre_id = _offre()
+    fait = _changer(connecte, offre_id, statut="candidature_envoyee", canal="mail direct")
+    assert connecte.post(f"/api/offres/{offre_id}{chemin}", json=corps).status_code == 200
+    etat = _etat(offre_id)
+    assert etat != fait["apres"]
+    assert _annuler(connecte, offre_id, fait).status_code == 409
+    assert _etat(offre_id) == etat
+
+
+@pytest.mark.parametrize("defaut", [{"statut": "inventé"}, {"titre": "un champ de trop"}, None])
+def test_un_etat_d_avant_illisible_est_refuse(connecte, defaut):
+    offre_id = _offre()
+    fait = _changer(connecte, offre_id, statut="a_traiter")
+    faux = {**fait["avant"], **defaut} if defaut else {"statut": "nouveau"}
+    assert _annuler(connecte, offre_id, {**fait, "avant": faux}).status_code == 400
+    assert _annuler(connecte, offre_id, {**fait, "apres": {}}).status_code == 400
+    assert _etat(offre_id)["statut"] == "a_traiter"
+
+
+# --------------------------------------------------------------------------
+# Le Bilan compte des candidatures
+# --------------------------------------------------------------------------
+
+
+def test_le_bilan_compte_les_candidatures_par_leur_statut(connecte):
+    """Une offre envoyée par erreur, puis revenue, garde sa date et ne compte plus ; un entretien
+    sans envoi, qui n'en a pas, compte."""
+    for statut in ("nouveau", "ecartee", "interessante"):
+        offre_id = _offre("candidature_envoyee")
+        db.changer_statut(offre_id, statut, motif="motif inventé")
+        assert db.lire_offre(offre_id)["date_candidature"]
+    assert connecte.get("/api/entonnoir").json()["envoyees"] == 0
+
+    for statut in ("candidature_envoyee", "relance_envoyee", "reponse_recue", "entretien", "refus",
+                   "accepte"):
+        assert statut == "candidature_envoyee" or not db.lire_offre(_offre(statut))["date_candidature"]
+    _offre("candidature_envoyee")
+    e = connecte.get("/api/entonnoir").json()
+    assert (e["envoyees"], e["repondues"], e["taux_reponse_global"]) == (6, 4, 67)
+    assert [(c["canal"], c["envoyees"], c["reponses"]) for c in e["par_canal"]] == [
+        ("non précisé", 6, 4)]
+    assert sum(f["envoyees"] for f in e["par_famille"]) == 6
+    assert [s["candidatures"] for s in e["par_source"]] == [6]
+
+
 def test_etat_et_statut_se_combinent(connecte):
     par_statut = _une_offre_par_statut()
     r = connecte.get("/api/offres?etat=envoyee&statut=reponse_recue").json()
@@ -302,6 +524,43 @@ def test_la_liste_dit_son_vrai_nombre(connecte):
     assert len(r["offres"]) == 1 and r["total"] == 1
 
 
+def test_la_liste_compte_au_dessus_du_seuil_au_dela_de_sa_limite(connecte):
+    """Le résumé ne comptait que les offres rendues : 200 au plus. Une offre au seuil juste compte,
+    et les filtres valent pour ce compte comme pour la liste."""
+    seuil = reglages.lire_seuil()
+    for score in (seuil + 20, seuil + 10, seuil, seuil - 1):
+        _offre(score=score)
+    _offre("ecartee", score=seuil + 30, motif="motif inventé")
+    r = connecte.get("/api/offres?limite=1").json()
+    assert (len(r["offres"]), r["total"], r["au_dessus_du_seuil"], r["seuil"]) == (1, 4, 3, seuil)
+    r = connecte.get("/api/offres?etat=close").json()
+    assert (r["total"], r["au_dessus_du_seuil"]) == (1, 1)
+    r = connecte.get("/api/offres?inclure_ecartees=true").json()
+    assert (r["total"], r["au_dessus_du_seuil"]) == (5, 4)
+
+
+@pytest.mark.parametrize("demande, suite", [
+    ("?offre=12", "?offre=12"),
+    ("", ""),
+    ("?offre=", ""),
+    ("?offre=0", ""),
+    ("?offre=-1", ""),
+    ("?offre=//ailleurs.invalid", ""),
+    ("?offre=1%26filtre%3Dclose", ""),
+    ('?offre=1"onload="x', ""),
+    ("?filtre=nouveau", ""),
+])
+def test_l_offre_d_une_notification_traverse_la_connexion(client, demande, suite):
+    """Sans session, `/` et `/connexion` portent l'offre demandée, et rien d'autre."""
+    client.cookies.clear()
+    r = client.get(f"/{demande}", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, f"/connexion{suite}")
+    assert f'data-suite="/{suite}"' in client.get(f"/connexion{demande}").text
+    connecter(client)
+    r = client.get(f"/connexion{demande}", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, f"/{suite}")
+
+
 def test_le_lien_d_entree_porte_l_etat_demande(connecte):
     for adresse, attendu in (
         ("/?filtre=a_traiter", "a_voir"),
@@ -337,7 +596,8 @@ def test_les_parametres_retires_ne_sont_plus_lus():
 
 def test_la_liste_ne_porte_plus_le_compte_a_documenter(connecte):
     _offre()
-    assert set(connecte.get("/api/offres").json()) == {"offres", "total"}
+    assert set(connecte.get("/api/offres").json()) == {
+        "offres", "total", "au_dessus_du_seuil", "seuil"}
 
 
 def test_la_liste_est_triee_par_score_puis_par_collecte_recente(connecte):

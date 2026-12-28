@@ -1,4 +1,4 @@
-# ADR-0004 — La lettre : Claude en rédige le corps depuis le CV, et la personne valide
+# ADR-0005 — La lettre : Claude en rédige le corps depuis le CV, et la personne valide
 
 - **Statut** : accepté le 2026-12-28 dans son principe (« Claude rédige, tu valides ») ; l'accès à
   Claude, au § 4 de la décision, est proposé et attend l'accord d'Edouard

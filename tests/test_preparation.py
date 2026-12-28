@@ -61,6 +61,12 @@ ECART = (
     "« Modifier le destinataire », puis « Enregistrer et régénérer »."
 )
 
+# Écrite en entier, comme les autres phrases de l'écran : un mot changé se voit ici.
+PDF_A_REFAIRE = (
+    "Le PDF et le zip n'ont pas encore ta dernière lettre : le PDF n'a pas pu être refait. Ton texte "
+    "est gardé. Touche « Modifier la lettre », puis « Enregistrer », avant d'envoyer."
+)
+
 DEFAUTS = {
     "message": "", "url": "", "manques": [], "completude": None, "dossier": None,
     "genere": False, "avertissements": [], "kit_provisoire": False,
@@ -254,6 +260,7 @@ def _dossier_attendu(
         "destinataire_lettre": note,
         "destinataire_en_rouge": False,
         "lettre": a_lire,
+        "retouchee": False,
         "avertissements": list(avertissements),
     }
 
@@ -301,7 +308,7 @@ def test_un_extrait_d_une_source_autorisee_est_lu_puis_pret(voisins):
     assert voisins.ordre == ["politique", "verifier_cadence", "recuperer", "evaluer", "generer"]
     offre = db.lire_offre(offre_id)
     assert offre["description"] == TEXTE_LU
-    assert offre["enrichi_par"] == f"recupere sur {DOMAINE}"
+    assert offre["enrichi_par"] == f"récupéré sur {DOMAINE}"
     assert offre["donnees_partielles"] is False
     # La complétude juge le texte lu : l'offre est relue après la lecture.
     assert voisins.appels["evaluer"][0]["description"] == TEXTE_LU
@@ -331,7 +338,7 @@ def test_un_texte_colle_court_n_est_plus_un_extrait(voisins, bilan, etape):
     assert "politique" not in voisins.ordre
     assert voisins.ordre[0] == "evaluer"
     assert voisins.appels["evaluer"][0]["description"] == court
-    assert db.lire_offre(offre_id)["enrichi_par"] == "colle a la main"
+    assert db.lire_offre(offre_id)["enrichi_par"] == "collé à la main"
 
 
 def test_un_texte_colle_un_autre_jour_n_est_pas_relu(voisins):
@@ -340,7 +347,7 @@ def test_un_texte_colle_un_autre_jour_n_est_pas_relu(voisins):
     with db.connexion() as cx:
         cx.execute(
             "UPDATE offres SET enrichi_le = ?, enrichi_par = ? WHERE id = ?",
-            ("2026-11-12T08:30:00", "colle a la main", offre_id),
+            ("2026-11-12T08:30:00", "collé à la main", offre_id),
         )
     assert preparation.preparer(offre_id).etape == "pret"
     assert voisins.ordre == ["evaluer", "generer"]
@@ -429,7 +436,7 @@ def test_un_texte_fourni_est_enregistre_avant_la_generation(voisins):
     _verifier_etape(e, etape="echec", message="panne inventée", url=db.lire_offre(offre_id)["url"])
     offre = db.lire_offre(offre_id)
     assert offre["description"] == TEXTE_400
-    assert offre["enrichi_par"] == "colle a la main"
+    assert offre["enrichi_par"] == "collé à la main"
     assert offre["statut"] == "interessante"
     assert offre["dossier_chemin"] is None
     assert voisins.ordre == ["evaluer", "generer"]
@@ -515,7 +522,7 @@ def test_forcer_saute_aussi_l_etape_texte(voisins):
 def _alerte(voisins) -> str:
     """L'alerte du seul texte enregistré par le passage, telle que le `Rapport` la dit."""
     [rapport] = voisins.rapports
-    assert rapport.alerte_eliminatoire.startswith("Cette offre etait au-dessus de ton seuil")
+    assert rapport.alerte_eliminatoire.startswith("Cette offre était au-dessus de ton seuil")
     return rapport.alerte_eliminatoire
 
 
@@ -675,6 +682,7 @@ def test_le_dossier_pret_liste_les_pieces_du_paquet_d_envoi():
         "destinataire_lettre": None,
         "destinataire_en_rouge": False,
         "lettre": False,
+        "retouchee": False,
         "avertissements": [],
     }
     # Le paquet est refermé : `generer` peut le supprimer, ce que Windows refuse à un fichier ouvert.
@@ -686,6 +694,7 @@ def test_sans_paquet_d_envoi_le_dossier_pret_n_a_aucune_piece():
     assert preparation.dossier_pret(db.lire_offre(offre_id)) == {
         "nom": NOM_DOSSIER, "pieces": [], "archive": False, "destinataire": DESTINATAIRE_VIDE,
         "destinataire_lettre": None, "destinataire_en_rouge": False, "lettre": True,
+        "retouchee": False,
         "avertissements": [],
     }
 
@@ -696,6 +705,7 @@ def test_un_paquet_tronque_vaut_un_paquet_absent():
     assert preparation.dossier_pret(db.lire_offre(offre_id)) == {
         "nom": NOM_DOSSIER, "pieces": [], "archive": False, "destinataire": DESTINATAIRE_VIDE,
         "destinataire_lettre": None, "destinataire_en_rouge": False, "lettre": False,
+        "retouchee": False,
         "avertissements": [],
     }
     _paquet(repertoire).unlink()
@@ -852,6 +862,36 @@ def test_la_note_porte_les_quatre_champs_et_rien_d_autre(tmp_path):
     # Un champ absent ou vide de l'offre est une chaîne vide.
     dossier.ecrire_note_destinataire(tmp_path, {"contact_nom": None})
     assert dossier.lire_note_destinataire(tmp_path) == DESTINATAIRE_VIDE
+
+
+def test_un_pdf_en_retard_sur_la_lettre_se_dit_apres_l_inachevement():
+    offre_id, repertoire = _dossier_sur_disque(["cv.fr.pdf"], paquet=[])
+    (repertoire / lettre.NOM_PDF_A_REFAIRE).touch()
+    assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"] == [
+        PDF_A_REFAIRE, dossier.AVERTISSEMENT_PAQUET_VIDE]
+    dossier.marquer_inacheve(repertoire)
+    assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"][:2] == [
+        preparation.DOSSIER_INACHEVE, PDF_A_REFAIRE]
+
+
+def test_dossier_pret_dit_la_retouche_et_ce_que_dit_le_texte(monkeypatch):
+    """Les alertes du texte suivent ce qui manque au paquet, et précèdent l'écart du destinataire."""
+    offre_id, repertoire = _dossier_sur_disque(["cv.fr.pdf"], paquet=[])
+    (repertoire / lettre.NOM_META).write_text('{"etat": "redigee"}', encoding="utf-8")
+    dossier.ecrire_note_destinataire(repertoire, ADRESSEE)
+    lus = []
+
+    def alertes(rep):
+        lus.append(rep)
+        return ["Alerte inventée du texte."]
+
+    monkeypatch.setattr(preparation.porte, "alertes_du_texte", alertes)
+    d = preparation.dossier_pret(db.lire_offre(offre_id))
+    assert d["retouchee"] is True
+    assert lus == [repertoire]
+    assert d["avertissements"] == [
+        dossier.AVERTISSEMENT_PAQUET_VIDE, "Alerte inventée du texte.",
+        preparation.ECART_DESTINATAIRE]
 
 
 def _generer_avec(monkeypatch, voisins, *, kit_provisoire, avertissements) -> None:
@@ -1265,6 +1305,9 @@ def _dossier_a_la_lettre(texte, squelette=""):
 @pytest.mark.parametrize(("texte", "en_rouge"), [
     ("Madame, Monsieur,", False),
     ("Bonjour [[contact - À COMPLÉTER]],", True),
+    ("Bonjour [[nom du contact - À COMPLÉTER]],", True),
+    ("Bonjour [[civilité du contact - À COMPLÉTER]],", True),
+    ("[[adresse de l'entreprise - À COMPLÉTER]]", True),
     ("Bonjour [[contact_civilite - À COMPLÉTER]],", True),
     ("[[adresse_entreprise - À COMPLÉTER]]", True),
     # Un autre trou de la lettre ne parle pas du destinataire.

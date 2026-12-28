@@ -117,7 +117,7 @@ def envoyer_push(titre: str, corps: str, url: str = "/") -> tuple[int, int]:
     cles = charger_vapid()
     if not cles:
         log.warning(
-            "push impossible : pas de cle VAPID (elle nait au demarrage de la console)"
+            "push impossible : pas de clé VAPID (elle naît au démarrage de la console)"
         )
         return 0, 0
 
@@ -164,10 +164,10 @@ def envoyer_push(titre: str, corps: str, url: str = "/") -> tuple[int, int]:
                     statut, ab["endpoint"][:60], corps,
                 )
             else:
-                log.error("push echoue (HTTP %s) : %s | %s", statut, exc, corps)
+                log.error("push échoué (HTTP %s) : %s | %s", statut, exc, corps)
             ko += 1
         except Exception as exc:
-            log.error("push echoue : %s", exc)
+            log.error("push échoué : %s", exc)
             ko += 1
     return ok, ko
 
@@ -210,7 +210,7 @@ def envoyer_mail(sujet: str, corps: str, destinataire: str | None = None) -> boo
     if not utilisateur and hote.endswith("gmail.com"):
         log.warning(
             "mail de repli impossible : aucun identifiant SMTP. Renseigne "
-            "VEILLE_IMAP_UTILISATEUR / VEILLE_IMAP_MOTDEPASSE dans le fichier que designe "
+            "VEILLE_IMAP_UTILISATEUR / VEILLE_IMAP_MOTDEPASSE dans le fichier que désigne "
             "VEILLE_ENV, ou, en conteneur, dans les secrets de l'instance"
         )
         return False
@@ -238,7 +238,7 @@ def envoyer_mail(sujet: str, corps: str, destinataire: str | None = None) -> boo
         log.info("mail de repli remis a %s via %s:%d", dest, hote, port)
         return True
     except Exception as exc:
-        log.error("mail de repli echoue (%s:%d) : %s", hote, port, exc)
+        log.error("mail de repli échoué (%s:%d) : %s", hote, port, exc)
         return False
 
 
@@ -267,10 +267,12 @@ def prevenir_nouvelles_offres(nouvelles: list[dict[str, Any]], base_url: str = "
         corps = f"{meilleure['titre']} - {meilleure.get('employeur') or 'employeur inconnu'} ({meilleure['score']:g} pts)"
     else:
         titre = f"{len(dignes)} nouvelles offres"
-        corps = f"La mieux placee : {meilleure['titre']} ({meilleure['score']:g} pts)"
+        corps = f"La mieux placée : {meilleure['titre']} ({meilleure['score']:g} pts)"
 
-    ok, ko = envoyer_push(titre, corps, url="/?filtre=nouveau")
-    log.info("push : %d envoye(s), %d echec(s)", ok, ko)
+    # Une seule offre : sa fiche. Plusieurs : la file, qui les montre toutes.
+    seule = dignes[0].get("id") if len(dignes) == 1 else None
+    ok, ko = envoyer_push(titre, corps, url=f"/?offre={seule}" if seule else "/?filtre=nouveau")
+    log.info("push : %d envoyé(s), %d échec(s)", ok, ko)
 
     # Repli mail : seulement si aucun push n'est parti. Couvre l'appareil hors
     # ligne, les permissions de notification revoquees sans y penser, et le
@@ -304,10 +306,10 @@ def prevenir_nouvelles_offres(nouvelles: list[dict[str, Any]], base_url: str = "
         # pas seulement dans un journal que personne ne lit.
         log.error(
             "AUCUNE NOTIFICATION REMISE pour %d offre(s) au-dessus du seuil "
-            "- ni push, ni mail. Verifie les secrets de l'instance (le fichier que designe "
-            "VEILLE_ENV, sur le poste) et l'acces HTTPS a la console.",
+            "- ni push, ni mail. Vérifie les secrets de l'instance (le fichier que désigne "
+            "VEILLE_ENV, sur le poste) et l'accès HTTPS à la console.",
             len(dignes),
         )
         db.marquer_etat_collecte(
-            "notification", resultat=f"ECHEC TOTAL : {len(dignes)} offre(s) non signalee(s)"
+            "notification", resultat=f"ÉCHEC TOTAL : {len(dignes)} offre(s) non signalée(s)"
         )

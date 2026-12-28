@@ -234,6 +234,7 @@ def cmd_verifier(args: argparse.Namespace) -> int:
 
 def cmd_etat(args: argparse.Namespace) -> int:
     from . import db, passkeys
+    from .config import normaliser
 
     db.initialiser()
     try:
@@ -267,7 +268,8 @@ def cmd_etat(args: argparse.Namespace) -> int:
     if lignes:
         print("\nDerniers passages :")
         for l in lignes:
-            alerte = "  <-- À REGARDER" if "ECHEC" in (l["dernier_resultat"] or "") else ""
+            echoue = normaliser(l["dernier_resultat"]).startswith(" echec ")
+            alerte = "  <-- À REGARDER" if echoue else ""
             print(f"  {l['source']:14} {l['derniere_execution'] or '?':20} {l['dernier_resultat'] or ''}{alerte}")
 
     relances = db.relances_dues()

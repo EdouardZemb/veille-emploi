@@ -142,6 +142,20 @@ def test_rien_ne_part_sous_le_seuil(monkeypatch):
     assert appels == [], "une offre sous le seuil ne doit pas faire sonner le telephone"
 
 
+@pytest.mark.parametrize("nouvelles, adresse", [
+    ([{"id": 7, "score": 80}], "/?offre=7"),
+    # Une seule vaut le dérangement : c'est elle qui s'ouvre.
+    ([{"id": 7, "score": 10}, {"id": 8, "score": 80}], "/?offre=8"),
+    ([{"id": 7, "score": 80}, {"id": 8, "score": 90}], "/?filtre=nouveau"),
+])
+def test_la_notification_d_une_seule_offre_ouvre_sa_fiche(monkeypatch, nouvelles, adresse):
+    adresses = []
+    monkeypatch.setattr(notifications, "envoyer_push",
+                        lambda titre, corps, url="/": adresses.append(url) or (1, 0))
+    notifications.prevenir_nouvelles_offres([{**_offre(80), **n} for n in nouvelles])
+    assert adresses == [adresse]
+
+
 def test_le_mail_ne_part_que_si_aucun_push_nest_passe(monkeypatch):
     appels = []
     monkeypatch.setattr(notifications, "envoyer_push", lambda *a, **k: (1, 0))
@@ -168,7 +182,7 @@ def test_echec_des_deux_canaux_est_consigne(monkeypatch):
             "SELECT dernier_resultat FROM etat_collecte WHERE source = 'notification'"
         ).fetchone()
     assert ligne is not None
-    assert "ECHEC" in ligne["dernier_resultat"]
+    assert "ÉCHEC" in ligne["dernier_resultat"]
 
 
 # --------------------------------------------------------------------------

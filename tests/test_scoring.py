@@ -242,7 +242,7 @@ def test_interim_suisse_sans_duree_est_signale(criteres):
         criteres,
     )
     assert not o.rejete_auto
-    assert any("A VÉRIFIER" in c.detail for c in o.explication)
+    assert any("À VÉRIFIER" in c.detail for c in o.explication)
 
 
 def test_interim_francais_nest_pas_soumis_a_la_duree(criteres):
@@ -422,7 +422,7 @@ def test_une_langue_de_travail_anglaise_annoncee_retient_loffre(mention):
     assert o.differee is False, "une bonne offre ne doit pas partir"
     signale = [c for c in o.explication if "Langue de travail" in c.libelle]
     assert signale, "elle doit etre SIGNALEE, pas seulement retenue"
-    assert signale[0].libelle.startswith("A VÉRIFIER")
+    assert signale[0].libelle.startswith("À VÉRIFIER")
 
 
 def test_le_pied_de_page_de_lagregateur_ne_declenche_pas_lexception():

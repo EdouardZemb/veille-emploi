@@ -13,6 +13,8 @@ body{
 }
 h1{font-size:1.15rem;margin:0}
 button,select,input{font:inherit}
+/* Sans elle, un lien sans classe prend le bleu du navigateur, illisible sur ce fond. */
+a{color:var(--accent)}
 code{background:var(--fond3);padding:1px 5px;border-radius:4px;font-size:.86em}
 /* Des titres aux lignes équilibrées, des paragraphes sans mot seul sur la dernière ligne. */
 h1,h2,h3,.offre-titre{text-wrap:balance}
@@ -97,6 +99,7 @@ button:disabled{opacity:.5;cursor:default}
 .actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}
 .actions button{padding:7px 11px;font-size:.86rem}
 .choix-langue{margin-bottom:12px}
+#marqueurs-relance:not(:empty) { margin-bottom: 12px; }
 .choix-langue button{min-height:44px}
 
 details.explication{margin-top:9px}
@@ -135,6 +138,7 @@ button.offre-titre:hover{text-decoration:underline}
 .repere{font-size:.78rem;font-weight:600;color:var(--accent)}
 .raison{font-size:.74rem;font-weight:650;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}
 .raison.relance_due{color:var(--moyen)}
+.voir-suite{width:100%;min-height:44px;margin-top:10px}
 .vers-toutes{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:8px}
 .vers-toutes button{min-height:44px;padding:0 4px;background:none;color:var(--accent);font-weight:500}
 details.plus-tard{margin-top:22px}
@@ -208,7 +212,21 @@ details.plus-tard > .liste{margin-top:6px}
 .ligne-actions a:hover{background:var(--trait)}
 .libelle-reponse,.ligne-actions .menu{flex-basis:100%}
 .libelle-reponse{color:var(--doux);font-size:.85rem;margin-top:4px}
+.retour-prevu{margin:4px 0 0;color:var(--doux);font-size:.82rem}
+#fenetre-contenu .resume{overflow-wrap:anywhere}
+/* Les dates du suivi : un champ par ligne, au doigt. */
+.panneau-dates{display:flex;flex-direction:column;gap:10px;margin:10px 0}
+.champ-date{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.champ-date input{min-height:44px;min-width:150px;color-scheme:dark}
+.panneau-dates button,dialog [data-canal]{min-height:44px}
 .ligne-actions .motif{margin:0;color:var(--doux);font-size:.88rem}
+/* L'annonce se lit dans la fiche : huit lignes, puis « Lire la suite » (`brancherAnnonce`, app.js). */
+.fiche .annonce{margin-top:16px}
+.fiche .annonce h3{margin:0 0 6px;font-size:.95rem}
+.texte-annonce{white-space:pre-line;font-size:.92rem;display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:8;overflow:hidden}
+.texte-annonce.deplie{display:block}
+.fiche .annonce button{min-height:44px;margin-top:8px;padding:7px 11px;font-size:.86rem}
 .fiche details.repli{border-top:1px solid var(--trait);margin-top:14px}
 .fiche details.repli + details.repli{margin-top:0}
 .fiche details.repli > summary{min-height:44px;padding-block:11px;cursor:pointer;color:var(--doux);font-weight:600}
@@ -226,6 +244,16 @@ details.plus-tard > .liste{margin-top:6px}
 /* Comme dans le PDF : ce qui reste à compléter saute aux yeux. */
 .lettre-lue .acompleter{background:rgba(239,100,97,.16);color:var(--mauvais);font-weight:650;padding:0 3px;border-radius:3px}
 .etape textarea{min-height:150px;font-family:inherit}
+/* L'éditeur de la lettre : la zone suit son texte (`ajusterHauteur`). À 16 px au moins, le
+   téléphone ne zoome pas sur la zone touchée. */
+.etape .paragraphes-lettre textarea{display:block;min-height:44px;margin:0 0 8px;font-size:1rem;line-height:1.45;resize:none;overflow:hidden}
+.outils-paragraphe{margin:0 0 14px}
+.version-lettre{white-space:pre-wrap;margin:0 0 8px}
+/* Le passage suivant et Enregistrer restent sous le pouce, où qu'on soit dans la lettre. La barre
+   descend sur les 20 px de marge de la fenêtre, où le texte paraîtrait sinon sous elle. */
+.barre-lettre{position:sticky;bottom:-20px;margin-inline:-4px;background:var(--fond2);padding:8px 4px 20px;z-index:1}
+.etape .barre-lettre button{flex:1 1 0;width:auto}
+.paragraphes-lettre textarea[data-gras]{font-weight:700}
 
 /* ---------- pilotage ---------- */
 .bloc{background:var(--fond2);border:1px solid var(--trait);border-radius:var(--rayon);padding:14px 16px;margin-bottom:12px}
@@ -285,15 +313,26 @@ dialog textarea{
 .fichiers li{padding:4px 0}
 .fichiers a{color:var(--accent)}
 .avert{background:rgba(240,180,41,.12);border-left:3px solid var(--moyen);padding:9px 12px;border-radius:6px;margin:9px 0;font-size:.88rem}
+.avis-brouillon p{margin:0 0 7px}
+.texte-enregistre{white-space:pre-line}
 .avert.grave{background:rgba(239,100,97,.14);border-left-color:var(--mauvais);color:var(--texte)}
 /* Le bandeau de la console qui sert l'exemple par oubli : sous les onglets, sur toute la largeur. */
 .avert.bandeau{margin:0;border-radius:0;padding:10px 16px}
+/* La panne de réseau colle avec les onglets : opaque, les offres défilent dessous. */
+#panne{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  background:linear-gradient(rgba(240,180,41,.12),rgba(240,180,41,.12)),var(--fond2)}
+#panne[hidden]{display:none}
+#panne button{min-height:44px;flex-shrink:0}
 dialog textarea#texte-annonce{min-height:150px;font-family:inherit}
 
 /* ---------- messages ---------- */
-#messages{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:60;display:flex;flex-direction:column;gap:8px}
+/* Sans largeur, `left:50%` ne laisserait aux messages que la moitié de l'écran. */
+#messages{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:60;display:flex;flex-direction:column;gap:8px;
+  width:max-content;max-width:calc(100vw - 28px)}
 .message{background:var(--fond3);border:1px solid var(--trait);border-radius:var(--rayon);padding:10px 16px;box-shadow:0 8px 28px rgba(0,0,0,.45);
   transition-property:opacity,translate;transition-duration:200ms;transition-timing-function:ease-out}
+.message.action{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:6px}
+.message.action button{min-height:44px;flex-shrink:0}
 .message.erreur{border-color:var(--mauvais);color:var(--mauvais)}
 /* Le message monte de 8 px en paraissant, et s'efface plus vite qu'il n'est venu :
    `message()` (app.js) pose `sortie`, puis le retire. */
@@ -329,6 +368,8 @@ dialog textarea#texte-annonce{min-height:150px;font-family:inherit}
   /* Les tableaux du Bilan tiennent dans l'écran, même sous une police large (DejaVu Sans du
      runner Linux, Verdana) : des cellules serrées, un corps un peu plus petit. Les en-têtes ne se
      coupent pas : ils donnent sa largeur minimale à une colonne de nombres. */
+  /* Celui des sources, dans Réglages, tient aussi sur 320 px : ses mots longs se coupent. */
+  #contenu-reglages th,#contenu-reglages td{padding:6px 4px;overflow-wrap:anywhere}
   #contenu-bilan table{font-size:.8rem}
   #contenu-bilan th,#contenu-bilan td{padding:6px 4px}
   #contenu-bilan th:first-child,#contenu-bilan td:first-child{padding-left:0}

@@ -474,7 +474,19 @@ def test_une_langue_non_servie_est_refusee(connecte):
 # --------------------------------------------------------------------------
 
 
-def test_le_squelette_se_dit_a_la_generation_et_a_la_reouverture(connecte, tmp_path, monkeypatch):
+@pytest.fixture
+def pdf_bouchon(monkeypatch):
+    """Un PDF factice : ces tests passent aussi là où WeasyPrint manque."""
+    def faux(markdown, destination):
+        destination.write_bytes(b"%PDF-1.4 bouchon")
+        return rendu.Rendu(destination, True,
+                           marqueurs_restants=rendu.compter_marqueurs(markdown))
+
+    monkeypatch.setattr(rendu, "lettre_en_pdf", faux)
+
+
+def test_le_squelette_se_dit_a_la_generation_et_a_la_reouverture(
+        connecte, tmp_path, monkeypatch, pdf_bouchon):
     # Un kit sans lettre : la console retombe sur le gabarit de la configuration.
     monkeypatch.setattr(dossier, "CHEMIN_KIT", tmp_path)
     offre_id = _offre(langue_choisie="fr")
@@ -485,6 +497,16 @@ def test_le_squelette_se_dit_a_la_generation_et_a_la_reouverture(connecte, tmp_p
         assert sum("squelette" in a for a in d["avertissements"]) == 1, d["avertissements"]
         # L'exemple dit « Madame, Monsieur, » : rien n'est en rouge.
         assert d["dossier"]["destinataire_en_rouge"] is False
+
+
+def test_les_passages_a_completer_se_disent_une_seule_fois(
+        connecte, tmp_path, monkeypatch, pdf_bouchon):
+    (tmp_path / "lettre.md").write_text(
+        "Bonjour {{contact}},\n\nJe vous écris pour le poste de votre équipe.\n", encoding="utf-8")
+    monkeypatch.setattr(dossier, "CHEMIN_KIT", tmp_path)
+    d = _preparer(connecte, _offre(langue_choisie="fr"), forcer=True).json()
+    assert [a for a in d["avertissements"] if "compléter" in a] == [
+        dossier.avertissement_marqueurs(1)]
 
 
 def test_l_entretien_ne_se_dit_que_sur_son_ecran(connecte):

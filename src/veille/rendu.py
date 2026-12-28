@@ -113,9 +113,10 @@ def _markdown_minimal(echappe: str) -> str:
     return _CODE.sub(r"\1", sortie)
 
 
-def blocs_rendus(markdown: str) -> list[str]:
+def blocs_rendus(markdown: str, notes_comprises: bool = False) -> list[str]:
     """Les paragraphes que le PDF montre, tels qu'ils sont ecrits : sans les
-    commentaires, sans les filets, et arretes a la premiere note interne."""
+    commentaires, sans les filets, et arretes a la premiere note interne, sauf
+    avec `notes_comprises`."""
     blocs = []
     for bloc in re.split(_SEPARATEUR_BLOC, _corps(markdown)):
         bloc = bloc.strip()
@@ -126,7 +127,7 @@ def blocs_rendus(markdown: str) -> list[str]:
         # Des qu un bloc se declare interne, lui et TOUT ce qui suit
         # s arretent la : ces notes vivent en fin de fichier et
         # s etalent sur plusieurs paragraphes.
-        if bloc_a_jeter(bloc):
+        if bloc_a_jeter(bloc) and not notes_comprises:
             break
         blocs.append(bloc)
     return blocs
@@ -184,7 +185,7 @@ def lettre_en_pdf(markdown: str, destination: Path) -> Rendu:
     try:
         HTML(string=page).write_pdf(str(destination))
     except Exception as exc:  # pragma: no cover
-        return Rendu(None, False, f"Rendu PDF echoue : {exc}")
+        return Rendu(None, False, f"Rendu PDF échoué : {exc}")
     return Rendu(destination, True, marqueurs_restants=restants)
 
 

@@ -39,6 +39,8 @@ log = logging.getLogger(__name__)
 
 # Extensions considerees comme des pieces a joindre telles quelles.
 PIECES = (".pdf", ".docx", ".odt", ".png", ".jpg")
+# Celles qui partent au recruteur : une image du kit reste dans le dossier complet.
+PIECES_ENVOI = (".pdf", ".docx", ".odt")
 
 # À qui la lettre est adressée, sous les clés de l'offre (la route `api_maj` les enregistre,
 # `_valeurs` les met dans la lettre, et la note du destinataire les garde).
@@ -81,9 +83,9 @@ _RE_SECTION = re.compile(r"\{\{#([a-z_]+)\}\}(.*?)\{\{/\1\}\}", re.S)
 # La première phrase des avertissements de `generer` quand le kit est provisoire. « Préparer ma
 # candidature » ne la reprend pas : le bloc de « Dossier prêt » dit déjà le kit provisoire.
 AVERTISSEMENT_KIT_PROVISOIRE = (
-    "Kit de candidature provisoire : les pieces viennent du dossier gabarits/ de ta "
-    "configuration (VEILLE_CONFIG) et non "
-    "de ton CV maitre. Pointe VEILLE_KIT sur le vrai kit des qu'il est livre."
+    "Kit de candidature provisoire : les pièces viennent des gabarits de la "
+    "configuration, et non "
+    "de ton CV maître. Ton kit se copie dans le dossier des données du serveur."
 )
 
 # Ce qui manque à l'envoi. `generer` le dit en générant, et `preparation.dossier_pret` à chaque
@@ -197,7 +199,7 @@ def _valeurs(offre: dict[str, Any]) -> dict[str, str]:
         "famille": offre.get("famille", ""),
         "zone": offre.get("zone", ""),
         "contrat": offre.get("type_contrat", ""),
-        "salaire": salaire or "non publie",
+        "salaire": salaire or "non publié",
         "date": date.today().strftime("%d/%m/%Y"),
         # Ce qu'il a cherche lui-meme pour CETTE offre. Jamais obligatoire :
         # une offre sans nom de recruteur existe, et imposer la saisie
@@ -249,7 +251,7 @@ def _remplir(gabarit: str, valeurs: dict[str, str]) -> tuple[str, list[str]]:
         if cle in valeurs and valeurs[cle]:
             return valeurs[cle]
         manquants.append(cle)
-        return f"[[{cle} - À COMPLÉTER]]"
+        return accord.a_completer(cle)
 
     def traiter(morceau: str) -> str:
         # Les sections d'abord : ce qu'elles retirent ne doit pas etre
@@ -578,9 +580,9 @@ def _choisir_lettre(offre: dict[str, Any]) -> tuple[Path | None, str]:
             # phrases dedans. Il doit le savoir avant de relire.
             return chemin, (
                 f"Aucune lettre en {langue.upper()} dans ton kit. La console "
-                f"est retombee sur le squelette « {chemin.name} », qui ne "
-                f"contient aucune de tes phrases — il est a completer "
-                f"entierement. A ecrire cote kit : "
+                f"est retombée sur le squelette « {chemin.name} », qui ne "
+                f"contient aucune de tes phrases — il est à compléter "
+                f"entièrement. À écrire côté kit : "
                 f"{', '.join(_noms_attendus(offre))}."
             )
         return chemin, ""
@@ -594,26 +596,26 @@ def _choisir_lettre(offre: dict[str, Any]) -> tuple[Path | None, str]:
     # temps. Mieux vaut rendre rien et le dire fort.
     if not langue:
         return None, (
-            "LANGUE INDETERMINEE : l'annonce ne porte pas assez de mots pour "
-            "que la console tranche entre le francais, l'anglais et "
-            "l'allemand. Aucune lettre n'a ete generee — elle aurait eu une "
-            "chance sur trois d'etre dans la mauvaise langue. Colle le texte "
-            "complet de l'annonce, ou ecris la lettre a la main."
+            "LANGUE INDÉTERMINÉE : l'annonce ne porte pas assez de mots pour "
+            "que la console tranche entre le français, l'anglais et "
+            "l'allemand. Aucune lettre n'a été générée — elle aurait eu une "
+            "chance sur trois d'être dans la mauvaise langue. Colle le texte "
+            "complet de l'annonce, ou écris la lettre à la main."
         )
     if langue not in LANGUES_SERVIES:
         return None, (
             f"LANGUE : cette annonce est en {langue_lisible(langue).upper()}, "
             f"et tu n'as aucune lettre dans cette langue. Aucune lettre n'a "
-            f"ete generee : une lettre dans la mauvaise langue est "
-            f"eliminatoire, un dossier incomplet ne l'est pas. "
-            f"Si tu veux repondre quand meme, ecris-la a la main — ou "
-            f"telecharge les pieces depuis Plus › Documents et compose "
-            f"l'envoi toi-meme."
+            f"été générée : une lettre dans la mauvaise langue est "
+            f"éliminatoire, un dossier incomplet ne l'est pas. "
+            f"Si tu veux répondre quand même, écris-la à la main — ou "
+            f"télécharge les pièces depuis Plus › Documents et compose "
+            f"l'envoi toi-même."
         )
     return None, (
         f"LANGUE : cette annonce est en {langue_lisible(langue)} et aucun "
-        f"gabarit n'existe dans cette langue. Aucune lettre n'a ete generee. "
-        f"A ecrire cote kit : {', '.join(_noms_attendus(offre))}."
+        f"gabarit n'existe dans cette langue. Aucune lettre n'a été générée. "
+        f"À écrire côté kit : {', '.join(_noms_attendus(offre))}."
     )
 
 
@@ -681,13 +683,18 @@ def _inserer_paragraphe(gabarit: str, paragraphe: str) -> str:
 
 
 def regenerer_pdf(repertoire) -> dict[str, Any]:
-    """Refait le PDF et le paquet d'envoi apres un changement de lettre."""
+    """Refait le PDF et les deux paquets apres un changement de lettre.
+
+    Tant que ce n'est pas fait jusqu'au bout, un fichier du dossier le dit : le
+    PDF d'avant, reste en place, partirait sinon a la place du texte corrige."""
     import zipfile as _zip
     from pathlib import Path as _P
 
     from . import rendu
 
     base = _P(repertoire)
+    a_refaire = base / lettre.NOM_PDF_A_REFAIRE
+    a_refaire.touch()
     r = rendu.lettre_en_pdf((base / "lettre-de-motivation.md").read_text(encoding="utf-8"),
                             base / f"{rendu.prefixe()}-Lettre-de-motivation.pdf")
     if not r.ok:
@@ -695,12 +702,22 @@ def regenerer_pdf(repertoire) -> dict[str, Any]:
     pieces = sorted(f.name for f in base.iterdir()
                     if f.suffix.lower() in (".pdf",) and f.name.startswith(rendu.prefixe()))
     pieces += sorted(f.name for f in base.iterdir()
-                     if f.suffix.lower() in PIECES and not f.name.startswith(rendu.prefixe()))
+                     if f.suffix.lower() in PIECES_ENVOI and not f.name.startswith(rendu.prefixe()))
     envoi = base / f"{rendu.prefixe()}-candidature.zip"
     envoi.unlink(missing_ok=True)
     with _zip.ZipFile(envoi, "w", _zip.ZIP_DEFLATED) as z:
         for f in pieces:
             z.write(base / f, arcname=rendu.nom_pour_envoi(f))
+    # Le dossier complet porte la lettre lui aussi : les memes fichiers, relus.
+    complet = base / f"{base.name}-DOSSIER-COMPLET.zip"
+    if complet.exists():
+        with _zip.ZipFile(complet) as z:
+            contenus = z.namelist()
+        with _zip.ZipFile(complet, "w", _zip.ZIP_DEFLATED) as z:
+            for nom in contenus:
+                if (base / nom).is_file():
+                    z.write(base / nom, arcname=nom)
+    a_refaire.unlink(missing_ok=True)
     return {"ok": True, "marqueurs_restants": r.marqueurs_restants}
 
 
@@ -739,8 +756,9 @@ def destinataire_en_rouge(repertoire: Path) -> bool:
     n'en porte aucun (« Madame, Monsieur, ») ne laisse rien à compléter."""
     from . import rendu
 
-    cles = {m.split(" - ")[0].strip() for m in rendu.marqueurs(lire_lettre(repertoire) or "")}
-    return not cles.isdisjoint(_MARQUEURS_DESTINATAIRE)
+    noms = {m.split(" - ")[0].strip() for m in rendu.marqueurs(lire_lettre(repertoire) or "")}
+    # La clé elle-même se lit dans les lettres d'avant les libellés.
+    return any(cle in noms or accord.LIBELLES[cle] in noms for cle in _MARQUEURS_DESTINATAIRE)
 
 
 def chemin_du_dossier(offre: Mapping[str, Any]) -> Path | None:
@@ -863,18 +881,16 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
             offre, langue=_langue_du_gabarit(texte_gabarit)
         )
         brut = _inserer_paragraphe(texte_gabarit, assemble.paragraphe)
-        contenu, manquants = _remplir(brut, valeurs)
+        contenu, _ = _remplir(brut, valeurs)
         (cible / "lettre-de-motivation.md").write_text(contenu, encoding="utf-8")
+        # La méta d'une lettre retouchée ne décrit plus celle-ci, que personne n'a encore reprise.
+        (cible / lettre.NOM_META).unlink(missing_ok=True)
         fichiers.append("lettre-de-motivation.md")
-        if manquants:
-            avertissements.append(
-                "Marqueurs à compléter à la main dans la lettre : " + ", ".join(sorted(set(manquants)))
-            )
     elif not alerte_langue:
         # `_choisir_lettre` explique deja son refus quand il en a un. On
         # n'ajoute un message generique que s'il n'a rien dit.
         avertissements.append(
-            f"Aucun gabarit de lettre trouve dans {CHEMIN_KIT}. Attendu : lettre.md, "
+            f"Aucun gabarit de lettre trouvé dans {CHEMIN_KIT}. Attendu : lettre.md, "
             "lettre_fr.md, lettre_en.md ou lettre_<famille>.md"
         )
 
@@ -914,10 +930,10 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
         # Langue allemande ou indeterminee : AUCUN CV ne convient, et le dire
         # vaguement laisserait croire a un detail de contexte.
         avertissements.append(
-            f"AUCUNE PIECE ETIQUETEE PAR LANGUE N'A ETE JOINTE : l'annonce est "
-            f"en {langue_lisible(langue)}, et tes pieces sont etiquetees fr ou "
-            f"en. Ecartees : {', '.join(ecartees)}. Tu peux les telecharger "
-            f"depuis Plus › Documents si tu decides de repondre quand meme."
+            f"AUCUNE PIÈCE ÉTIQUETÉE PAR LANGUE N'A ÉTÉ JOINTE : l'annonce est "
+            f"en {langue_lisible(langue)}, et tes pièces sont étiquetées fr ou "
+            f"en. Écartées : {', '.join(ecartees)}. Tu peux les télécharger "
+            f"depuis Plus › Documents si tu décides de répondre quand même."
         )
     if supplantees:
         avertissements.append(
@@ -951,11 +967,11 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
 
 ## Pourquoi cette offre est sortie
 
-{lignes_expl or '(aucune contribution enregistree)'}
+{lignes_expl or '(aucune contribution enregistrée)'}
 
-## Texte de l'annonce tel que collecte
+## Texte de l'annonce tel que collecté
 
-{offre.get('description') or '(non collecte - le mail ne contenait quun extrait)'}
+{offre.get('description') or '(non collecté : le mail ne portait que l’extrait)'}
 
 ---
 Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
@@ -976,11 +992,18 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
         if rendu_lettre.ok:
             fichiers.append(rendu_lettre.chemin.name)
             pieces_envoi.append(rendu_lettre.chemin.name)
+            (cible / lettre.NOM_PDF_A_REFAIRE).unlink(missing_ok=True)
             if rendu_lettre.marqueurs_restants:
                 avertissements.append(
                     avertissement_marqueurs(rendu_lettre.marqueurs_restants))
         else:
             avertissements.append(rendu_lettre.message)
+            # Avec un PDF, `avertissement_marqueurs` les compte déjà.
+            trous = rendu.marqueurs((cible / lettre.NOM_LETTRE).read_text(encoding="utf-8"))
+            if trous:
+                avertissements.append(
+                    "À compléter à la main dans la lettre : "
+                    + ", ".join(dict.fromkeys(t.split(" - ")[0] for t in trous)) + ".")
 
     # --- 5. DEUX paquets, et c'est le point important ---------------------
     #
@@ -990,7 +1013,7 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
     # distincts, et celui de l'envoi ne contient que des pieces nommees pour
     # etre recues.
     for f in fichiers:
-        if f.lower().endswith((".pdf", ".docx", ".odt")) and f not in pieces_envoi:
+        if f.lower().endswith(PIECES_ENVOI) and f not in pieces_envoi:
             pieces_envoi.append(f)
 
     # --- 6. La note d'entretien, taillee a CETTE offre -------------------

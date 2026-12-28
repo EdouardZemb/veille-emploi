@@ -165,8 +165,10 @@ Rends UNIQUEMENT le texte de la lettre, sans commentaire ni preambule.
 @dataclass
 class Disponibilite:
     possible: bool
+    # Ce qu'en lit l'usager, puis ce qu'il faut faire sur le serveur, montré replié.
     raison: str = ""
     ce_qui_part: str = ""
+    remede: str = ""
 
 
 @dataclass
@@ -203,29 +205,33 @@ def consigne() -> str:
             .replace("@@QUI_N_A@@", f"{que}{prenom} n'a"))
 
 
+SANS_OUTILS = "les outils de Claude ne sont pas installés sur ce serveur"
+SANS_JETON = "le serveur n'est pas connecté à Claude"
+
+
 def disponible() -> Disponibilite:
     """L'affinement est-il utilisable ? Sinon on le dit, sans erreur obscure."""
     if not shutil.which("node"):
-        return Disponibilite(False, "Node n'est pas installé sur ce serveur.")
+        return Disponibilite(False, SANS_OUTILS, remede="Node n'est pas installé sur ce serveur.")
     if RACINE_SDK is None:
         return Disponibilite(
-            False,
-            "VEILLE_SDK_AGENT n'est pas posée : elle désigne la racine de "
+            False, SANS_OUTILS,
+            remede="VEILLE_SDK_AGENT n'est pas posée : elle désigne la racine de "
             "l'arborescence Node qui porte le SDK Agent. Sans elle, le bouton "
             "reste inactif et la lettre assemblée suffit.",
         )
     sdk = RACINE_SDK / "node_modules" / "@anthropic-ai" / "claude-agent-sdk"
     if not sdk.exists():
         return Disponibilite(
-            False,
-            f"Le SDK Agent est introuvable dans {RACINE_SDK}. L'affinement "
+            False, SANS_OUTILS,
+            remede=f"Le SDK Agent est introuvable dans {RACINE_SDK}. L'affinement "
             f"réutilise l'installation du SDK : si tu l'as "
             f"déplacée, le bouton reste inactif et la lettre assemblée suffit.",
         )
     if not (jeton_present() or _fichier_porte_un_jeton()):
         return Disponibilite(
-            False,
-            "Aucun jeton exploitable. Le fichier ~/.claude/.credentials.json "
+            False, SANS_JETON,
+            remede="Aucun jeton exploitable. Le fichier ~/.claude/.credentials.json "
             "existe mais ses jetons sont vides : une session interactive ne "
             "les y réécrit pas. Pose CLAUDE_CODE_OAUTH_TOKEN (rendu par "
             "`claude setup-token`) dans l'environnement de la console, ou dans "
@@ -440,7 +446,7 @@ def appeler_modele(prompt: str, consigne: str) -> Reponse:
     """
     etat = disponible()
     if not etat.possible:
-        return Reponse(False, message=etat.raison)
+        return Reponse(False, message=f"Affinement indisponible : {etat.raison}. {etat.remede}")
 
     # Nom UNIQUE par appel. Avec un nom fixe, deux appels simultanes — un
     # affinement et un releve d'exigences, ou deux onglets — ecrivaient le

@@ -249,6 +249,27 @@ def separer_employeur_lieu(lignes: list[str], titre: str) -> tuple[str, str]:
     return nettoyer(employeur), nettoyer(lieu)
 
 
+def lire_ligne_composee(lignes: list[str], titre: str, separateur: str) -> tuple[str, str]:
+    """(employeur, lieu) de la ligne « Employeur<separateur>Lieu », ou deux vides.
+
+    Pour un site dont le FORMAT est connu : c'est la place qui dit ce qu'est
+    chaque morceau, pas une liste de villes. `separer_employeur_lieu` devine, et
+    une ville absente de ses indices laissait l'employeur et le lieu colles : une
+    offre proche passait pour une offre sans lieu, ou hors zone.
+
+    Seule la PREMIERE ligne utile apres l'intitule est lue, et on coupe au
+    DERNIER separateur : un nom d'employeur peut en porter un, pas une ville.
+    """
+    intitule = nettoyer(titre).lower()
+    for ligne in lignes:
+        if nettoyer(ligne).lower() in intitule or _sans_interet(ligne):
+            continue
+        employeur, _, lieu = ligne.rpartition(separateur)
+        employeur, lieu = nettoyer(employeur), nettoyer(lieu)
+        return (employeur, lieu) if employeur and lieu else ("", "")
+    return "", ""
+
+
 def liens_d_annonces(soup: BeautifulSoup, motif: re.Pattern[str]) -> Iterator[tuple[Tag, str, str]]:
     """(lien, adresse, intitulé) de chaque lien dont l'adresse suit `motif`, hors navigation."""
     for lien in soup.find_all("a", href=True):
@@ -260,8 +281,13 @@ def liens_d_annonces(soup: BeautifulSoup, motif: re.Pattern[str]) -> Iterator[tu
             yield lien, href, titre
 
 
-def lire_le_bloc(lien: Tag, titre: str) -> tuple[str, str, str]:
-    """(employeur, lieu, texte du bloc) lus autour du lien d'une annonce."""
+def lire_le_bloc(lien: Tag, titre: str, separateur: str = "") -> tuple[str, str, str]:
+    """(employeur, lieu, texte du bloc) lus autour du lien d'une annonce.
+
+    `separateur` : celui du format du site, s'il est connu (`lire_ligne_composee`).
+    """
     lignes = texte_du_bloc(conteneur_parent(lien, niveaux=4))
-    employeur, lieu = separer_employeur_lieu(lignes, titre)
+    employeur, lieu = lire_ligne_composee(lignes, titre, separateur) if separateur else ("", "")
+    if not lieu:
+        employeur, lieu = separer_employeur_lieu(lignes, titre)
     return employeur, lieu, " ".join(lignes)

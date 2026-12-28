@@ -62,14 +62,16 @@ NOM_DESTINATAIRE = "lettre.destinataire.json"
 NOM_GENERATION = "generation.en-cours"
 # Où en est la rédaction par Claude, et d'où vient chaque paragraphe (`redaction.lire_etat`).
 NOM_REDACTION = "lettre.redaction.json"
+# Présent tant que le PDF et les paquets ne portent pas la lettre du disque : une retouche
+# enregistrée dont le rendu a échoué (`dossier.regenerer_pdf`). `preparation.dossier_pret` le dit.
+NOM_PDF_A_REFAIRE = "pdf.a-refaire"
 
 # Ce qui ne part JAMAIS au recruteur. Par NOM DECLARE, pas par extension :
 # `fiche-offre.md` n'est exclu du paquet d'envoi aujourd'hui que parce qu'il
 # finit par `.md`, ce qui est un controle accidentel et non une intention.
 JAMAIS_AU_RECRUTEUR = (NOM_META, NOM_HISTORIQUE, NOM_GABARIT, NOM_ASSEMBLEE,
-                       NOM_PROPOSITION, NOM_DESTINATAIRE, NOM_GENERATION, NOM_REDACTION,
-                       "fiche-offre.md",
-                       "preparation-entretien.md")
+                       NOM_PROPOSITION, NOM_DESTINATAIRE, NOM_GENERATION, NOM_PDF_A_REFAIRE, NOM_REDACTION,
+                       "fiche-offre.md", "preparation-entretien.md")
 
 ETATS = ("assemblee", "proposee", "redigee")
 
@@ -514,8 +516,21 @@ def _meta_reconstruite(blocs, filiation: Filiation) -> list[dict[str, Any]]:
     return sortie
 
 
-def lire(repertoire: Path) -> Lettre:
+def est_retouchee(repertoire: Path) -> bool:
+    """Edouard a-t-il retouché cette lettre dans la console ? D'après la seule méta, que chaque
+    génération retire ; absente ou illisible, non."""
+    try:
+        meta = json.loads((Path(repertoire) / NOM_META).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(meta, dict) and meta.get("etat") == "redigee"
+
+
+def lire(repertoire: Path, *, ignorer_meta: bool = False) -> Lettre:
     """La lettre du dossier, avec sa provenance reassociee.
+
+    `ignorer_meta` la lit comme si le dossier n'avait pas de meta : le recours
+    quand celle-ci est illisible, et que le texte seul compte.
 
     Fonction de lecture PURE : elle n'ecrit rien, pas meme le
     `lettre.meta.json` qu'elle vient de reconstruire. Un dossier qu'on ouvre
@@ -529,7 +544,7 @@ def lire(repertoire: Path) -> Lettre:
     blocs = decouper(texte)
 
     meta_chemin = repertoire / NOM_META
-    if meta_chemin.exists():
+    if meta_chemin.exists() and not ignorer_meta:
         brut = json.loads(meta_chemin.read_text(encoding="utf-8"))
         filiation = Filiation.depuis_dict(brut.get("filiation"))
         anciens = brut.get("paragraphes") or []
@@ -655,6 +670,20 @@ def historiser(repertoire: Path, etiquette: str) -> Version | None:
     nom = f"{numero:03d}-{horodatage}-{etiquette}.md"
     shutil.copy2(source, dossier / nom)
     return Version(numero, horodatage, etiquette, nom)
+
+
+def historiser_si_inconnue(repertoire: Path, etiquette: str) -> Version | None:
+    """Range la lettre courante, sauf si l'historique la connaît déjà.
+
+    Un affinement déjà gardé, que rien ne distingue d'une lettre assemblée sur le
+    disque, y entrerait une seconde fois sous l'étiquette `assemblee`, et le
+    retour le rendrait. Une copie `avant-...` ne compte pas : elle ne dit pas ce
+    qu'est la lettre."""
+    texte = (Path(repertoire) / NOM_LETTRE).read_text(encoding="utf-8")
+    if any(not v.etiquette.startswith("avant-") and texte_de_version(repertoire, v.numero) == texte
+           for v in versions(repertoire)):
+        return None
+    return historiser(repertoire, etiquette)
 
 
 def derniere_version(repertoire: Path, etiquette: str) -> Version | None:

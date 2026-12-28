@@ -1,4 +1,4 @@
-"""La rédaction par Claude (ADR-0004) : ses gardes, sa pose dans le dossier, ses routes.
+"""La rédaction par Claude (ADR-0005) : ses gardes, sa pose dans le dossier, ses routes.
 
 Aucun appel réseau : `redaction.appeler` est remplacé partout. Ce qui se teste ici est ce qui
 protège la personne qui signe, pas le talent du modèle.
@@ -356,6 +356,39 @@ def test_un_dossier_regenere_entre_temps_ne_recoit_rien(client, pret, monkeypatc
     assert _texte(base) == LETTRE and redaction.lire_etat(base) is None
 
 
+def test_le_brouillon_attend_que_le_dossier_se_libere(client, pret, monkeypatch):
+    from veille import app as console
+    offre_id, base = pret
+    lettres = []
+
+    def liberer(_):
+        lettres.append(_texte(base))
+        console._EN_PREPARATION.discard(offre_id)
+
+    monkeypatch.setattr(redaction.time, "sleep", liberer)
+    monkeypatch.setattr(console, "_EN_PREPARATION", {offre_id})
+    client.post(f"/api/offres/{offre_id}/redaction")
+    assert lettres == [LETTRE] and redaction.lire_etat(base)["etat"] == "prete"
+
+
+def test_un_dossier_reste_occupe_garde_sa_lettre(client, pret, monkeypatch):
+    from veille import app as console
+    offre_id, base = pret
+    monkeypatch.setattr(redaction, "ATTENTE", -1)
+    monkeypatch.setattr(console, "_EN_PREPARATION", {offre_id})
+    client.post(f"/api/offres/{offre_id}/redaction")
+    assert "resté occupé" in redaction.lire_etat(base)["message"] and _texte(base) == LETTRE
+
+
+def test_les_versions_nomment_celle_de_claude(client, pret):
+    offre_id, _ = pret
+    client.post(f"/api/offres/{offre_id}/redaction")
+    versions = client.get(f"/api/offres/{offre_id}/lettre/versions").json()["versions"]
+    assert [v["libelle"] for v in versions] == ["avant la rédaction par Claude"]
+    from veille import retouche
+    assert retouche.LIBELLES[redaction.ETIQUETTE_BROUILLON]
+
+
 def test_un_brouillon_refuse_laisse_la_lettre_et_dit_pourquoi(client, pret, monkeypatch):
     offre_id, base = pret
     faux = _brouillon(texte="Je pratique Selenium. ")
@@ -404,7 +437,7 @@ def test_une_redaction_interrompue_se_relance(client, pret, monkeypatch):
 
 def test_preparer_lance_la_redaction_au_seul_passage_qui_genere(client, monkeypatch):
     lances = []
-    monkeypatch.setattr(redaction, "lancer", lances.append)
+    monkeypatch.setattr(redaction, "lancer", lambda offre_id, _: lances.append(offre_id))
     offre_id = _offre()
     for _ in range(2):
         assert _preparer(client, offre_id, forcer=True).json()["etape"] == "pret"
@@ -412,7 +445,7 @@ def test_preparer_lance_la_redaction_au_seul_passage_qui_genere(client, monkeypa
 
 
 def test_regenerer_oublie_l_etat_de_la_redaction(client, monkeypatch):
-    monkeypatch.setattr(redaction, "lancer", lambda _: None)
+    monkeypatch.setattr(redaction, "lancer", lambda *_: None)
     offre_id = _offre()
     _preparer(client, offre_id, forcer=True)
     base = dossier.chemin_du_dossier(db.lire_offre(offre_id))
