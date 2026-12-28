@@ -52,13 +52,13 @@ const SANS_REPONSE = 'La console ne répond pas : elle redémarre peut-être. R�
 // sans fin. Un geste n'a pas de délai : la préparation et l'affinement durent, et il a pu aboutir.
 const DELAI_LECTURE_MS = 20000;
 
-// Les lectures en panne, par chemin : tant qu'il en reste une, le bandeau `#panne` le dit.
+// Les lectures en panne, par adresse entière : le Bilan lit deux fois `/api/offres`, et la réussite
+// de l'une ne dit rien de l'autre. Tant qu'il en reste une, le bandeau `#panne` le dit.
 const lecturesEnPanne = new Set();
 
 function noterLecture(url, enPanne) {
-  const chemin = url.split('?')[0];
-  if (enPanne) lecturesEnPanne.add(chemin);
-  else lecturesEnPanne.delete(chemin);
+  if (enPanne) lecturesEnPanne.add(url);
+  else lecturesEnPanne.delete(url);
   $('#panne').hidden = !lecturesEnPanne.size;
 }
 
@@ -271,6 +271,9 @@ async function chargerOffres() {
   const p = parametresOffres();
   const actifs = filtresActifs();
   marquerBascule();
+  // Une demande aux filtres d'avant ne se refera pas : sa panne ne compte plus.
+  [...lecturesEnPanne].filter(url => url.startsWith('/api/offres?'))
+    .forEach(url => lecturesEnPanne.delete(url));
   try {
     const d = await api('/api/offres?' + p);
     // Une demande plus récente est partie : c'est sa réponse qui dira la liste.

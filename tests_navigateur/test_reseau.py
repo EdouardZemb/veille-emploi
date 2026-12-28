@@ -80,6 +80,32 @@ def test_reessayer_se_touche_du_doigt_et_recharge_l_ecran(telephone, serveur, of
     expect(_panne(telephone)).to_be_hidden()
 
 
+def test_une_lecture_reussie_ne_cache_pas_la_panne_d_une_autre(telephone, serveur):
+    """Le Bilan lit `/api/offres` deux fois : les closes, en panne, puis les mises de côté."""
+    _ouvrir(telephone, serveur)
+    closes = re.compile(r"/api/offres\?etat=close$")
+    telephone.route(closes, lambda route: route.abort())
+    with telephone.expect_response(re.compile(r"etat=mise_de_cote$")):
+        telephone.evaluate("afficherVue('bilan')")
+    expect(telephone.locator("#contenu-bilan")).to_contain_text("pas pu se charger")
+    expect(_panne(telephone)).to_be_visible()
+    telephone.unroute(closes)
+    _panne(telephone).get_by_role("button", name="Réessayer").click()
+    expect(telephone.locator("#contenu-bilan details").first).to_be_visible()
+    expect(_panne(telephone)).to_be_hidden()
+
+
+def test_une_recherche_reprise_oublie_la_panne_de_la_precedente(telephone, serveur):
+    _ouvrir(telephone, serveur)
+    telephone.evaluate("afficherVue('offres')")
+    ancienne = re.compile(r"recherche=ancienne")
+    telephone.route(ancienne, lambda route: route.abort())
+    telephone.fill("#f-recherche", "ancienne")
+    expect(_panne(telephone)).to_be_visible()
+    telephone.fill("#f-recherche", "neuve")
+    expect(_panne(telephone)).to_be_hidden()
+
+
 def test_la_liste_deja_montree_reste_pendant_la_panne(telephone, serveur, offre):
     _ouvrir(telephone, serveur)
     carte = telephone.locator(f'.carte-a-voir[data-id="{offre}"]')
