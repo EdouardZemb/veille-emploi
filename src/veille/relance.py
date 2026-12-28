@@ -32,6 +32,8 @@ DELAI_RAISONNABLE = 10
 DELAI_TARDIF = 45
 
 _RE_MARQUEUR = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
+# La relance se colle dans un courriel : le gras du gabarit y laisserait ses étoiles.
+_RE_GRAS = re.compile(r"\*\*(.+?)\*\*", re.S)
 
 
 @dataclass
@@ -180,7 +182,7 @@ def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
         "canal": (offre.get("canal_candidature") or "").strip(),
         "date": aujourdhui.strftime("%d/%m/%Y"),
     }
-    brut = _corps_du_gabarit(chemin.read_text(encoding="utf-8"))
+    brut = _RE_GRAS.sub(r"\1", _corps_du_gabarit(chemin.read_text(encoding="utf-8")))
     r.texte = _RE_MARQUEUR.sub(
         lambda m: valeurs.get(m.group(1)) or f"[[{m.group(1)} - À COMPLÉTER]]",
         accord.accorder(brut, valeurs))

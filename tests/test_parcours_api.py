@@ -219,6 +219,48 @@ def test_une_recherche_sans_etat_trouve_les_closes_mais_pas_les_archivees(connec
     assert r["total"] == 3
 
 
+def _intituler(offre_id: int, titre: str, lieu: str = "") -> int:
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET titre = ?, lieu = ? WHERE id = ?", (titre, lieu, offre_id))
+    return offre_id
+
+
+@pytest.mark.parametrize(
+    "recherche",
+    ["Ingénieur", "ingenieur", "INGÉNIEUR", "bale ingénieur", "  python   ingenieur ",
+     "société inventee", "saint louis", "saint-louis", "ingénieur python 100%",
+     "ingénieur, bâle", "oeuvre", "maître d'œuvre"],
+)
+def test_la_recherche_ignore_accents_casse_et_ordre(connecte, recherche):
+    """Chaque mot se cherche seul, dans l'intitulé, l'employeur ou le lieu."""
+    voulue = _intituler(_chez("Société inventée", "interessante"),
+                        "Ingénieur Python, 100% à distance, Maître d'Œuvre", "Bâle / Saint-Louis")
+    _intituler(_chez("Autre employeur", "interessante"), "Testeuse logiciel", "Mulhouse")
+    r = connecte.get("/api/offres", params={"recherche": recherche}).json()
+    assert _ids(r["offres"]) == {voulue}
+    assert r["total"] == 1
+
+
+@pytest.mark.parametrize("recherche", ["%", "_", "ingénieur_python", "ingénieur java"])
+def test_la_recherche_prend_ses_signes_a_la_lettre(connecte, recherche):
+    """« % » et « _ » ne valent pas « n'importe quoi », et un mot absent écarte l'offre."""
+    _intituler(_chez("Employeur inventé", "interessante"), "Ingénieur Python", "Mulhouse")
+    r = connecte.get("/api/offres", params={"recherche": recherche}).json()
+    assert (r["offres"], r["total"]) == ([], 0)
+
+
+def test_une_annonce_entiere_collee_dans_la_recherche_ne_casse_rien(connecte):
+    r = connecte.get("/api/offres", params={"recherche": " ".join(f"mot{n}" for n in range(1500))})
+    assert (r.status_code, r.json()["total"]) == (200, 0)
+
+
+def test_une_recherche_sans_mot_ne_filtre_rien(connecte):
+    offre_id = _offre("interessante")
+    for recherche in ("", "   ", "-"):
+        r = connecte.get("/api/offres", params={"recherche": recherche}).json()
+        assert _ids(r["offres"]) == {offre_id}
+
+
 def test_etat_et_statut_se_combinent(connecte):
     par_statut = _une_offre_par_statut()
     r = connecte.get("/api/offres?etat=envoyee&statut=reponse_recue").json()

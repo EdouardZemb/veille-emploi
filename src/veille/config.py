@@ -273,8 +273,8 @@ _PONCTUATION_FLOTTANTE = re.compile(
 )
 
 
-def normaliser(texte: str | None) -> str:
-    """Minuscules, sans accents, ponctuation -> espaces, espaces compactes."""
+def plier(texte: str | None) -> str:
+    """Minuscules, sans accents ni ligatures ; la ponctuation reste telle quelle."""
     if not texte:
         return ""
     decompose = unicodedata.normalize("NFKD", texte)
@@ -283,8 +283,14 @@ def normaliser(texte: str | None) -> str:
     sans_accents = (
         sans_accents.replace("œ", "oe").replace("æ", "ae").replace("ß", "ss")
     )
-    minuscule = sans_accents.lower()
-    sans_ponctuation = _NON_ALNUM.sub(" ", minuscule)
+    return sans_accents.lower()
+
+
+def normaliser(texte: str | None) -> str:
+    """Minuscules, sans accents, ponctuation -> espaces, espaces compactes."""
+    if not texte:
+        return ""
+    sans_ponctuation = _NON_ALNUM.sub(" ", plier(texte))
     sans_flottante = _PONCTUATION_FLOTTANTE.sub(" ", sans_ponctuation)
     return " " + re.sub(r"\s+", " ", sans_flottante).strip() + " "
 

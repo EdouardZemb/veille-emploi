@@ -636,6 +636,8 @@ def _rediger_et_poser(offre_id: int, offre: Mapping[str, Any], repertoire: Path,
     if not connue:
         lettre.historiser(repertoire, "avant-redaction")
     lettre_en_place.write_text(texte, encoding="utf-8")
+    # Sa provenance décrivait la lettre remplacée.
+    (repertoire / lettre.NOM_META).unlink(missing_ok=True)
     lettre.historiser(repertoire, ETIQUETTE_BROUILLON)
     pdf = dossier.regenerer_pdf(repertoire)
     db.journaliser(offre_id, "lettre_redigee", MODELE)

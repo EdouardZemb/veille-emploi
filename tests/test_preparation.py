@@ -242,6 +242,7 @@ def _verifier_etape(e, **attendu) -> None:
 
 def _dossier_attendu(
     pieces=COMPLET, avertissements=(), nom=NOM_DOSSIER, note=DESTINATAIRE_VIDE,
+    a_lire=True,
 ) -> dict:
     """`note` : le destinataire de la note du dossier, celle qu'écrit le faux `generer` ; None
     pour un dossier sans note."""
@@ -251,6 +252,8 @@ def _dossier_attendu(
         "archive": True,
         "destinataire": DESTINATAIRE_VIDE,
         "destinataire_lettre": note,
+        "destinataire_en_rouge": False,
+        "lettre": a_lire,
         "avertissements": list(avertissements),
     }
 
@@ -670,6 +673,8 @@ def test_le_dossier_pret_liste_les_pieces_du_paquet_d_envoi():
         "archive": True,
         "destinataire": DESTINATAIRE_VIDE,
         "destinataire_lettre": None,
+        "destinataire_en_rouge": False,
+        "lettre": False,
         "avertissements": [],
     }
     # Le paquet est refermé : `generer` peut le supprimer, ce que Windows refuse à un fichier ouvert.
@@ -680,7 +685,8 @@ def test_sans_paquet_d_envoi_le_dossier_pret_n_a_aucune_piece():
     offre_id, _ = _dossier_sur_disque(["cv.fr.pdf", "lettre-de-motivation.md"])
     assert preparation.dossier_pret(db.lire_offre(offre_id)) == {
         "nom": NOM_DOSSIER, "pieces": [], "archive": False, "destinataire": DESTINATAIRE_VIDE,
-        "destinataire_lettre": None, "avertissements": [],
+        "destinataire_lettre": None, "destinataire_en_rouge": False, "lettre": True,
+        "avertissements": [],
     }
 
 
@@ -689,7 +695,8 @@ def test_un_paquet_tronque_vaut_un_paquet_absent():
     _paquet(repertoire).write_bytes(b"PK\x03\x04 tronque")
     assert preparation.dossier_pret(db.lire_offre(offre_id)) == {
         "nom": NOM_DOSSIER, "pieces": [], "archive": False, "destinataire": DESTINATAIRE_VIDE,
-        "destinataire_lettre": None, "avertissements": [],
+        "destinataire_lettre": None, "destinataire_en_rouge": False, "lettre": False,
+        "avertissements": [],
     }
     _paquet(repertoire).unlink()
 
@@ -971,8 +978,9 @@ def test_sans_regenerer_un_dossier_existant_est_rendu_sans_generer(voisins):
     lien = db.lire_offre(offre_id)["url"]
     e = preparation.preparer(offre_id)
     # Ni avertissements ni kit provisoire : ils ne valent qu'au passage qui génère. Un dossier
-    # écrit à la main n'a pas de note.
-    _verifier_etape(e, etape="pret", url=lien, dossier=_dossier_attendu(note=None))
+    # écrit à la main n'a ni note, ni lettre à lire.
+    _verifier_etape(
+        e, etape="pret", url=lien, dossier=_dossier_attendu(note=None, a_lire=False))
     assert voisins.ordre == []
     assert [t for t, _ in _journal(offre_id) if t.startswith("dossier_")] == []
     # Le dossier n'est plus sur le disque : la préparation le génère.
@@ -1237,3 +1245,54 @@ def test_une_panne_apres_la_generation_se_dit_encore_sur_l_ancien_dossier(voisin
     with pytest.raises(OSError, match="disque plein inventé"):
         preparation.preparer(offre_id, regenerer=True)
     assert preparation.preparer(offre_id).avertissements == [INACHEVE]
+
+
+# --------------------------------------------------------------------------
+# Ce que l'écran dit de la lettre est ce que son PDF montre (#68)
+# --------------------------------------------------------------------------
+
+SQUELETTE = "Avertissement inventé : la lettre n'est qu'un squelette."
+
+
+def _dossier_a_la_lettre(texte, squelette=""):
+    offre_id, repertoire = _dossier_sur_disque(
+        COMPLET, paquet=[rendu.nom_pour_envoi(f) for f in COMPLET])
+    (repertoire / lettre.NOM_LETTRE).write_text(texte, encoding="utf-8")
+    dossier.ecrire_note_destinataire(repertoire, db.lire_offre(offre_id), squelette=squelette)
+    return offre_id, repertoire
+
+
+@pytest.mark.parametrize(("texte", "en_rouge"), [
+    ("Madame, Monsieur,", False),
+    ("Bonjour [[contact - À COMPLÉTER]],", True),
+    ("Bonjour [[contact_civilite - À COMPLÉTER]],", True),
+    ("[[adresse_entreprise - À COMPLÉTER]]", True),
+    # Un autre trou de la lettre ne parle pas du destinataire.
+    ("[[ton téléphone]] et [[contrat - À COMPLÉTER]]", False),
+    # Une note du gabarit n'est pas dans le PDF.
+    ("Madame, Monsieur,\n\n<!-- [[contact - À COMPLÉTER]] -->", False),
+])
+def test_le_destinataire_n_est_en_rouge_que_si_la_lettre_le_montre(texte, en_rouge):
+    offre_id, _ = _dossier_a_la_lettre(texte)
+    d = preparation.dossier_pret(db.lire_offre(offre_id))
+    assert d["destinataire_en_rouge"] is en_rouge
+    assert d["lettre"] is True
+
+
+def test_le_squelette_se_redit_a_chaque_ouverture_tant_que_la_lettre_l_est():
+    offre_id, repertoire = _dossier_a_la_lettre("Bonjour [[nom - À COMPLÉTER]]", SQUELETTE)
+    for _ in range(2):
+        assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"] == [
+            SQUELETTE, dossier.avertissement_marqueurs(1)]
+    # Le destinataire de la note se lit toujours, sans le squelette parmi ses champs.
+    assert dossier.lire_note_destinataire(repertoire) == DESTINATAIRE_VIDE
+    # Retouchée, la lettre n'est plus ce squelette.
+    (repertoire / lettre.NOM_LETTRE).write_text("Mes propres phrases.", encoding="utf-8")
+    assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"] == []
+
+
+def test_sans_squelette_ou_sans_note_rien_ne_le_dit():
+    offre_id, repertoire = _dossier_a_la_lettre("Mes propres phrases.")
+    assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"] == []
+    (repertoire / lettre.NOM_DESTINATAIRE).unlink()
+    assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"] == []

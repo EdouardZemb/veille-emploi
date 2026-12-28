@@ -113,16 +113,11 @@ def _markdown_minimal(echappe: str) -> str:
     return _CODE.sub(r"\1", sortie)
 
 
-def _en_html(texte: str) -> tuple[str, int]:
-    """Markdown simple -> HTML. Les marqueurs restants sont mis en evidence.
-
-    Les blocs internes sont retires AVANT le comptage : un marqueur qui vit
-    dans une note de gabarit n'est pas un marqueur a completer dans la
-    lettre, et le compter ferait sonner une alarme pour rien.
-    """
-    paragraphes = []
-    restants = 0
-    for bloc in re.split(_SEPARATEUR_BLOC, texte):
+def blocs_rendus(markdown: str) -> list[str]:
+    """Les paragraphes que le PDF montre, tels qu'ils sont ecrits : sans les
+    commentaires, sans les filets, et arretes a la premiere note interne."""
+    blocs = []
+    for bloc in re.split(_SEPARATEUR_BLOC, _corps(markdown)):
         bloc = bloc.strip()
         # Un filet horizontal ne se met pas dans une lettre : dans le
         # fichier source il separe la notice du corps, rien de plus.
@@ -133,6 +128,20 @@ def _en_html(texte: str) -> tuple[str, int]:
         # s etalent sur plusieurs paragraphes.
         if bloc_a_jeter(bloc):
             break
+        blocs.append(bloc)
+    return blocs
+
+
+def _en_html(markdown: str) -> tuple[str, int]:
+    """Markdown simple -> HTML. Les marqueurs restants sont mis en evidence.
+
+    Les blocs internes sont retires AVANT le comptage : un marqueur qui vit
+    dans une note de gabarit n'est pas un marqueur a completer dans la
+    lettre, et le compter ferait sonner une alarme pour rien.
+    """
+    paragraphes = []
+    restants = 0
+    for bloc in blocs_rendus(markdown):
         restants += len(_A_COMPLETER.findall(bloc))
         echappe = _markdown_minimal(html.escape(bloc).replace(chr(10), "<br>"))
         # Apres echappement, les crochets sont intacts : on les repere ici.
@@ -146,7 +155,18 @@ def _en_html(texte: str) -> tuple[str, int]:
 
 def compter_marqueurs(markdown: str) -> int:
     """Les marqueurs `[[...]]` que le PDF de cette lettre montre en rouge."""
-    return _en_html(_corps(markdown))[1]
+    return _en_html(markdown)[1]
+
+
+def lettre_en_html(markdown: str) -> str:
+    """Le corps de la lettre, exactement celui que le PDF met en page : ce qui se lit dans la
+    console est ce qui part. Le texte est échappé, les seules balises sont les nôtres."""
+    return _en_html(markdown)[0]
+
+
+def marqueurs(markdown: str) -> list[str]:
+    """Le texte de chaque marqueur `[[...]]` que le PDF de cette lettre montre en rouge."""
+    return [m for bloc in blocs_rendus(markdown) for m in _A_COMPLETER.findall(bloc)]
 
 
 def lettre_en_pdf(markdown: str, destination: Path) -> Rendu:
@@ -158,7 +178,7 @@ def lettre_en_pdf(markdown: str, destination: Path) -> Rendu:
                      f"WeasyPrint indisponible ({exc}) : la lettre reste en "
                      f"Markdown, elle n'est pas envoyable telle quelle.")
 
-    corps, restants = _en_html(_corps(markdown))
+    corps, restants = _en_html(markdown)
     page = (f"<!doctype html><html><head><meta charset='utf-8'>"
             f"<style>{STYLE}</style></head><body>{corps}</body></html>")
     try:

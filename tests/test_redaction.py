@@ -316,11 +316,13 @@ def _texte(base):
 
 def test_le_brouillon_devient_la_lettre_et_l_ancienne_reste(client, pret):
     offre_id, base = pret
+    (base / lettre.NOM_META).write_text("{}", encoding="utf-8")
     client.post(f"/api/offres/{offre_id}/redaction")
     r = client.get(f"/api/offres/{offre_id}/redaction").json()
     assert r["etat"] == "prete" and r["manques"] == ["Kubernetes"]
     assert r["paragraphes"][0]["sources"] == [{"piece": "cv.fr.pdf", "extrait": "avec pytest et Appium"}]
     assert "J'automatise des tests avec Appium." in _texte(base)
+    assert not (base / lettre.NOM_META).exists()
     versions = {v.etiquette: lettre.texte_de_version(base, v.numero) for v in lettre.versions(base)}
     assert versions == {"avant-redaction": LETTRE, "brouillon-claude": _texte(base)}
 
