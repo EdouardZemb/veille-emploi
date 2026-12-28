@@ -880,7 +880,7 @@ function demanderNon(id, titre) {
     <p class="titre-panneau">${echapper(titre)}</p>
     <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.
       Toucher un motif déjà donné écarte l'offre.</p>
-    <div class="motifs" data-pour="${Number(id)}"></div>
+    <div class="motifs"></div>
     <textarea id="motif-non" aria-label="Le motif" placeholder="Ou écris-le : trop junior, stack sans rapport…"></textarea>
     <div class="actions">
       <button id="btn-ecarter-non">Écarter</button>
@@ -904,7 +904,7 @@ function demanderNon(id, titre) {
     });
   };
   const ecarter = (bouton, motif) => unSeul(bouton, () => changerStatut(id, 'ecartee', motif));
-  remplirMotifs(id, ecarter);
+  remplirMotifs(panneau, ecarter);
   $('#btn-annuler-non').onclick = () => fenetre.close();
   $('#btn-ecarter-non').onclick = ev => {
     const motif = $('#motif-non').value.trim();
@@ -914,18 +914,17 @@ function demanderNon(id, titre) {
   $('#btn-plus-en-ligne').onclick = ev => unSeul(ev.currentTarget, () => constater(id, false));
 }
 
-// Les motifs fréquents ne vont qu'au panneau de leur offre, s'il est encore affiché : un
-// « Non » touché entre-temps sur une autre offre a pris sa place. Ils arrivent après le panneau et
+// Les motifs fréquents ne vont qu'au panneau qui les a demandés, s'il est encore affiché : un
+// « Non » touché entre-temps, même sur la même offre, a pris sa place, avec son propre verrou. Ils arrivent après le panneau et
 // le décalent : ils restent éteints un instant, sans quoi un toucher qui visait le champ écarterait
 // l'offre avec un motif au hasard.
 const DELAI_DES_MOTIFS_MS = 600;
 
-async function remplirMotifs(id, ecarter) {
+async function remplirMotifs(zone, ecarter) {
   let motifs;
   try { motifs = (await api('/api/motifs?limite=6')).motifs || []; }
   catch (e) { return; /* sans les motifs fréquents, le champ libre suffit */ }
-  const zone = $(`#fenetre-contenu .motifs[data-pour="${Number(id)}"]`);
-  if (!zone || !$('#fenetre').open) return;
+  if (!zone.isConnected || !$('#fenetre').open) return;
   zone.innerHTML = motifs.map(m =>
     `<button class="discret" data-motif="${echapper(m)}" disabled>${echapper(m)}</button>`).join('');
   const boutons = $$('[data-motif]', zone);
@@ -1036,19 +1035,24 @@ function blocAnnonce(o) {
 }
 
 // La fenêtre ouverte, et elle seule, dit si le texte dépasse. `deplie` : il l'était déjà, avant un
-// geste qui rouvre la même fiche.
+// geste qui rouvre la même fiche. Tourner le téléphone recoupe le texte : il se remesure.
 function brancherAnnonce(deplie) {
   const texte = $('#fenetre-contenu .texte-annonce');
-  if (!texte || texte.scrollHeight <= texte.clientHeight) return;
+  if (!texte) return;
   const bouton = $('#fenetre-contenu .lire-suite');
   const poser = ouvert => {
     texte.classList.toggle('deplie', ouvert);
     bouton.setAttribute('aria-expanded', String(ouvert));
     bouton.textContent = ouvert ? 'Replier' : 'Lire la suite';
   };
-  bouton.hidden = false;
+  // Déplié, le texte ne dépasse plus : le bouton reste, pour le replier.
+  const mesurer = () => {
+    if (!texte.classList.contains('deplie')) bouton.hidden = texte.scrollHeight <= texte.clientHeight;
+  };
   bouton.onclick = () => poser(!texte.classList.contains('deplie'));
-  poser(deplie);
+  mesurer();
+  if (deplie && !bouton.hidden) poser(true);
+  new ResizeObserver(mesurer).observe(texte);
 }
 
 function contenuFiche(o) {
@@ -1652,7 +1656,7 @@ function blocTexteComplet(id, o, enr) {
 
   return `
     <h3>Texte complet de l'annonce</h3>
-    <p class="resume">${o.donnees_partielles
+    <p class="resume">${o.extrait
       ? 'Cette offre n\'a qu\'un <b>extrait</b> : les critères éliminatoires n\'ont pas pu s\'appliquer.'
       : 'Le texte complet est disponible.'}</p>
     ${action}
@@ -2545,7 +2549,26 @@ const CHARGEURS = {
 function rafraichir() {
   // Les lectures d'un écran quitté ne se referont pas : seules celles-ci disent la panne.
   lecturesEnPanne.clear();
+  offreEnAttente = null;
   return Promise.all([compterPastilles(), (CHARGEURS[vueCourante] || chargerOffres)()]);
+}
+
+// L'offre d'une notification, que le réseau a empêché d'ouvrir. L'adresse ne la porte plus : elle
+// s'oublierait. Elle attend la reprise, et s'oublie dès que l'écran se recharge pour autre chose.
+let offreEnAttente = null;
+
+async function ouvrirOffreDemandee(id) {
+  try {
+    await ouvrirFiche(id, { siLibre: true });
+  } catch (e) {
+    if (e instanceof ConsoleInjoignable) offreEnAttente = id;
+    message(e.message, true);
+  }
+}
+
+function reprendre() {
+  const id = offreEnAttente;
+  return Promise.all([rafraichir(), id && ouvrirOffreDemandee(id)]);
 }
 
 // « Réessayer », dans le bandeau de la panne ou dans un écran resté vide. Éteint pendant l'essai.
@@ -2553,13 +2576,13 @@ document.addEventListener('click', async ev => {
   const bouton = ev.target.closest('[data-reprendre]');
   if (!bouton) return;
   bouton.disabled = true;
-  try { await rafraichir(); } finally { bouton.disabled = false; }
+  try { await reprendre(); } finally { bouton.disabled = false; }
 });
 
 // Le réseau revenu, ou la console rouverte après une panne : l'écran se recharge seul. Sans
 // panne, rien ne bouge.
 function reprendreApresPanne() {
-  if (lecturesEnPanne.size && !document.hidden) rafraichir();
+  if (lecturesEnPanne.size && !document.hidden) reprendre();
 }
 window.addEventListener('online', reprendreApresPanne);
 document.addEventListener('visibilitychange', reprendreApresPanne);
@@ -3018,6 +3041,6 @@ if (entreeChargee && entreeChargee.vue) {
   atoutFiltre = atoutDemande;
   afficherVue(etatDemande || atoutDemande ? 'offres' : 'a-faire');
   if (Number.isInteger(offreDemandee) && offreDemandee > 0) {
-    ouvrirFiche(offreDemandee, { siLibre: true }).catch(e => message(e.message, true));
+    ouvrirOffreDemandee(offreDemandee);
   }
 }

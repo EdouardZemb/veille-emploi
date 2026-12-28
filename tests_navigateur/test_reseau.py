@@ -80,6 +80,51 @@ def test_reessayer_se_touche_du_doigt_et_recharge_l_ecran(telephone, serveur, of
     expect(_panne(telephone)).to_be_hidden()
 
 
+def test_l_offre_d_une_notification_revient_avec_le_reseau(telephone, serveur, offre):
+    """L'adresse ne porte plus l'offre : « Réessayer » rouvre la fiche, tant qu'elle manque."""
+    lecture = re.compile(rf"/api/offres/{offre}$")
+    fiche = telephone.locator(f'#fenetre .fiche[data-id="{offre}"]')
+    telephone.route(lecture, lambda route: route.abort())
+    _ouvrir(telephone, serveur, f"/?offre={offre}")
+    reessayer = _panne(telephone).get_by_role("button", name="Réessayer")
+    expect(_panne(telephone)).to_be_visible()
+
+    # Toujours en panne : l'offre reste attendue.
+    reessayer.click()
+    expect(reessayer).to_be_enabled()
+    expect(_panne(telephone)).to_be_visible()
+
+    telephone.unroute(lecture)
+    reessayer.click()
+    expect(fiche).to_be_visible()
+    expect(_panne(telephone)).to_be_hidden()
+
+    # Ouverte, elle n'est plus attendue : une panne suivante ne la rouvre pas.
+    telephone.go_back()
+    expect(fiche).to_be_hidden()
+    telephone.context.set_offline(True)
+    telephone.evaluate("rafraichir()")
+    expect(_panne(telephone)).to_be_visible()
+    telephone.context.set_offline(False)
+    expect(_panne(telephone)).to_be_hidden()
+    expect(fiche).to_be_hidden()
+
+
+def test_l_offre_attendue_s_oublie_quand_on_change_d_ecran(telephone, serveur, offre):
+    lecture = re.compile(rf"/api/offres/{offre}$")
+    telephone.route(lecture, lambda route: route.abort())
+    _ouvrir(telephone, serveur, f"/?offre={offre}")
+    expect(_panne(telephone)).to_be_visible()
+    telephone.unroute(lecture)
+    telephone.context.set_offline(True)
+    telephone.click('.onglet[data-vue="candidatures"]')
+    expect(_panne(telephone)).to_be_visible()
+    telephone.context.set_offline(False)
+    expect(_panne(telephone)).to_be_hidden()
+    telephone.wait_for_timeout(100)
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+
+
 def test_une_lecture_reussie_ne_cache_pas_la_panne_d_une_autre(telephone, serveur):
     """Le Bilan lit `/api/offres` deux fois : les closes, en panne, puis les mises de côté."""
     _ouvrir(telephone, serveur)
