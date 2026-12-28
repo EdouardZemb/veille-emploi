@@ -1,0 +1,339 @@
+"""Retoucher la lettre d'un dossier : le texte, l'historique, le PDF et les paquets."""
+
+from __future__ import annotations
+
+import shutil
+import tempfile
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from veille import app as module_app
+from veille import db, documents, dossier, lettre, porte, preparation, rendu, retouche
+from veille.app import app
+from veille.models import Offre
+
+from tests.aide_session import connecter
+
+LETTRE = """Camille Exemple
+
+Alex Inventé
+1 rue Inventée
+
+Madame, Monsieur,
+
+<!-- Note du gabarit : pourquoi cet employeur. -->
+
+Je postule au poste inventé, auprès de [[contact - A COMPLETER]].
+
+Camille Exemple
+
+---
+
+Pour toi, pas pour le recruteur : une note interne.
+"""
+MONTRES = [
+    "Camille Exemple", "Alex Inventé\n1 rue Inventée", "Madame, Monsieur,",
+    "Je postule au poste inventé, auprès de [[contact - A COMPLETER]].", "Camille Exemple",
+]
+RETOUCHEE = "Madame, Monsieur,\n\nUne phrase écrite de ma main.\n\nCamille Exemple"
+NOTE = {"contact_nom": "Alex Inventé", "contact_civilite": "",
+        "adresse_entreprise": "1 rue Inventée\n68000 Exempleville", "reference_annonce": ""}
+
+
+@pytest.fixture(autouse=True)
+def _base_propre(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "CHEMIN_DB", tmp_path / "veille.sqlite3")
+    # Un dossier court, pour MAX_PATH sous Windows (voir test_preparation_api).
+    court = Path(tempfile.mkdtemp(prefix="vr"))
+    monkeypatch.setattr(dossier, "CHEMIN_DOSSIERS", court)
+    monkeypatch.setattr(documents, "CHEMIN_DOSSIERS", court)
+    db.initialiser()
+    yield
+    shutil.rmtree(court, ignore_errors=True)
+
+
+@pytest.fixture
+def pdf(monkeypatch):
+    """Le rendu simulé : le PDF porte le texte de la lettre, et `pdf["ok"]` le met en panne."""
+    etat = {"ok": True}
+
+    def ecrire(markdown, destination):
+        if not etat["ok"]:
+            return rendu.Rendu(None, False, "panne inventée du rendu")
+        Path(destination).write_text(markdown, encoding="utf-8")
+        return rendu.Rendu(destination, True)
+
+    monkeypatch.setattr(rendu, "lettre_en_pdf", ecrire)
+    return etat
+
+
+@pytest.fixture
+def client(_base_propre):
+    with TestClient(app, follow_redirects=False) as c:
+        connecter(c)
+        yield c
+
+
+def _offre(texte: str | None = LETTRE, statut: str = "interessante") -> tuple[int, Path]:
+    offre_id, _ = db.enregistrer_offre(Offre(
+        titre="Poste inventé", employeur="Société inventée", lieu="Exempleville",
+        description="Nous recherchons une personne pour les tests de la société, avec une équipe et "
+                    "des outils inventés pour le poste.", url="https://offres.exemple.invalid/retouche",
+        source="test"))
+    repertoire = dossier.CHEMIN_DOSSIERS / "dossier-invente"
+    repertoire.mkdir()
+    if texte is not None:
+        (repertoire / lettre.NOM_LETTRE).write_text(texte, encoding="utf-8")
+    db.changer_statut(offre_id, statut)
+    db.maj_champs(offre_id, dossier_chemin=str(repertoire))
+    return offre_id, repertoire
+
+
+def _sur_le_disque(repertoire: Path) -> str:
+    return (repertoire / lettre.NOM_LETTRE).read_text(encoding="utf-8")
+
+
+def _nom_lettre() -> str:
+    return f"{rendu.prefixe()}-Lettre-de-motivation.pdf"
+
+
+def test_l_editeur_montre_les_paragraphes_du_pdf_et_n_ecrit_rien():
+    offre_id, repertoire = _offre()
+    assert retouche.ouvrir(offre_id) == {"paragraphes": MONTRES, "retouchee": False}
+    assert [f.name for f in repertoire.iterdir()] == [lettre.NOM_LETTRE]
+
+
+def test_enregistrer_ecrit_la_lettre_et_garde_l_ancienne(pdf):
+    offre_id, repertoire = _offre()
+    e = retouche.enregistrer(offre_id, RETOUCHEE)
+    assert e.etape == "pret"
+    assert e.url == "https://offres.exemple.invalid/retouche"
+    assert e.dossier["retouchee"] is True
+    assert _sur_le_disque(repertoire) == RETOUCHEE
+    versions = lettre.versions(repertoire)
+    assert [v.etiquette for v in versions] == ["assemblee", "redigee"]
+    # L'ancienne entière, notes du gabarit comprises.
+    assert lettre.texte_de_version(repertoire, 1) == LETTRE
+    assert lettre.texte_de_version(repertoire, 2) == RETOUCHEE
+    assert retouche.ouvrir(offre_id)["paragraphes"] == RETOUCHEE.split("\n\n")
+
+
+def test_la_provenance_distingue_ce_qu_il_a_ecrit(pdf):
+    offre_id, repertoire = _offre()
+    retouche.enregistrer(offre_id, RETOUCHEE)
+    origines = {p.texte: p.origine for p in lettre.lire(repertoire).paragraphes}
+    assert origines == {"Madame, Monsieur,": "gabarit", "Une phrase écrite de ma main.": "edouard",
+                        "Camille Exemple": "gabarit"}
+
+
+def test_une_ligne_vide_separe_et_un_paragraphe_vide_disparait(pdf):
+    offre_id, repertoire = _offre()
+    retouche.enregistrer(offre_id, "Un.\r\n  \r\n\r\n\r\nDeux,\r\nsur deux lignes.\n\n   \n\n")
+    assert _sur_le_disque(repertoire) == "Un.\n\nDeux,\nsur deux lignes."
+
+
+def test_un_texte_inchange_ne_cree_pas_de_version_et_garde_les_notes(pdf):
+    offre_id, repertoire = _offre()
+    e = retouche.enregistrer(offre_id, "\n\n".join(MONTRES))
+    assert _sur_le_disque(repertoire) == LETTRE
+    assert lettre.versions(repertoire) == []
+    assert e.dossier["retouchee"] is False
+
+
+def test_une_seconde_retouche_ne_range_pas_deux_fois_la_premiere(pdf):
+    offre_id, repertoire = _offre()
+    retouche.enregistrer(offre_id, RETOUCHEE)
+    retouche.enregistrer(offre_id, RETOUCHEE + "\n\nEncore.")
+    assert [v.etiquette for v in lettre.versions(repertoire)] == ["assemblee", "redigee", "redigee"]
+
+
+def test_le_pdf_et_les_deux_paquets_portent_la_retouche(pdf):
+    offre_id, repertoire = _offre()
+    (repertoire / "cv.fr.pdf").write_bytes(b"cv invente")
+    (repertoire / "photo.png").write_bytes(b"image inventee")
+    (repertoire / "fiche-offre.md").write_text("score invente", encoding="utf-8")
+    complet = repertoire / f"{repertoire.name}-DOSSIER-COMPLET.zip"
+    contenus = [lettre.NOM_LETTRE, "photo.png", "fiche-offre.md", _nom_lettre()]
+    with zipfile.ZipFile(complet, "w") as z:
+        for nom in contenus:
+            z.writestr(nom, "ancien")
+    e = retouche.enregistrer(offre_id, RETOUCHEE)
+    with zipfile.ZipFile(repertoire / f"{rendu.prefixe()}-candidature.zip") as z:
+        # Ni fiche, ni image : ce que `generer` envoie, rien de plus.
+        assert sorted(z.namelist()) == sorted([_nom_lettre(), rendu.nom_pour_envoi("cv.fr.pdf")])
+        assert z.read(_nom_lettre()).decode() == RETOUCHEE
+    with zipfile.ZipFile(complet) as z:
+        assert z.namelist() == contenus
+        assert z.read(lettre.NOM_LETTRE).decode() == RETOUCHEE
+        assert z.read(_nom_lettre()).decode() == RETOUCHEE
+        assert z.read("photo.png") == b"image inventee"
+    assert e.avertissements == []
+
+
+def test_un_rendu_en_panne_garde_le_texte_et_le_dit_jusqu_au_suivant(pdf):
+    offre_id, repertoire = _offre()
+    pdf["ok"] = False
+    e = retouche.enregistrer(offre_id, RETOUCHEE)
+    assert _sur_le_disque(repertoire) == RETOUCHEE
+    assert preparation.PDF_A_REFAIRE in e.avertissements
+    assert preparation.PDF_A_REFAIRE in preparation.preparer(offre_id).avertissements
+    # Le même texte, enregistré de nouveau, refait le PDF.
+    pdf["ok"] = True
+    e = retouche.enregistrer(offre_id, RETOUCHEE)
+    assert preparation.PDF_A_REFAIRE not in e.avertissements
+    assert [v.etiquette for v in lettre.versions(repertoire)] == ["assemblee", "redigee"]
+
+
+def test_les_fichiers_de_l_editeur_ne_partent_jamais(pdf):
+    offre_id, repertoire = _offre()
+    retouche.enregistrer(offre_id, RETOUCHEE)
+    pdf["ok"] = False
+    e = retouche.enregistrer(offre_id, RETOUCHEE + "\n\nEncore.")
+    internes = {lettre.NOM_META, lettre.NOM_PDF_A_REFAIRE, lettre.NOM_HISTORIQUE}
+    assert internes <= {f.name for f in repertoire.iterdir()}
+    assert internes <= set(lettre.JAMAIS_AU_RECRUTEUR)
+    assert not internes & {p["fichier"] for p in e.dossier["pieces"]}
+    [ligne] = documents.lister_dossiers()
+    assert not internes & {f["nom"] for f in ligne["fichiers"]}
+
+
+@pytest.mark.parametrize("texte, gardee", [
+    ("Alex Inventé\n1 rue Inventée\n\nAutre phrase, [[contact - A COMPLETER]].", True),
+    # Le nom est parti, puis une ligne de l'adresse.
+    ("1 rue Inventée\n\nAutre phrase, [[contact - A COMPLETER]].", False),
+    ("Alex Inventé\n\nAutre phrase, [[contact - A COMPLETER]].", False),
+    # Un marqueur complété : il a pu écrire le nom lui-même.
+    ("Alex Inventé\n1 rue Inventée\n\nAutre phrase, Dominique.", False),
+])
+def test_la_note_du_destinataire_part_quand_elle_ne_decrit_plus_la_lettre(pdf, texte, gardee):
+    offre_id, repertoire = _offre()
+    dossier.ecrire_note_destinataire(repertoire, NOTE)
+    e = retouche.enregistrer(offre_id, texte)
+    assert e.dossier["destinataire_lettre"] == (NOTE if gardee else None)
+
+
+def test_une_meta_illisible_n_empeche_pas_d_enregistrer(pdf):
+    for contenu in ("{ tronque", "[]", '{"paragraphes": [3]}'):
+        offre_id, repertoire = _offre()
+        (repertoire / lettre.NOM_META).write_text(contenu, encoding="utf-8")
+        retouche.enregistrer(offre_id, RETOUCHEE)
+        assert _sur_le_disque(repertoire) == RETOUCHEE, contenu
+        assert lettre.lire(repertoire).etat == "redigee"
+        shutil.rmtree(repertoire)
+
+
+# --------------------------------------------------------------------------
+# Ce que « Dossier prêt » dit du texte, sans rien bloquer
+# --------------------------------------------------------------------------
+
+
+def test_une_lettre_vide_s_enregistre_et_se_dit(pdf):
+    offre_id, repertoire = _offre()
+    e = retouche.enregistrer(offre_id, "  \n\n ")
+    assert _sur_le_disque(repertoire) == ""
+    assert any(a.startswith("La lettre est vide") for a in e.avertissements)
+    assert retouche.ouvrir(offre_id)["paragraphes"] == []
+
+
+def test_une_formule_prise_pour_une_note_se_dit_et_ne_perd_pas_la_suite(pdf):
+    """Le PDF s'arrête à la formule : l'écran le dit, et l'éditeur montre pourtant toute la lettre."""
+    texte = "Madame, Monsieur,\n\nVous demandez de ne pas envoyer de photo.\n\nCamille Exemple"
+    offre_id, _ = _offre()
+    e = retouche.enregistrer(offre_id, texte)
+    [alerte] = [a for a in e.avertissements if a.startswith("Le PDF s'arrête")]
+    assert "Vous demandez de ne pas envoyer de photo." in alerte
+    assert retouche.ouvrir(offre_id)["paragraphes"] == texte.split("\n\n")
+
+
+def test_la_note_interne_du_gabarit_ne_se_dit_pas():
+    _, repertoire = _offre()
+    assert porte.alertes_du_texte(repertoire) == []
+
+
+def test_une_affirmation_interdite_se_dit_sans_bloquer(pdf):
+    from veille import preferences
+
+    [regle, *_], _ = preferences.affirmations_refusees()
+    offre_id, repertoire = _offre()
+    texte = f"Madame, Monsieur,\n\nJe suis {regle.motifs[0]}."
+    e = retouche.enregistrer(offre_id, texte)
+    assert _sur_le_disque(repertoire) == texte
+    [alerte] = [a for a in e.avertissements if a.startswith("La lettre affirme")]
+    assert regle.libelle in alerte
+
+
+# --------------------------------------------------------------------------
+# Régénérer, ou revenir : la lettre n'est plus la sienne
+# --------------------------------------------------------------------------
+
+
+def test_regenerer_remplace_la_retouche_et_la_garde_dans_l_historique(pdf):
+    offre_id, repertoire = _offre()
+    assert preparation.preparer(offre_id, regenerer=True).etape == "pret"
+    repertoire = dossier.chemin_du_dossier(db.lire_offre(offre_id))
+    pdf["ok"] = False
+    assert retouche.enregistrer(offre_id, RETOUCHEE).dossier["retouchee"] is True
+    pdf["ok"] = True
+    e = preparation.preparer(offre_id, regenerer=True)
+    assert e.dossier["retouchee"] is False
+    assert preparation.PDF_A_REFAIRE not in e.avertissements
+    assert RETOUCHEE in [lettre.texte_de_version(repertoire, v.numero)
+                         for v in lettre.versions(repertoire)]
+
+
+def test_revenir_a_l_assemblee_ne_la_dit_plus_retouchee(pdf, client):
+    offre_id, repertoire = _offre()
+    retouche.enregistrer(offre_id, RETOUCHEE)
+    assert client.post(f"/api/offres/{offre_id}/affiner/annuler").status_code == 200
+    assert _sur_le_disque(repertoire) == LETTRE
+    assert lettre.est_retouchee(repertoire) is False
+
+
+# --------------------------------------------------------------------------
+# Les routes
+# --------------------------------------------------------------------------
+
+
+def test_les_routes_exigent_la_session():
+    with TestClient(app, follow_redirects=False) as c:
+        assert c.get("/api/offres/1/lettre").status_code == 401
+        r = c.post("/api/offres/1/lettre", json={"texte": "x"}, headers={"Origin": "http://testserver"})
+        assert r.status_code == 401
+
+
+def test_la_route_lit_puis_enregistre(pdf, client):
+    offre_id, repertoire = _offre()
+    assert client.get(f"/api/offres/{offre_id}/lettre").json()["paragraphes"] == MONTRES
+    r = client.post(f"/api/offres/{offre_id}/lettre", json={"texte": RETOUCHEE})
+    assert r.status_code == 200
+    assert r.json()["etape"] == "pret"
+    assert _sur_le_disque(repertoire) == RETOUCHEE
+
+
+@pytest.mark.parametrize("methode", ["get", "post"])
+def test_sans_lettre_ou_sans_offre_la_route_rend_404(client, methode):
+    corps = {"json": {"texte": "x"}} if methode == "post" else {}
+    assert getattr(client, methode)("/api/offres/999/lettre", **corps).status_code == 404
+    offre_id, _ = _offre(texte=None)
+    r = getattr(client, methode)(f"/api/offres/{offre_id}/lettre", **corps)
+    assert r.status_code == 404
+    assert "lettre" in r.json()["detail"]
+
+
+def test_une_candidature_envoyee_ne_se_retouche_plus(client):
+    offre_id, repertoire = _offre(statut="candidature_envoyee")
+    r = client.post(f"/api/offres/{offre_id}/lettre", json={"texte": RETOUCHEE})
+    assert (r.status_code, r.json()["erreur"]) == (409, "etat_incompatible")
+    assert _sur_le_disque(repertoire) == LETTRE
+
+
+def test_enregistrer_attend_la_fin_d_une_preparation(client):
+    offre_id, repertoire = _offre()
+    with module_app._seule_a_ecrire_le_dossier(offre_id):
+        r = client.post(f"/api/offres/{offre_id}/lettre", json={"texte": RETOUCHEE})
+        assert (r.status_code, r.json()["erreur"]) == (409, "preparation_en_cours")
+    assert _sur_le_disque(repertoire) == LETTRE
+    assert offre_id not in module_app._EN_PREPARATION

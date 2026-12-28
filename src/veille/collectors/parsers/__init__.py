@@ -11,6 +11,7 @@ from __future__ import annotations
 from bs4 import BeautifulSoup
 
 from .base import AnnonceBrute, Parseur
+from .france_travail import ParseurFranceTravail
 from .generique import ParseurGenerique
 from .indeed import ParseurIndeed
 from .jobs_ch import ParseurJobsCh
@@ -21,6 +22,7 @@ PARSEURS: list[Parseur] = [
     ParseurLinkedIn(),
     ParseurIndeed(),
     ParseurJobsCh(),
+    ParseurFranceTravail(),
     ParseurGenerique(),  # toujours en dernier
 ]
 

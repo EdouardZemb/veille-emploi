@@ -274,3 +274,163 @@ def test_extraction_salaire(texte, smin, smax):
 def test_extraction_salaire_ne_se_trompe_pas(texte):
     """Un nombre sans contexte de salaire ne doit jamais devenir un salaire."""
     assert extraire_salaire(texte) == (None, None, None)
+
+
+# --------------------------------------------------------------------------
+# Les lignes composées, dans une ville que la configuration ne connaît pas
+# --------------------------------------------------------------------------
+
+
+def _bloc_linkedin(numero: int, titre: str, ligne: str) -> str:
+    return (
+        f'<table><tr><td><a href="https://www.linkedin.com/comm/jobs/view/{numero}/?trackingId=x">{titre}</a>'
+        f"<p>{ligne}</p><p>Recrutement actif</p></td></tr></table>"
+    )
+
+
+@pytest.mark.parametrize(
+    "ligne,employeur,lieu",
+    [
+        ("Exemplia · Zzvillebourg (Sur site)", "Exemplia", "Zzvillebourg (Sur site)"),
+        ("Exemplia · Zzvillebourg", "Exemplia", "Zzvillebourg"),
+        ("Groupe Exemple EMEA - Fictivia · Zzvillebourg", "Groupe Exemple EMEA - Fictivia", "Zzvillebourg"),
+        ("FICTIVIA | Cabinet de recrutement · Zzvillebourg", "FICTIVIA | Cabinet de recrutement", "Zzvillebourg"),
+        # Le DERNIER point médian sépare : un nom d'employeur peut en porter un.
+        ("Exemplia · Fictivia · Zzvillebourg", "Exemplia · Fictivia", "Zzvillebourg"),
+    ],
+)
+def test_linkedin_separe_l_employeur_d_une_ville_inconnue(ligne, employeur, lieu):
+    html = _bloc_linkedin(4012345678, "Test Engineer", ligne)
+    _, annonces = analyser(html, "", "jobalerts-noreply@linkedin.com", "nouvelles offres")
+    assert [(a.employeur, a.lieu) for a in annonces] == [(employeur, lieu)]
+
+
+def test_linkedin_un_point_median_dans_l_intitule_n_est_pas_un_employeur():
+    html = _bloc_linkedin(4012345678, "Test Engineer · Backend", "Exemplia · Zzvillebourg")
+    _, annonces = analyser(html, "", "jobalerts-noreply@linkedin.com", "nouvelles offres")
+    assert [(a.employeur, a.lieu) for a in annonces] == [("Exemplia", "Zzvillebourg")]
+
+
+@pytest.mark.parametrize(
+    "expediteur,attendu",
+    [
+        ("jobalerts-noreply@linkedin.com", "linkedin"),
+        ("LinkedIn <jobs-noreply@linkedin.com>", "linkedin"),
+        # Le réseau, pas les offres : le nom de l'expéditeur ne suffit pas.
+        ("messages-noreply@linkedin.com", "generique"),
+    ],
+)
+def test_linkedin_reconnu_quand_le_sujet_ne_cite_que_le_poste(expediteur, attendu):
+    assert choisir(expediteur, "« Test Lead » chez Exemplia").cle == attendu
+
+
+_DETAIL_JOBSCH = "https://www.jobs.ch/en/vacancies/detail/"
+_UUID_1 = "aaaaaaaa-2222-4333-8444-555555555555"
+_UUID_2 = "bbbbbbbb-7777-4888-9999-000000000000"
+
+
+def _bloc_jobsch(identifiant: str, titre: str, ligne: str) -> str:
+    return (
+        f'<table><tr><td><p><a href="{_DETAIL_JOBSCH}{identifiant}?mid=1"><b>{titre}</b></a></p>'
+        f"<p>{ligne}</p></td></tr></table>"
+    )
+
+
+@pytest.mark.parametrize(
+    "ligne,employeur,lieu",
+    [
+        ("Exemplia AG, Zzvillebourg", "Exemplia AG", "Zzvillebourg, Suisse"),
+        # La DERNIÈRE virgule sépare : un nom d'employeur peut en porter une.
+        ("Exemplia AG, Filiale Nord, Zzvillebourg", "Exemplia AG, Filiale Nord", "Zzvillebourg, Suisse"),
+        # Sans ville lisible, le pays du site reste vrai.
+        ("Exemplia AG", "Exemplia AG", "Suisse"),
+        # Le pays déjà dit ne se répète pas.
+        ("Exemplia AG, Zzvillebourg (Schweiz)", "Exemplia AG", "Zzvillebourg (Schweiz)"),
+    ],
+)
+def test_jobsch_separe_l_employeur_de_la_ville(ligne, employeur, lieu):
+    html = _bloc_jobsch(_UUID_1, "Test Engineer", ligne)
+    _, annonces = analyser(html, "", "noreply@jobs.ch", "Job-Abo")
+    assert [(a.employeur, a.lieu) for a in annonces] == [(employeur, lieu)]
+
+
+def test_jobsch_une_virgule_dans_l_intitule_n_est_pas_un_employeur():
+    html = _bloc_jobsch(_UUID_1, "Test Engineer, Backend", "Exemplia AG, Zzvillebourg")
+    _, annonces = analyser(html, "", "noreply@jobs.ch", "Job-Abo")
+    assert [(a.employeur, a.lieu) for a in annonces] == [("Exemplia AG", "Zzvillebourg, Suisse")]
+
+
+def test_jobsch_deux_offres_au_meme_intitule_restent_deux_offres():
+    html = _bloc_jobsch(_UUID_1, "Test Engineer", "Exemplia AG, Zzvillebourg") + _bloc_jobsch(
+        _UUID_2, "Test Engineer", "Fictivia AG, Zzvillebourg"
+    )
+    _, annonces = analyser(html, "", "noreply@jobs.ch", "Job-Abo")
+    assert [a.employeur for a in annonces] == ["Exemplia AG", "Fictivia AG"]
+
+
+def test_jobsch_une_offre_citee_deux_fois_n_en_fait_qu_une():
+    bloc = _bloc_jobsch(_UUID_1, "Test Engineer", "Exemplia AG, Zzvillebourg")
+    _, annonces = analyser(bloc + bloc, "", "noreply@jobs.ch", "Job-Abo")
+    assert len(annonces) == 1
+
+
+# --------------------------------------------------------------------------
+# France Travail : l'intitulé, l'employeur et le lieu sont dans le même lien
+# --------------------------------------------------------------------------
+
+
+def _bloc_france_travail(numero: str, titre: str, employeur: str, lieu: str) -> str:
+    return (
+        '<table><tr><td><img alt=""></td><td>'
+        f'<a href="https://candidat.francetravail.fr/offres/recherche/detail/{numero}?at_medium=CMP">'
+        f"<span>{titre} <br><!-- Lieu offre --> {employeur} <span>{lieu}</span></span></a></td></tr>"
+        "<tr><td colspan=2><span>CDI</span> <span>Non renseigné</span></td></tr>"
+        "<tr><td colspan=2><p>POSTE : Rédiger les plans de test.</p></td></tr>"
+        f"<tr><td colspan=2><p>Offre n°{numero}</p></td></tr></table>"
+    )
+
+
+_PIED_FRANCE_TRAVAIL = (
+    '<a href="https://candidat.francetravail.fr/offres/recherche?motsCles=test">Voir plus d\'offres</a>'
+    '<a href="https://candidat.francetravail.fr/rechercheoffre/alertesemploi">Gérer mes alertes</a>'
+)
+
+
+def _lire_france_travail(html: str):
+    return analyser(
+        html + _PIED_FRANCE_TRAVAIL, "", "nepasrepondre@offre.francetravail.fr", "Vous avez reçu 2 nouvelles offres"
+    )
+
+
+def test_france_travail_separe_l_intitule_l_employeur_et_le_lieu():
+    cle, annonces = _lire_france_travail(
+        _bloc_france_travail("000AAAA", "Testeur logiciel H/F", "<span>EXEMPLIA - </span>", "68 - Zzvillebourg")
+    )
+    assert cle == "france_travail"
+    assert [(a.titre, a.employeur, a.lieu, a.contrat) for a in annonces] == [
+        ("Testeur logiciel H/F", "EXEMPLIA", "68 - Zzvillebourg, France", "CDI")
+    ]
+    assert "Rédiger les plans de test" in annonces[0].extrait
+
+
+def test_france_travail_sans_employeur_laisse_la_case_vide():
+    _, annonces = _lire_france_travail(
+        _bloc_france_travail("000AAAA", "Testeur logiciel H/F", "", "2A - Zzvillebourg")
+    )
+    assert [(a.employeur, a.lieu) for a in annonces] == [("", "2A - Zzvillebourg, France")]
+
+
+def test_france_travail_un_lieu_sans_departement_reste_tel_quel():
+    """Sans numéro de département, rien ne prouve que le poste est en France."""
+    _, annonces = _lire_france_travail(
+        _bloc_france_travail("000AAAA", "Testeur logiciel H/F", "<span>EXEMPLIA - </span>", "Zzvillebourg")
+    )
+    assert [(a.employeur, a.lieu) for a in annonces] == [("EXEMPLIA", "Zzvillebourg")]
+
+
+def test_france_travail_deux_offres_au_meme_intitule_restent_deux_offres():
+    _, annonces = _lire_france_travail(
+        _bloc_france_travail("000AAAA", "Testeur H/F", "<span>EXEMPLIA - </span>", "68 - Zzvillebourg")
+        + _bloc_france_travail("000BBBB", "Testeur H/F", "<span>EXEMPLIA - </span>", "67 - Zzvillebourg")
+    )
+    assert [a.lieu for a in annonces] == ["68 - Zzvillebourg, France", "67 - Zzvillebourg, France"]

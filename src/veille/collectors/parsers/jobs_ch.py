@@ -18,9 +18,21 @@ _RE_LIEN_OFFRE = re.compile(
     r"(jobs\.ch|jobup\.ch|jobscout24\.ch)/[^\"'\s]*?(vacancies?/detail|job/|stelle|emploi)",
     re.IGNORECASE,
 )
-_RE_ID = re.compile(r"detail/(\d{5,})", re.IGNORECASE)
+_RE_ID = re.compile(r"detail/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{5,})", re.IGNORECASE)
+_RE_SUISSE = re.compile(r"\b(suisse|schweiz|switzerland|svizzera)\b", re.IGNORECASE)
 _RE_SALAIRE_CHF = re.compile(r"(CHF\s*\d[\d\s .,']{3,}[^\n]{0,40}|\d[\d\s .,']{3,}\s*CHF[^\n]{0,40})", re.IGNORECASE)
 _RE_TAUX = re.compile(r"(\d{2,3}\s*[-–]\s*\d{2,3}\s*%|\d{2,3}\s*%)")
+
+
+def _dire_la_suisse(lieu: str) -> str:
+    """Le lieu, disant toujours la Suisse.
+
+    Le nom d'une petite ville ne dit pas son pays au scoring : sans la Suisse, le
+    bon bareme salarial et le bon CV ne s'appliquent pas.
+    """
+    if not lieu:
+        return "Suisse"
+    return lieu if _RE_SUISSE.search(lieu) else f"{lieu}, Suisse"
 
 
 class ParseurJobsCh:
@@ -42,7 +54,7 @@ class ParseurJobsCh:
                 continue
             vues.add(cle_dedup)
 
-            employeur, lieu, bloc_texte = lire_le_bloc(lien, titre)
+            employeur, lieu, bloc_texte = lire_le_bloc(lien, titre, ", ")
 
             m_sal = _RE_SALAIRE_CHF.search(bloc_texte)
             m_taux = _RE_TAUX.search(bloc_texte)
@@ -52,9 +64,7 @@ class ParseurJobsCh:
                     titre=titre,
                     url=href,
                     employeur=employeur,
-                    # Si le lieu n'a pas ete devine, on marque quand meme la Suisse
-                    # pour que le bon bareme salarial s'applique.
-                    lieu=lieu or "Suisse",
+                    lieu=_dire_la_suisse(lieu),
                     extrait=bloc_texte[:600],
                     salaire_texte=m_sal.group(1) if m_sal else "",
                     contrat=f"Taux {m_taux.group(1)}" if m_taux else "",
