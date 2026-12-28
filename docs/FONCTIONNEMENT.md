@@ -46,8 +46,8 @@ porte les offres à classer, « Recalculer tous les scores » et le rappel que
 les critères se changent dans la configuration de l'instance ; la pastille de
 « Plus » compte les offres à classer. Le *Bilan* porte l'entonnoir (une
 candidature y compte par son état : revenue « À voir », elle ne compte plus), les
-tableaux par canal, par famille et par source, les motifs d'écartement, puis
-trois listes repliées : les archivées, les closes et les mises de côté. Une
+tableaux par canal, par famille et par source, tes motifs d'écartement
+et, à part, les rejets du score, puis trois listes repliées : les archivées, les closes et les mises de côté. Une
 pastille sur sa ligne compte les archivées nouvelles, et s'éteint quand on
 déplie leur liste. *Réglages* porte les notifications en tête et « Quitter »
 au pied. Le retour d'Android ferme la fenêtre ouverte ; sans fenêtre, il

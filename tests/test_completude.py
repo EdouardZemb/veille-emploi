@@ -229,7 +229,7 @@ def test_coller_le_texte_complet_fait_monter_la_completude():
     avant = completude.evaluer(o)
     assert not avant.suffisant_pour_dossier
 
-    enrichissement.appliquer_texte(o["id"], ANNONCE_COMPLETE, "colle a la main")
+    enrichissement.appliquer_texte(o["id"], ANNONCE_COMPLETE, "collé à la main")
     apres = completude.evaluer(db.lire_offre(o["id"]))
     assert apres.score > avant.score + 20, (avant.score, apres.score)
     assert apres.suffisant_pour_dossier

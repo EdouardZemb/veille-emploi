@@ -67,7 +67,7 @@ def test_la_cli_garde_sa_sortie(appels, capsys):
         "",
         "Total : 0 nouvelle(s) offre(s)",
     ]
-    assert erreurs == "  ECHEC : IMAP injoignable\n"
+    assert erreurs == "  ÉCHEC : IMAP injoignable\n"
     assert appels == {"france_travail": {"jours": 3}, "courriel": {"jours": 3},
                       "rss": {}, "arbeitnow": {}}
 
@@ -101,7 +101,7 @@ def test_par_defaut_la_collecte_parle_au_journal(appels, caplog):
 
     par_message = {r.getMessage(): r.levelno for r in caplog.records}
     assert par_message["--- rss ---"] == logging.INFO
-    assert par_message["  ECHEC : IMAP injoignable"] == logging.WARNING
+    assert par_message["  ÉCHEC : IMAP injoignable"] == logging.WARNING
 
 
 def test_le_journal_n_a_ni_ligne_vide_ni_saut_de_ligne(appels, caplog):

@@ -67,8 +67,8 @@ def collecter(
                 else module.collecter()
             )
         except Exception as exc:
-            erreur(f"  ECHEC : {exc}")
-            db.marquer_etat_collecte(etiquette, resultat=f"echec : {exc}")
+            erreur(f"  ÉCHEC : {exc}")
+            db.marquer_etat_collecte(etiquette, resultat=f"échec : {exc}")
             continue
         rapport = ingerer(offres, etiquette)
         total_nouvelles += rapport.nouvelles

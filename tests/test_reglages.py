@@ -235,7 +235,7 @@ def test_letat_des_sources_dit_ce_qui_manque(monkeypatch):
     monkeypatch.delenv("VEILLE_IMAP_MOTDEPASSE", raising=False)
     par_cle = {s["cle"]: s for s in reglages.etat_sources()}
     assert par_cle["france_travail"]["pret"] is False
-    assert "FT_CLIENT_ID" in par_cle["france_travail"]["manque"]
+    assert "francetravail.io" in par_cle["france_travail"]["manque"]
     assert par_cle["courriel"]["pret"] is False
     assert par_cle["arbeitnow"]["pret"] is True
 

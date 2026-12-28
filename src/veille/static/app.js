@@ -1,6 +1,7 @@
 'use strict';
 
-const SEUIL = parseFloat(document.body.dataset.seuil || '45');
+// Change avec Réglages, et à chaque lecture de « À faire » : un autre appareil l'a pu régler.
+let SEUIL = parseFloat(document.body.dataset.seuil || '45');
 const CLE_VAPID = document.body.dataset.vapid || '';
 // L'atout mis en avant, `{cle, libelle, titre, bouton, bouton_titre}`, ou null : il vient de
 // la configuration (`app._atout_mis_en_avant`).
@@ -106,7 +107,7 @@ async function demander(url, options) {
   } catch (_) {
     throw new ConsoleInjoignable(SANS_RESEAU);
   }
-  if (rep.status === 401) { location.href = '/connexion'; throw new Error('session expiree'); }
+  if (rep.status === 401) { location.href = '/connexion'; throw new Error('Ta session a expiré.'); }
   if (!rep.ok) throw await refusDe(rep);
   if (rep.status === 204) return null;
   // Le réseau peut tomber au milieu du corps.
@@ -170,7 +171,7 @@ function dansNJours(jours, depart = '') {
 // Le salaire publié, ou son absence : la carte d'une offre et celle de « À voir ».
 function etiquetteSalaire(o) {
   if (!o.salaire_min && !o.salaire_max) {
-    return '<span class="etiquette alerte">salaire non publie</span>';
+    return '<span class="etiquette alerte">salaire non publié</span>';
   }
   const s = o.salaire_min && o.salaire_max && o.salaire_min !== o.salaire_max
     ? `${Math.round(o.salaire_min).toLocaleString('fr-FR')} - ${Math.round(o.salaire_max).toLocaleString('fr-FR')}`
@@ -409,16 +410,19 @@ function blocsEntonnoir(e) {
     { libelle: 'Taux', n: 1, valeur: l => l.taux_reponse + '%' },
   ]);
   html += tableau('Rendement des sources', e.par_source, [
-    { libelle: 'Source', valeur: l => l.source },
+    { libelle: 'Source', valeur: l => nomSource(l.source) },
     { libelle: 'Collectées', n: 1, valeur: l => l.collectees },
     { libelle: 'Retenues', n: 1, valeur: l => l.retenues },
     { libelle: 'Candidatures', n: 1, valeur: l => l.candidatures },
   ]);
-  html += tableau("Motifs d'écartement : ce que le score rate", e.motifs_ecartement, [
+  // Ses motifs à lui disent ce que le score rate ; ceux du score, ce qu'il a déjà écarté seul.
+  const motifs = [
     { libelle: 'Motif', valeur: l => l.motif },
     { libelle: 'Nombre', n: 1, valeur: l => l.n },
     { libelle: 'Score moyen', n: 1, valeur: l => l.score_moyen },
-  ]);
+  ];
+  html += tableau("Tes « Non » : ce que le score rate", e.motifs_ecartement, motifs);
+  html += tableau('Écartées par le score, sans toi', e.rejets_automatiques, motifs);
   // Les critères arrivent par le déploiement, dans la configuration de l'instance : la
   // console ne les change pas (décision 10).
   if (e.motifs_ecartement.length >= 30) {
@@ -473,7 +477,8 @@ async function chargerDocuments() {
     if (dossiers.dossiers.length) {
       html += `<div class="bloc"><h2>Dossiers générés — ${dossiers.dossiers.length}</h2>`;
       for (const d of dossiers.dossiers) {
-        const statut = d.statut ? `<span class="etiquette">${echapper(d.statut.replace(/_/g, ' '))}</span>` : '';
+        const statut = d.statut
+          ? `<span class="etiquette">${echapper(LIBELLES_STATUT[d.statut] || d.statut)}</span>` : '';
         html += `<h3 class="sous-titre">${echapper(d.titre)}
           ${d.employeur ? '— ' + echapper(d.employeur) : ''} ${statut}
           <span class="menu">${echapper(d.cree_le)}</span></h3>`;
@@ -541,7 +546,9 @@ async function chargerReglages() {
       <div class="bloc">
         <h2>Fréquence de collecte</h2>
         ${frequences}
-        <p class="resume">Prochain passage : ${echapper(r.frequence.prochain_passage || 'inconnu')}</p>
+        <p class="resume">${r.frequence.actif
+          ? `Prochain passage : ${echapper(r.frequence.prochain_passage)}`
+          : 'La collecte est coupée sur cette console : aucun passage prévu.'}</p>
         <div class="actions">
           <button id="btn-frequence">Appliquer</button>
           <button class="discret" id="btn-collecter">Collecter maintenant</button>
@@ -589,7 +596,8 @@ async function chargerReglages() {
         const d = await api('/api/reglages/seuil', {
           method: 'POST', body: JSON.stringify({ valeur: Number($('#seuil').value) }),
         });
-        message(`Seuil réglé sur ${d.seuil}. Recalcule les scores pour l'appliquer aux offres existantes.`);
+        SEUIL = d.seuil;
+        message(`Seuil réglé sur ${d.seuil}.`);
       } catch (e) { message(e.message, true); }
       finally { ev.target.disabled = false; }
     };
@@ -1007,6 +1015,50 @@ const LIBELLES_ETAT = {
   mise_de_cote: 'Mise de côté',
 };
 
+// Les onze statuts (`models.STATUTS`), là où l'état ne suffit pas : Documents et l'historique.
+const LIBELLES_STATUT = {
+  nouveau: 'À voir',
+  a_traiter: 'Plus tard',
+  interessante: 'Je postule',
+  differee: 'Mise de côté',
+  candidature_envoyee: 'Envoyée',
+  relance_envoyee: 'Relance envoyée',
+  reponse_recue: 'Réponse reçue',
+  entretien: 'Entretien',
+  refus: 'Refus',
+  accepte: 'Acceptée',
+  ecartee: 'Écartée',
+};
+
+// Ce que l'historique d'une offre raconte (`db.journaliser`). Un type inconnu se lit tel quel.
+const LIBELLES_EVENEMENT = {
+  collectee: 'Collectée',
+  revue: 'Revue dans une collecte',
+  texte_complet: "Texte complet de l'annonce",
+  dossier_genere: 'Dossier généré',
+  dossier_regenere: 'Dossier régénéré',
+  lettre_affinee: 'Affinement de la lettre',
+  lettre_retouchee: 'Lettre modifiée',
+  dates: 'Dates notées',
+  lettre_affinee_appliquee: 'Lettre affinée gardée',
+  lettre_assemblee_restauree: 'Retour à la version assemblée',
+  exigences_proposees: 'Exigences relevées',
+  exigences_validees: 'Exigences validées',
+  exigences_oubliees: 'Exigences oubliées',
+  famille_validee: 'Famille validée',
+  relance_envoyee: 'Relance envoyée',
+  archivee: 'Archivée',
+  desarchivee: 'Remise dans le flux',
+  probablement_retiree: 'Probablement retirée',
+  verifiee_par_edouard: 'Vérifiée par toi',
+};
+
+function libelleEvenement(type) {
+  const [genre, statut] = String(type).split(':');
+  if (genre === 'statut') return `Passée à « ${LIBELLES_STATUT[statut] || statut} »`;
+  return LIBELLES_EVENEMENT[type] || String(type).replace(/_/g, ' ');
+}
+
 // Remise à plus tard, l'offre reste « À voir », mais s'affiche « Plus tard » (ADR-0003, § 1).
 function libelleEtat(o) {
   return o.statut === 'a_traiter' ? 'Plus tard' : (LIBELLES_ETAT[o.etat] || o.etat || '');
@@ -1114,7 +1166,9 @@ let cartesMontrees = PAS_DE_LA_FILE;
 async function chargerAFaire() {
   const cible = $('#contenu-a-faire');
   try {
-    dessinerAFaire(cible, await api('/api/a-faire'));
+    const d = await api('/api/a-faire');
+    SEUIL = d.seuil;
+    dessinerAFaire(cible, d);
   } catch (e) {
     echecDuChargement(e, cible, "La file n'a pas pu se charger");
   }
@@ -2050,7 +2104,7 @@ function blocTexteComplet(id, o, enr) {
   let action;
   if (enr.deja_enrichie) {
     action = `<p class="resume">Texte complet déjà enregistré (${echapper(enr.enrichi_par || '')},
-      le ${echapper((enr.enrichi_le || '').slice(0, 10))}). Tu peux le remplacer ci-dessous.</p>`;
+      le ${echapper(instantLisible(enr.enrichi_le))}). Tu peux le remplacer ci-dessous.</p>`;
   } else if (p.autorise && enr.cadence_ok) {
     action = `<div class="actions"><button id="btn-recuperer">Récupérer le texte automatiquement</button>
       <span class="menu">${echapper(p.raison)}</span></div>`;
@@ -2075,7 +2129,7 @@ function blocTexteComplet(id, o, enr) {
     <textarea id="texte-annonce" aria-label="Texte de l'annonce" placeholder="Colle ici le texte de l'annonce, mise en forme comprise — je m'occupe du nettoyage."></textarea>
     <div class="actions">
       <button id="btn-coller">Enregistrer et rescorer</button>
-      ${enr.deja_enrichie ? `<button class="discret" id="btn-annuler-texte">Revenir a l'extrait</button>` : ''}
+      ${enr.deja_enrichie ? `<button class="discret" id="btn-annuler-texte">Revenir à l'extrait</button>` : ''}
     </div>`;
 }
 
@@ -2099,8 +2153,8 @@ function ligneExigence(e, cochable) {
   return `<li class="${agit ? 'contre' : 'pour'}">
     <span>
       ${cochable ? `<label><input type="checkbox" class="exig" value="${echapper(e.attribut)}" checked>
-        <b>${echapper(e.libelle || e.attribut)} : ${echapper(e.valeur)}</b></label>`
-      : `<b>${echapper(e.libelle || e.attribut)} : ${echapper(e.valeur)}</b>`}
+        <b>${echapper(e.libelle || e.attribut)} : ${echapper(e.valeur_lisible || e.valeur)}</b></label>`
+      : `<b>${echapper(e.libelle || e.attribut)} : ${echapper(e.valeur_lisible || e.valeur)}</b>`}
       <br><span class="menu">${agit ? 'agit sur le score' : 'pour information — n’agit pas sur le score'}</span>
       <br><i>« ${echapper(e.citation)} »</i>
     </span></li>`;
@@ -2121,7 +2175,7 @@ async function blocExigences(id, o) {
   }
 
   if (!e.possible) {
-    html += `<p class="menu">Relevé automatique indisponible — ${echapper(e.raison || '')}</p>`;
+    html += indisponible('Relevé automatique indisponible', e);
     return html;
   }
   if (!o.description || o.description.length < 200) {
@@ -2251,7 +2305,8 @@ async function ouvrirDetail(id) {
       api(`/api/offres/${id}/enrichissement`),
     ]);
     const evts = (o.evenements || []).map(e =>
-      `<li>${echapper(e.horodatage)} - ${echapper(e.type)} ${e.detail ? echapper(e.detail) : ''}</li>`).join('');
+      `<li>${echapper(instantLisible(e.horodatage))} · ${echapper(libelleEvenement(e.type))}${
+        e.detail ? ` : ${echapper(e.detail)}` : ''}</li>`).join('');
     $('#fenetre-contenu').innerHTML = `
       <h2>${echapper(o.titre)}</h2>
       <div class="meta"><span>${echapper(o.employeur || '?')}</span><span>${echapper(o.lieu || '?')}</span></div>
@@ -2414,7 +2469,7 @@ function carteArchivee(o) {
       <span class="score">${echapper(o.score)}</span>
     </div>
     <p class="menu">${echapper(o.employeur || '')} ${echapper(o.lieu || '')}
-      ${o.disparue_le ? `· disparue vers le ${echapper(String(o.disparue_le).slice(0, 10))}` : ''}</p>
+      ${o.disparue_le ? `· disparue vers le ${echapper(instantLisible(o.disparue_le))}` : ''}</p>
     <p class="avert"><b>Pourquoi elle est ici</b><br>${echapper(o.archive_motif || 'motif non enregistré')}</p>
     <div class="actions">
       <button data-action="desarchiver">Remettre dans le flux</button>
@@ -2534,6 +2589,13 @@ async function remettreDansLeFlux(id, dansFiche = false) {
 //      retour arrière tient en un geste.
 // ---------------------------------------------------------------------------
 
+// Ce qui manque à l'affinement ou au relevé : la raison, et le geste à faire sur le serveur, replié.
+function indisponible(quoi, e) {
+  return `<p class="menu">${quoi} : ${echapper(e.raison || 'raison inconnue')}.</p>
+    ${e.remede ? `<details class="explication"><summary>À faire sur le serveur</summary>
+      <p class="menu">${echapper(e.remede)}</p></details>` : ''}`;
+}
+
 let affinementPossible = null;
 
 async function etatAffinement() {
@@ -2547,7 +2609,7 @@ async function blocAffinement(id) {
   const e = await etatAffinement();
   if (!e.possible) {
     // On le dit, sobrement, au lieu de laisser un bouton qui échoue.
-    return `<p class="menu">Affinement indisponible — ${echapper(e.raison)}</p>`;
+    return indisponible('Affinement indisponible', e);
   }
   return `<div class="bloc">
     <h3>Affiner la lettre</h3>
@@ -2704,6 +2766,17 @@ function brancherDestinataire(id, apres) {
   };
 }
 
+// Ce que rend une vérification (`verification.py`).
+const LIBELLES_VERDICT = {
+  vivante: 'Toujours en ligne',
+  retiree: 'Page introuvable',
+  retiree_declaree: 'Retirée par le site',
+  indice_retrait: 'Peut-être retirée',
+  injoignable: "Le site n'a pas répondu",
+  interdite: 'Non vérifiable',
+};
+const verdictLisible = v => LIBELLES_VERDICT[v] || v || '';
+
 function blocVerification(o) {
   const jamais = !o.verifiee_le;
   const interdite = o.verdict_verification === 'interdite';
@@ -2714,8 +2787,8 @@ function blocVerification(o) {
     etat = `<span class="etiquette grave">non vérifiable</span>
       <span class="menu">${echapper(o.motif_verification || '')}</span>`;
   } else {
-    etat = `<span class="menu">${echapper(o.verdict_verification)} — vérifiée le
-      ${echapper((o.verifiee_le || '').slice(0, 10))}</span>`;
+    etat = `<span class="menu">${echapper(verdictLisible(o.verdict_verification))}, vérifiée le
+      ${echapper(instantLisible(o.verifiee_le))}</span>`;
   }
 
   return `<div class="bloc">
@@ -2745,7 +2818,7 @@ function brancherVerification(id) {
       const r = await api(`/api/offres/${id}/verifier`, { method: 'POST' });
       const zone = $('#rapport-verification');
       const bon = r.verdict === 'vivante';
-      zone.innerHTML = `<b class="${bon ? 'monte' : ''}">${echapper(r.verdict)}</b> —
+      zone.innerHTML = `<b class="${bon ? 'monte' : ''}">${echapper(verdictLisible(r.verdict))}</b> —
         ${echapper(r.detail)}
         ${r.enrichie ? '<br>La page lue a complété l\'annonce : le score a été recalculé.' : ''}
         ${r.archivee ? '<br>Archivée.' : ''}`;

@@ -131,7 +131,7 @@ def preparer(
     lien = offre["url"] or offre["url_canonique"] or ""
     alertes: list[str] = []
     if (texte or "").strip():
-        refus = _enregistrer(offre_id, texte, "colle a la main", alertes)
+        refus = _enregistrer(offre_id, texte, "collé à la main", alertes)
         if refus is not None:
             return Etape("texte", message=refus, url=lien)
     offre = db.lire_offre(offre_id)
@@ -243,7 +243,7 @@ def _lire_l_annonce(offre_id: int, offre: Mapping[str, Any], alertes: list[str])
     texte, message = enrichissement.recuperer(adresse)
     if not texte:
         return message
-    return _enregistrer(offre_id, texte, f"recupere sur {politique.domaine}", alertes)
+    return _enregistrer(offre_id, texte, f"récupéré sur {politique.domaine}", alertes)
 
 
 def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
