@@ -469,7 +469,10 @@ interne, comme « ne pas envoyer » : il s'arrêterait là, sans la suite.
 **Régénérer refait la lettre sans tes retouches.** L'écran le dit avant, pour
 « Régénérer le dossier ». Le destinataire, lui, ne demande pas de régénérer une
 lettre retouchée : « Enregistrer et le mettre dans la lettre » remplit les
-passages à compléter, remplace l'ancien destinataire, et ouvre l'éditeur. Rien
+passages à compléter, remplace l'ancien destinataire, et ouvre l'éditeur, qui
+montre chaque passage changé, avant et après. Un mot qui peut être autre chose
+que le destinataire reste comme il est : « Madame, Monsieur », ou un prénom
+dans « la Rose des Vents ». Rien
 ne s'écrit avant que tu aies relu et enregistré. « Dossier prêt » montre ensuite
 le destinataire enregistré, sans affirmer que la lettre lui est adressée.
 

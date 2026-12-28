@@ -1712,7 +1712,7 @@ const REGENERER_REMPLACE =
 // Sur une lettre retouchée, le mot générique ne suffit pas : c'est son travail qui part.
 const REGENERER_EFFACE = "Tu as retouché cette lettre : régénérer la refait sans tes retouches. "
   + "L'ancienne reste dans l'historique du dossier. Pour changer un nom ou une adresse, "
-  + "« Modifier la lettre » garde tout le reste.";
+  + "« Modifier le destinataire » garde tout le reste.";
 
 // « Dossier prêt » : à qui la lettre est adressée, chaque pièce sous son nom d'envoi (un
 // formulaire en ligne, au téléphone, les demande une à une), le paquet en zip, l'annonce,
@@ -1976,7 +1976,7 @@ async function ouvrirEditeur(id, brouillon = lireBrouillon(id)) {
     brouillon.depart === enregistree.empreinte ? BROUILLON_REPRIS : LETTRE_CHANGEE, brouillon.avant);
 }
 
-const DESTINATAIRE_POSE = 'Le destinataire est mis dans la lettre. Relis-la, puis enregistre.';
+const DESTINATAIRE_POSE = 'Le destinataire est mis dans la lettre. Relis ce qui a changé, puis enregistre.';
 const DESTINATAIRE_SANS_PLACE = "La lettre n'a pas de place pour ce destinataire : écris-le où tu veux, puis enregistre.";
 
 // `anciens` : le destinataire de la lettre, et celui qui était enregistré, qu'une retouche en
@@ -1992,25 +1992,30 @@ async function poserDestinataire(id, anciens) {
       paragraphes: brouillon ? brouillon.paragraphes : enregistree.paragraphes, anciens,
     }),
   });
-  if (r.pose) garderBrouillon(id, depart, r.paragraphes, brouillon?.avant || null);
+  const pose = r.remplacements.length > 0;
+  if (pose) garderBrouillon(id, depart, r.paragraphes, brouillon?.avant || null);
   const change = depart !== enregistree.empreinte ? ` ${LETTRE_CHANGEE}` : '';
   afficherEditeur(id, enregistree, r.paragraphes,
-    (r.pose ? DESTINATAIRE_POSE : DESTINATAIRE_SANS_PLACE) + change, brouillon?.avant || null);
+    (pose ? DESTINATAIRE_POSE : DESTINATAIRE_SANS_PLACE) + change, brouillon?.avant || null,
+    r.remplacements);
 }
 
 // `enregistree` est la lettre du dossier, telle que la route la rend. `avis`, quand le texte montré
 // n'est pas la lettre enregistrée : il dit d'où il vient. `avant` est le texte pas enregistré que
-// celui-ci a remplacé : il reste à un bouton, jusqu'à l'enregistrement.
-function afficherEditeur(id, enregistree, paragraphes, avis, avant = null) {
+// celui-ci a remplacé : il reste à un bouton, jusqu'à l'enregistrement. `remplacements` : les
+// passages que la console vient de changer, à relire avant d'enregistrer.
+function afficherEditeur(id, enregistree, paragraphes, avis, avant = null, remplacements = []) {
   // « Lettre enregistrée. », encore là si on revient aussitôt, couvrirait la barre du bas.
   $$('#messages .message:not(.erreur):not(.action)').forEach(m => m.remove());
   // Une lettre vide garde une zone où écrire.
   const textes = paragraphes.length ? paragraphes : [''];
   montrerEtape(`<h2>Modifier la lettre</h2>
     ${avis ? `<p class="avert">${echapper(avis)}</p>
+      ${remplacements.length ? `<ul class="remplacements">${remplacements.map(p =>
+        `<li>« ${echapper(p.avant)} » devient « ${echapper(p.apres)} »</li>`).join('')}</ul>` : ''}
       <div class="actions ligne-actions"><button class="discret" id="btn-oublier-brouillon">Repartir de la lettre enregistrée</button></div>` : ''}
     ${avant ? `<p class="resume">Le texte que tu n'avais pas enregistré est gardé à part, jusqu'à ce que tu enregistres.</p>
-      <div class="actions ligne-actions texte-avant"><button class="discret" id="btn-texte-avant">Retrouver mon texte</button></div>` : ''}
+      <div class="actions ligne-actions"><button class="discret" id="btn-texte-avant">Retrouver mon texte</button></div>` : ''}
     <div class="paragraphes-lettre"></div>
     <p class="menu">« Enregistrer » refait aussi le PDF et le zip. Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.
       Entre deux paires d'étoiles, **comme ici**, le texte est en gras.</p>

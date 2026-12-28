@@ -385,6 +385,10 @@ def test_un_destinataire_se_met_dans_une_lettre_retouchee(telephone, dossier_inv
     fenetre.locator("#d-contact").fill("Paul Fictif")
     _bouton(telephone, "Enregistrer et le mettre dans la lettre").click()
     expect(zones.nth(2)).to_have_value(re.compile("auprès de Paul Fictif, par"))
+    # Il relit ce qui a changé, pas toute la lettre.
+    changes = fenetre.locator(".remplacements li")
+    expect(changes).to_have_count(1)
+    expect(changes).to_contain_text(re.compile("d'Anne Inventée, .*devient.* de Paul Fictif, "))
     _bouton(telephone, "Enregistrer").click()
     expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
     texte = lettre.read_text(encoding="utf-8")

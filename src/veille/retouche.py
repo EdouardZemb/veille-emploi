@@ -78,7 +78,7 @@ def poser_destinataire(offre_id: int, paragraphes: list[str],
     """Les paragraphes de l'éditeur, avec le destinataire enregistré à la place des marqueurs et de
     ceux d'avant : celui de la lettre, et celui qu'une retouche pas enregistrée porte peut-être
     déjà. N'écrit rien : un nom peut se lire ailleurs dans la lettre, donc il relit, puis
-    enregistre. `pose` dit si quelque chose a changé."""
+    enregistre. `remplacements` dit chaque passage changé, avec les mots qui l'entourent."""
     offre = db.lire_offre(offre_id)
     if offre is None:
         raise preparation.OffreInconnue
@@ -86,39 +86,75 @@ def poser_destinataire(offre_id: int, paragraphes: list[str],
     valeurs = {marqueur: (offre.get(champ) or "").strip() for champ, marqueur in MARQUEURS.items()}
     anciennes = {(marqueur, (ancien.get(champ) or "").strip())
                  for ancien in anciens for champ, marqueur in MARQUEURS.items()}
-    poses = [_poser(p, valeurs, anciennes) for p in paragraphes]
-    return {"paragraphes": poses, "pose": poses != paragraphes}
+    remplacements: list[dict[str, str]] = []
+    poses = [_poser(p, valeurs, anciennes, remplacements) for p in paragraphes]
+    return {"paragraphes": poses, "remplacements": remplacements}
 
 
-def _poser(texte: str, valeurs: dict[str, str], anciennes: set[tuple[str, str]]) -> str:
+# « Madame, Monsieur » s'adresse à qui l'on ne connaît pas : aucun des deux n'y est le destinataire.
+_CIVILITES = ("Madame", "Monsieur", "Madam", "Sir")
+_LIAISONS = (",", " et", " ou", " or", " and")
+_HORS_COUPLE = ("".join(rf"(?<!\b{c}{lien}\s)" for c in _CIVILITES for lien in _LIAISONS),
+                rf"(?!(?:{'|'.join(_LIAISONS)})\s+(?:{'|'.join(_CIVILITES)})\b)")
+# Un nom d'un seul mot peut être un mot de la lettre : « la Rose des Vents », « Rose Martin ».
+_PAS_UN_ARTICLE = "".join(rf"(?<!\b(?i:{a})\s)" for a in (
+    "la", "le", "les", "un", "une", "du", "des", "au", "aux", "the"))
+_PAS_LA_SUITE_D_UN_NOM = r"(?![ \t]+(?:(?:de|du|des)\b|d['’]|[^\W\d_a-zà-öø-ÿ]))"
+
+
+def _motif_ancien(cle: str, valeur: str, noms: list[str]) -> str:
+    """Où l'ancienne valeur est bien le destinataire. Plus elle est courte, plus elle peut être un
+    mot de la lettre : elle demande alors une place qui ne laisse pas de doute."""
+    lignes = r"\s*\n\s*".join(re.escape(ligne.strip()) for ligne in valeur.splitlines())
+    entier = rf"(?<![\w-]){lignes}(?![\w-])"
+    seul_mot = len(valeur.split()) == 1
+    if cle == "contact_civilite" and seul_mot:
+        suite = "|".join([r"[ \t]*(?:,|$)", *(rf"[ \t]+{re.escape(nom)}(?![\w-])" for nom in noms),
+                          rf"[ \t]+{_marqueur('contact')}"])
+        return rf"{_HORS_COUPLE[0]}{entier}{_HORS_COUPLE[1]}(?={suite})"
+    if cle == "contact" and seul_mot:
+        return rf"{_PAS_UN_ARTICLE}{entier}{_PAS_LA_SUITE_D_UN_NOM}"
+    if cle == "adresse_entreprise" and "\n" not in valeur:
+        # Une adresse d'une ligne peut n'être qu'une ville, que la lettre nomme ailleurs.
+        return rf"^{entier}(?=[ \t]*,?[ \t]*$)"
+    return entier
+
+
+def _marqueur(cle: str) -> str:
+    noms = "|".join(re.escape(nom) for nom in (accord.LIBELLES[cle], cle))
+    return rf"\[\[\s*(?:{noms})\s*(?:-[^\]]*)?\]\]"
+
+
+def _poser(texte: str, valeurs: dict[str, str], anciennes: set[tuple[str, str]],
+           remplacements: list[dict[str, str]]) -> str:
+    noms = sorted({v for c, v in (*anciennes, *valeurs.items()) if c == "contact" and v})
     # Du plus long au plus court : « Madame Durand » se remplace avant « Durand ».
     motifs = []
     for cle, valeur in sorted(anciennes, key=lambda c: (-len(c[1]), c)):
         # Une référence vidée n'a pas de marqueur à laisser à sa place.
         if valeur and valeur != valeurs[cle] and (valeurs[cle] or cle != "reference"):
-            lignes = r"\s*\n\s*".join(re.escape(ligne.strip()) for ligne in valeur.splitlines())
-            motifs.append((cle, rf"(?<!\w){lignes}(?!\w)"))
-    for cle, valeur in valeurs.items():
-        if valeur:
-            noms = "|".join(re.escape(nom) for nom in (accord.LIBELLES[cle], cle))
-            motifs.append((cle, rf"\[\[\s*(?:{noms})\s*(?:-[^\]]*)?\]\]"))
+            motifs.append((cle, _motif_ancien(cle, valeur, noms)))
+    motifs += [(cle, _marqueur(cle)) for cle, valeur in valeurs.items() if valeur]
     if not motifs:
         return texte
     # Le tout en une passe : une valeur posée n'est jamais relue. « d' » redevient « de » devant ce
     # qui change, et l'accord se refait comme à la génération.
-    unis = re.compile(r"(?:\b(?P<de>[dD])['’])?(?:"
-                      + "|".join(f"(?P<m{i}>{motif})" for i, (_, motif) in enumerate(motifs)) + ")")
+    unis = re.compile(r"(?:(?<![\w'’-])(?P<de>[dD])(?:['’]|e[ \t]+))?(?:"
+                      + "|".join(f"(?P<m{i}>{motif})" for i, (_, motif) in enumerate(motifs)) + ")",
+                      re.MULTILINE)
 
     def remplacer(m: re.Match) -> str:
         cle = next(cle for i, (cle, _) in enumerate(motifs) if m[f"m{i}"] is not None)
         avant = f"{m['de']}e " if m["de"] else ""
         marque = f"{avant}{{{{{cle}}}}}"
-        return (accord.accorder(marque, valeurs)
+        pose = (accord.accorder(marque, valeurs)
                 .replace(f"{{{{{cle}}}}}", valeurs[cle] or accord.a_completer(cle)))
+        debut = re.search(r"(?:\S+[ \t]+){0,3}\S*$", texte[:m.start()])[0]
+        fin = re.match(r"\S*(?:[ \t]+\S+){0,3}", texte[m.end():])[0]
+        remplacements.append({"avant": f"{debut}{m[0]}{fin}", "apres": f"{debut}{pose}{fin}"})
+        return pose
 
-    # « de » écrit en entier devant un marqueur : à élider si la valeur le demande.
-    elidable = re.compile(r"(?<![\w'’-])([dD])e[ \t]+(?=" + "|".join(m for _, m in motifs) + ")")
-    return unis.sub(remplacer, elidable.sub(r"\1'", texte))
+    return unis.sub(remplacer, texte)
 
 
 # Ce que l'écran dit de chaque étiquette de l'historique ; une autre se montre sans précision.
