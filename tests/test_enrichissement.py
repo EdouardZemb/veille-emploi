@@ -76,7 +76,7 @@ def test_un_domaine_hors_liste_blanche_est_refuse(monkeypatch):
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("pas de requete")))
     p = enrichissement.politique("https://exemple-inconnu.fr/offre/123")
     assert not p.autorise
-    assert "liste blanche" in p.raison
+    assert "que la console sait lire" in p.raison
 
 
 def test_le_robots_txt_prime_sur_la_liste_blanche(monkeypatch):
@@ -204,7 +204,7 @@ def test_le_texte_complet_fait_apparaitre_un_critere_eliminatoire():
         "Test Manager chez nous. Vous participerez a une astreinte une semaine "
         "sur quatre, ainsi qu'au travail le week-end selon les besoins du service. "
         "Poste base a Mulhouse, equipe de dix personnes, environnement stimulant.",
-        "colle a la main",
+        "collé à la main",
     )
     assert r.ok
     assert r.alerte_eliminatoire, "le changement doit etre SIGNALE, pas silencieux"
@@ -227,7 +227,7 @@ def test_le_salaire_absent_est_retrouve_dans_le_texte():
         "environnement stimulant et bienveillant pour progresser. Le poste est "
         "a pourvoir des que possible, en CDI, au sein d'une equipe deja "
         "constituee qui travaille sur des sujets varies.",
-        "colle a la main",
+        "collé à la main",
     )
     assert r.ok
     assert "46" in r.salaire_trouve
@@ -243,7 +243,7 @@ def test_une_decision_manuelle_nest_jamais_ecrasee():
         oid,
         "Poste interessant. Astreinte une semaine sur quatre et travail le "
         "week-end. Base a Mulhouse dans une equipe de dix personnes motivees. Le poste est a pourvoir des que possible, en CDI, au sein d'une equipe deja constituee. Vous travaillerez avec les equipes metier et technique sur des sujets varies.",
-        "colle a la main",
+        "collé à la main",
     )
     apres = db.lire_offre(oid)
     assert apres["statut"] == "interessante", "son tri l'emporte"
@@ -261,7 +261,7 @@ def test_lorigine_est_tracee():
 
 def test_un_texte_trop_court_est_refuse():
     oid = _offre_partielle()
-    r = enrichissement.appliquer_texte(oid, "trop court", "colle a la main")
+    r = enrichissement.appliquer_texte(oid, "trop court", "collé à la main")
     assert not r.ok
     assert "fragment" in r.message
 
@@ -273,7 +273,7 @@ def test_un_texte_trop_court_est_refuse():
 
 @pytest.mark.parametrize(
     "code,attendu",
-    [(410, "retiree"), (404, "n'existe plus"), (403, "HTTP 403")],
+    [(410, "retirée"), (404, "n'existe plus"), (403, "HTTP 403")],
 )
 def test_un_echec_de_recuperation_est_annonce(monkeypatch, code, attendu):
     class Client:
@@ -354,7 +354,7 @@ def test_une_annonce_courte_sans_offres_voisines_reste_lue(monkeypatch):
 
 def test_une_reponse_vide_le_dit_sans_erreur(monkeypatch):
     texte, message = _servir_page(monkeypatch, "")
-    assert texte == "" and "0 caracteres" in message
+    assert texte == "" and "0 caractères" in message
 
 
 def test_un_collage_qui_commence_par_les_offres_voisines_nest_pas_vide():

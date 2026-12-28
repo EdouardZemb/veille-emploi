@@ -83,9 +83,9 @@ _RE_SECTION = re.compile(r"\{\{#([a-z_]+)\}\}(.*?)\{\{/\1\}\}", re.S)
 # La première phrase des avertissements de `generer` quand le kit est provisoire. « Préparer ma
 # candidature » ne la reprend pas : le bloc de « Dossier prêt » dit déjà le kit provisoire.
 AVERTISSEMENT_KIT_PROVISOIRE = (
-    "Kit de candidature provisoire : les pieces viennent du dossier gabarits/ de ta "
-    "configuration (VEILLE_CONFIG) et non "
-    "de ton CV maitre. Pointe VEILLE_KIT sur le vrai kit des qu'il est livre."
+    "Kit de candidature provisoire : les pièces viennent des gabarits de la "
+    "configuration, et non "
+    "de ton CV maître. Ton kit se copie dans le dossier des données du serveur."
 )
 
 # Ce qui manque à l'envoi. `generer` le dit en générant, et `preparation.dossier_pret` à chaque
@@ -199,7 +199,7 @@ def _valeurs(offre: dict[str, Any]) -> dict[str, str]:
         "famille": offre.get("famille", ""),
         "zone": offre.get("zone", ""),
         "contrat": offre.get("type_contrat", ""),
-        "salaire": salaire or "non publie",
+        "salaire": salaire or "non publié",
         "date": date.today().strftime("%d/%m/%Y"),
         # Ce qu'il a cherche lui-meme pour CETTE offre. Jamais obligatoire :
         # une offre sans nom de recruteur existe, et imposer la saisie
@@ -580,9 +580,9 @@ def _choisir_lettre(offre: dict[str, Any]) -> tuple[Path | None, str]:
             # phrases dedans. Il doit le savoir avant de relire.
             return chemin, (
                 f"Aucune lettre en {langue.upper()} dans ton kit. La console "
-                f"est retombee sur le squelette « {chemin.name} », qui ne "
-                f"contient aucune de tes phrases — il est a completer "
-                f"entierement. A ecrire cote kit : "
+                f"est retombée sur le squelette « {chemin.name} », qui ne "
+                f"contient aucune de tes phrases — il est à compléter "
+                f"entièrement. À écrire côté kit : "
                 f"{', '.join(_noms_attendus(offre))}."
             )
         return chemin, ""
@@ -596,26 +596,26 @@ def _choisir_lettre(offre: dict[str, Any]) -> tuple[Path | None, str]:
     # temps. Mieux vaut rendre rien et le dire fort.
     if not langue:
         return None, (
-            "LANGUE INDETERMINEE : l'annonce ne porte pas assez de mots pour "
-            "que la console tranche entre le francais, l'anglais et "
-            "l'allemand. Aucune lettre n'a ete generee — elle aurait eu une "
-            "chance sur trois d'etre dans la mauvaise langue. Colle le texte "
-            "complet de l'annonce, ou ecris la lettre a la main."
+            "LANGUE INDÉTERMINÉE : l'annonce ne porte pas assez de mots pour "
+            "que la console tranche entre le français, l'anglais et "
+            "l'allemand. Aucune lettre n'a été générée — elle aurait eu une "
+            "chance sur trois d'être dans la mauvaise langue. Colle le texte "
+            "complet de l'annonce, ou écris la lettre à la main."
         )
     if langue not in LANGUES_SERVIES:
         return None, (
             f"LANGUE : cette annonce est en {langue_lisible(langue).upper()}, "
             f"et tu n'as aucune lettre dans cette langue. Aucune lettre n'a "
-            f"ete generee : une lettre dans la mauvaise langue est "
-            f"eliminatoire, un dossier incomplet ne l'est pas. "
-            f"Si tu veux repondre quand meme, ecris-la a la main — ou "
-            f"telecharge les pieces depuis Plus › Documents et compose "
-            f"l'envoi toi-meme."
+            f"été générée : une lettre dans la mauvaise langue est "
+            f"éliminatoire, un dossier incomplet ne l'est pas. "
+            f"Si tu veux répondre quand même, écris-la à la main — ou "
+            f"télécharge les pièces depuis Plus › Documents et compose "
+            f"l'envoi toi-même."
         )
     return None, (
         f"LANGUE : cette annonce est en {langue_lisible(langue)} et aucun "
-        f"gabarit n'existe dans cette langue. Aucune lettre n'a ete generee. "
-        f"A ecrire cote kit : {', '.join(_noms_attendus(offre))}."
+        f"gabarit n'existe dans cette langue. Aucune lettre n'a été générée. "
+        f"À écrire côté kit : {', '.join(_noms_attendus(offre))}."
     )
 
 
@@ -888,7 +888,7 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
         # `_choisir_lettre` explique deja son refus quand il en a un. On
         # n'ajoute un message generique que s'il n'a rien dit.
         avertissements.append(
-            f"Aucun gabarit de lettre trouve dans {CHEMIN_KIT}. Attendu : lettre.md, "
+            f"Aucun gabarit de lettre trouvé dans {CHEMIN_KIT}. Attendu : lettre.md, "
             "lettre_fr.md, lettre_en.md ou lettre_<famille>.md"
         )
 
@@ -928,10 +928,10 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
         # Langue allemande ou indeterminee : AUCUN CV ne convient, et le dire
         # vaguement laisserait croire a un detail de contexte.
         avertissements.append(
-            f"AUCUNE PIECE ETIQUETEE PAR LANGUE N'A ETE JOINTE : l'annonce est "
-            f"en {langue_lisible(langue)}, et tes pieces sont etiquetees fr ou "
-            f"en. Ecartees : {', '.join(ecartees)}. Tu peux les telecharger "
-            f"depuis Plus › Documents si tu decides de repondre quand meme."
+            f"AUCUNE PIÈCE ÉTIQUETÉE PAR LANGUE N'A ÉTÉ JOINTE : l'annonce est "
+            f"en {langue_lisible(langue)}, et tes pièces sont étiquetées fr ou "
+            f"en. Écartées : {', '.join(ecartees)}. Tu peux les télécharger "
+            f"depuis Plus › Documents si tu décides de répondre quand même."
         )
     if supplantees:
         avertissements.append(
@@ -965,11 +965,11 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
 
 ## Pourquoi cette offre est sortie
 
-{lignes_expl or '(aucune contribution enregistree)'}
+{lignes_expl or '(aucune contribution enregistrée)'}
 
-## Texte de l'annonce tel que collecte
+## Texte de l'annonce tel que collecté
 
-{offre.get('description') or '(non collecte - le mail ne contenait quun extrait)'}
+{offre.get('description') or '(non collecté : le mail ne portait que l’extrait)'}
 
 ---
 Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.

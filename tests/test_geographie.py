@@ -178,7 +178,7 @@ def test_un_full_remote_chez_un_employeur_lointain_est_signale(criteres):
     assert not o.rejete_auto
     ligne = _ligne(o, "hors de France")
     assert ligne is not None
-    assert "entite" in ligne.detail.lower()
+    assert "entité" in ligne.detail.lower()
 
 
 def test_un_full_remote_francais_nest_pas_signale(criteres):

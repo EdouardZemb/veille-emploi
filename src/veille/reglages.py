@@ -110,7 +110,7 @@ def lire_frequence() -> dict[str, Any]:
     prochain = prochain_passage(cle, datetime.now(timezone.utc))
     return {
         "cle": cle,
-        "prochain_passage": prochain.strftime("%Y-%m-%d %H:%M"),
+        "prochain_passage": prochain.strftime("%d/%m/%Y à %H:%M"),
         "actif": environnement() == "prod",
         "choix": _choix(),
     }
@@ -160,7 +160,7 @@ def etat_sources() -> list[dict[str, Any]]:
             "cle": "france_travail",
             "libelle": "France Travail (API officielle)",
             "pret": ft_pret,
-            "manque": "" if ft_pret else "FT_CLIENT_ID et FT_CLIENT_SECRET à créer sur francetravail.io",
+            "manque": "" if ft_pret else "identifiants à créer sur francetravail.io",
             "detail": f"{len((sources.get('france_travail') or {}).get('recherches', []))} recherches configurées",
             **passage("france_travail"),
         },

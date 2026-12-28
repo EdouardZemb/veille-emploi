@@ -11,6 +11,7 @@ seule chose qui protège.
 
 from __future__ import annotations
 
+import re
 import json
 import os
 
@@ -124,7 +125,8 @@ def test_sans_node_le_bouton_se_desactive_proprement(monkeypatch):
     monkeypatch.setattr(affinement.shutil, "which", lambda _: None)
     d = affinement.disponible()
     assert not d.possible
-    assert "node" in d.raison.lower()
+    assert d.raison == affinement.SANS_OUTILS
+    assert "node" in d.remede.lower()
 
 
 def test_sans_sdk_la_raison_est_explicite(monkeypatch, tmp_path):
@@ -132,7 +134,8 @@ def test_sans_sdk_la_raison_est_explicite(monkeypatch, tmp_path):
     monkeypatch.setattr(affinement, "RACINE_SDK", tmp_path / "absent")
     d = affinement.disponible()
     assert not d.possible
-    assert "installation du sdk" in d.raison.lower()
+    assert d.raison == affinement.SANS_OUTILS
+    assert "installation du sdk" in d.remede.lower()
 
 
 def test_sans_identifiants_la_raison_est_explicite(monkeypatch, tmp_path):
@@ -145,8 +148,9 @@ def test_sans_identifiants_la_raison_est_explicite(monkeypatch, tmp_path):
         monkeypatch.delenv(v, raising=False)
     d = affinement.disponible()
     assert not d.possible
-    assert "jeton" in d.raison.lower()
-    assert "setup-token" in d.raison, "il doit savoir quoi faire"
+    assert d.raison == affinement.SANS_JETON
+    assert "jeton" in d.remede.lower()
+    assert "setup-token" in d.remede, "il doit savoir quoi faire"
 
 
 def _sdk_installe(monkeypatch, tmp_path) -> None:
@@ -310,9 +314,9 @@ def test_disponible_refuse_sur_une_coquille(monkeypatch, tmp_path):
         monkeypatch.delenv(v, raising=False)
     d = affinement.disponible()
     assert not d.possible
-    assert "coquille" in d.raison or "vides" in d.raison
-    assert "setup-token" in d.raison, "il doit savoir quoi faire"
-    assert "VEILLE_ENV" in d.raison
+    assert "coquille" in d.remede or "vides" in d.remede
+    assert "setup-token" in d.remede, "il doit savoir quoi faire"
+    assert "VEILLE_ENV" in d.remede
 
 
 @pytest.mark.parametrize("variable", ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"])
@@ -683,7 +687,7 @@ def test_affinement_sans_sdk_agent(monkeypatch):
     monkeypatch.setattr(affinement, "RACINE_SDK", None)
     d = affinement.disponible()
     assert not d.possible
-    assert "VEILLE_SDK_AGENT n'est pas posée" in d.raison
+    assert "VEILLE_SDK_AGENT n'est pas posée" in d.remede
 
 
 def test_la_consigne_nomme_la_personne_du_profil(monkeypatch, request, tmp_path):

@@ -112,7 +112,7 @@ def test_les_rubriques_annexes_sont_coupees():
 def test_le_repere_est_rendu_a_lutilisateur():
     """Une troncature silencieuse serait pire que le bruit qu'elle enleve."""
     oid = _offre()
-    r = enrichissement.appliquer_texte(oid, PAGE_ENTIERE, "colle a la main")
+    r = enrichissement.appliquer_texte(oid, PAGE_ENTIERE, "collé à la main")
     assert r.ok
     d = r.as_dict()
     assert d["annexes_retires"] > 400
@@ -127,7 +127,7 @@ def test_le_repere_est_rendu_a_lutilisateur():
 def test_une_astreinte_de_loffre_voisine_ne_disqualifie_pas_la_bonne():
     """LE piege. « Astreinte » figure dans la page, mais dans une AUTRE offre."""
     oid = _offre()
-    r = enrichissement.appliquer_texte(oid, PAGE_ENTIERE, "colle a la main")
+    r = enrichissement.appliquer_texte(oid, PAGE_ENTIERE, "collé à la main")
     assert not r.alerte_eliminatoire, (
         f"ecartee sur un critere qui appartient a l'offre voisine : "
         f"{r.alerte_eliminatoire}"
@@ -139,14 +139,14 @@ def test_une_astreinte_de_loffre_voisine_ne_disqualifie_pas_la_bonne():
 
 def test_lallemand_de_loffre_voisine_ne_penalise_pas():
     oid = _offre()
-    r = enrichissement.appliquer_texte(oid, PAGE_ENTIERE, "colle a la main")
+    r = enrichissement.appliquer_texte(oid, PAGE_ENTIERE, "collé à la main")
     libelles = [p.libelle.lower() for p in r.revelations_defavorables]
     assert not any("allemand" in l for l in libelles), libelles
 
 
 def test_le_salaire_retenu_est_celui_de_la_bonne_offre():
     oid = _offre()
-    enrichissement.appliquer_texte(oid, PAGE_ENTIERE, "colle a la main")
+    enrichissement.appliquer_texte(oid, PAGE_ENTIERE, "collé à la main")
     apres = db.lire_offre(oid)
     assert apres["salaire_min"] == 46000, apres["salaire_min"]
 
@@ -159,7 +159,7 @@ def test_sans_la_coupe_le_piege_se_refermerait():
     """
     oid = _offre()
     r = enrichissement.appliquer_texte(oid, ANNONCE + "\n" + ANNEXES.replace(
-        "Offres similaires", "Suite de la description"), "colle a la main")
+        "Offres similaires", "Suite de la description"), "collé à la main")
     assert r.alerte_eliminatoire, (
         "sans repere de coupe, l'astreinte voisine aurait du disqualifier l'offre"
     )

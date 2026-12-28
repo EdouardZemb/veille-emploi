@@ -237,7 +237,7 @@ Rien d'autre à toucher, aucun code à reprendre.
 de travail est l'anglais : plusieurs grands employeurs de la région travaillent
 en anglais. **Quand l'annonce le dit, la console ne met pas l'offre de côté** :
 elle la laisse dans le flux avec une contribution
-`A VÉRIFIER - Langue de travail anglaise annoncée`, et c'est toi qui tranches.
+`À VÉRIFIER - Langue de travail anglaise annoncée`, et c'est toi qui tranches.
 
 ```yaml
     exception_langue_de_travail:
@@ -700,8 +700,9 @@ section venue.
 
 ## La boucle de correction, au bout de trente offres
 
-**Plus › Bilan** agrège tes motifs d'écartement. C'est la donnée la plus
-utile du dispositif : elle dit ce que le scoring rate.
+**Plus › Bilan** agrège tes motifs d'écartement, sous « Tes « Non » ». C'est la
+donnée la plus utile du dispositif : elle dit ce que le scoring rate. Ce que le
+score a écarté seul est dans le tableau suivant, et ne compte pas dans les trente.
 
 Lis la colonne **score moyen** de ce tableau :
 
