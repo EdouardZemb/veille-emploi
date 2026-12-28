@@ -142,11 +142,17 @@ def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
                 f"jours le poste est souvent pourvu : relis le texte avant de "
                 f"l'envoyer, il parle d'une candidature encore en cours.")
 
-    if (offre.get("statut") or "") == "relance_envoyee":
+    # Après une réponse d'attente, la relance ne change pas le statut : l'historique la porte.
+    if (offre.get("statut") or "") == "relance_envoyee" or any(
+            e["type"] == "relance_envoyee" for e in offre.get("evenements") or []):
         r.avertissements.append(
             "Tu as déjà relancé cette offre une fois. Une seconde relance se "
             "fait, mais elle se voit : vérifie que tu as quelque chose de "
             "nouveau à dire.")
+    if (offre.get("statut") or "") == "reponse_recue":
+        r.avertissements.append(
+            "Ils t'ont déjà répondu d'attendre : le gabarit n'en dit rien. Ajoute-le, "
+            "pour que ton mot parle de leur réponse.")
     if offre.get("archivee_le"):
         r.avertissements.append(
             "Cette annonce est archivée : la vérification l'a trouvée retirée "
@@ -184,7 +190,7 @@ def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
     }
     brut = _RE_GRAS.sub(r"\1", _corps_du_gabarit(chemin.read_text(encoding="utf-8")))
     r.texte = _RE_MARQUEUR.sub(
-        lambda m: valeurs.get(m.group(1)) or f"[[{m.group(1)} - À COMPLÉTER]]",
+        lambda m: valeurs.get(m.group(1)) or accord.a_completer(m.group(1)),
         accord.accorder(brut, valeurs))
     r.marqueurs_restants = sorted(set(re.findall(r"\[\[([^\]]+)\]\]", r.texte)))
 

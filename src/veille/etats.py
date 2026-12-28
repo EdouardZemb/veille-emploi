@@ -33,7 +33,10 @@ ETATS_FILTRABLES: tuple[str, ...] = ETATS + (MISE_DE_COTE,)
 EN_COURS: tuple[str, ...] = ("a_voir", "je_postule", "envoyee", "entretien")
 
 _STATUTS_RELANCABLES = ("candidature_envoyee", "relance_envoyee")
-_ORDRE_RAISON = {"relance_due": 0, "a_envoyer": 1, "a_preparer": 2}
+# Ce qui a une échéance passe devant, chaque groupe par date ; puis les dossiers.
+_ORDRE_RAISON = {"entretien": 0, "relance_due": 1, "a_reprendre": 1, "apres_entretien": 1,
+                 "entretien_a_dater": 1,
+                 "a_envoyer": 2, "a_preparer": 3}
 
 
 def etat_de(offre: Mapping[str, Any]) -> str:
@@ -62,8 +65,28 @@ def etat_du_lien(filtre: str | None) -> str | None:
     return _ETAT_DU_STATUT.get(filtre)
 
 
+def a_reprendre(offre: Mapping[str, Any], aujourd_hui: date) -> bool:
+    """Le jour choisi pour y revenir est-il arrivé ? Sans date, jamais."""
+    reprise = offre.get("date_reprise")
+    return bool(reprise) and reprise <= aujourd_hui.isoformat()
+
+
+def revenue(offre: Mapping[str, Any], aujourd_hui: date) -> bool:
+    """Remise à plus tard, et son jour est venu : elle se décide comme une offre neuve."""
+    return offre.get("statut") == "a_traiter" and a_reprendre(offre, aujourd_hui)
+
+
 def raison_a_finir(offre: Mapping[str, Any], aujourd_hui: date) -> str | None:
     statut = offre.get("statut")
+    if statut == "entretien":
+        # Le jour seul compte : un entretien de ce matin reste affiché jusqu'à ce soir.
+        if (offre.get("date_entretien") or "") >= aujourd_hui.isoformat():
+            return "entretien"
+        if not a_reprendre(offre, aujourd_hui):
+            return None
+        return "apres_entretien" if offre.get("date_entretien") else "entretien_a_dater"
+    if statut == "reponse_recue":
+        return "a_reprendre" if a_reprendre(offre, aujourd_hui) else None
     if statut in _STATUTS_RELANCABLES:
         due = offre.get("date_relance_due")
         if due and due <= aujourd_hui.isoformat():
@@ -88,13 +111,20 @@ def _par_score(offres: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(triees, key=_score, reverse=True)
 
 
-def _par_relance(offres: list[dict[str, Any]]) -> list[dict[str, Any]]:
+# La date qui compte dans chaque statut ; les autres restent en base sans rien dire.
+_ECHEANCE = {"candidature_envoyee": "date_relance_due", "relance_envoyee": "date_relance_due",
+             "reponse_recue": "date_reprise", "entretien": "date_reprise",
+             "a_traiter": "date_reprise"}
+
+
+def _par_echeance(offres: list[dict[str, Any]], colonne: str | None = None) -> list[dict[str, Any]]:
     """Échéance croissante, les dates absentes en dernier ; puis le meilleur score."""
-    return sorted(
-        _par_score(offres),
+    def cle(offre: dict[str, Any]) -> tuple[bool, str | None]:
+        echeance = offre.get(colonne or _ECHEANCE[offre["statut"]])
         # Le 1er élément sépare date absente et présente : None n'est jamais comparé à une chaîne.
-        key=lambda o: (o.get("date_relance_due") is None, o.get("date_relance_due")),
-    )
+        return echeance is None, echeance
+
+    return sorted(_par_score(offres), key=cle)
 
 
 def composer_a_faire(
@@ -104,6 +134,7 @@ def composer_a_faire(
     limite_a_voir: int = 50,
 ) -> dict[str, Any]:
     a_finir: list[dict[str, Any]] = []
+    revenues: list[dict[str, Any]] = []
     a_voir: list[dict[str, Any]] = []
     plus_tard: list[dict[str, Any]] = []
     for source in offres:
@@ -114,7 +145,9 @@ def composer_a_faire(
             if source.get("archivee_le"):
                 continue
             if source["statut"] == "a_traiter":
-                plus_tard.append(offre)
+                # Le jour venu, elle revient à décider, quel que soit son score.
+                offre["revenue"] = revenue(source, aujourd_hui)
+                (revenues if offre["revenue"] else plus_tard).append(offre)
             elif _score(source) >= seuil:
                 a_voir.append(offre)
             continue
@@ -122,16 +155,16 @@ def composer_a_faire(
         if raison:
             a_finir.append({**offre, "raison": raison})
 
-    a_finir = _par_score(a_finir)
-    a_finir.sort(key=lambda o: _ORDRE_RAISON[o["raison"]])
-    relances = _par_relance([o for o in a_finir if o["raison"] == "relance_due"])
-    autres = [o for o in a_finir if o["raison"] != "relance_due"]
-    a_voir = _par_score(a_voir)
+    def du_rang(rang: int) -> list[dict[str, Any]]:
+        return [o for o in a_finir if _ORDRE_RAISON[o["raison"]] == rang]
+
+    a_voir = _par_echeance(revenues) + _par_score(a_voir)
     return {
-        "a_finir": relances + autres,
+        "a_finir": (_par_echeance(du_rang(0), "date_entretien") + _par_echeance(du_rang(1))
+                    + _par_score(du_rang(2)) + _par_score(du_rang(3))),
         "a_voir": a_voir[:limite_a_voir],
         "a_voir_restantes": max(0, len(a_voir) - limite_a_voir),
-        "plus_tard": _par_score(plus_tard),
+        "plus_tard": _par_echeance(plus_tard),
     }
 
 
@@ -150,6 +183,6 @@ def grouper_candidatures(offres: list[dict[str, Any]]) -> dict[str, list[dict[st
             entretien.append(offre)
     return {
         "je_postule": _par_score(je_postule),
-        "envoyee": _par_relance(envoyee),
-        "entretien": _par_score(entretien),
+        "envoyee": _par_echeance(envoyee),
+        "entretien": _par_echeance(entretien, "date_entretien"),
     }

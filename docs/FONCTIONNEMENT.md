@@ -7,13 +7,16 @@ tes **documents** et ajuster tes **réglages**. Elle a trois onglets.
 | Onglet | Ce qu'on y fait |
 |--------|-----------------|
 | **À faire** | ce qui attend un geste, puis les offres à décider |
-| **Candidatures** | trois groupes : *Je postule* (« dossier prêt » ou « à préparer »), *Envoyée* (avec la date de relance) et *Entretien* |
+| **Candidatures** | trois groupes : *Je postule* (« dossier prêt » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
 | **Plus** | six lignes : *Chercher une offre*, *Toutes les offres*, *Mes critères*, *Bilan*, *Documents* et *Réglages* (notifications, appareils connectés, seuil de notification, fréquence de collecte, état des sources) |
 
-« À faire » montre d'abord « À finir » : une relance due, un dossier prêt à
+« À faire » montre d'abord « À finir » : un entretien à venir, une relance due
+ou un contact à reprendre, un entretien sans nouvelles, un dossier prêt à
 envoyer, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
 du seuil, dix d'abord, puis dix de plus à chaque « Voir la suite », avec des liens vers les autres et vers celles sous le seuil. Puis
-« Plus tard », replié. Chaque carte d'« À voir » dit le salaire, le contrat, la
+« Plus tard », replié. Une offre remise à plus tard revient sept jours après,
+en tête d'« À voir » et quel que soit son score ; « Changer la date » choisit un
+autre jour. Chaque carte d'« À voir » dit le salaire, le contrat, la
 source et l'âge de l'annonce : « publiée il y a 3 jours », « reçue par mail »
 quand la date est celle de l'alerte, « collectée » quand la source n'en donne
 pas ; passé 30 jours, l'âge se remarque. La carte a trois boutons :
@@ -21,6 +24,16 @@ pas ; passé 30 jours, l'âge se remarque. La carte a trois boutons :
 toucher, ou « N'est plus en ligne »). Toucher une notification ouvre
 « À faire » ; celle d'une seule offre y ouvre aussi sa fiche, après la
 connexion s'il le faut.
+
+Après un changement d'état (« Plus tard », « Non », « Je l'ai envoyée », une
+réponse), le message propose « Annuler » pendant huit secondes : l'offre retrouve
+son état d'avant, motif et dates compris. Seul le dernier geste s'annule ainsi.
+
+Une note ou un texte d'annonce pas encore enregistré se garde sur l'appareil :
+il revient dans son champ après un retour, une fenêtre fermée ou une session
+expirée. Si la note a changé entre-temps sur un autre appareil, la console la
+montre à côté de ta saisie, avant que tu l'enregistres. L'enregistrer efface le
+brouillon, se déconnecter efface tous les brouillons.
 
 Dans « Plus », *Toutes les offres* montre une ligne par offre (l'intitulé,
 l'employeur, le score, l'état), qui ouvre sa fiche, sous trois filtres
@@ -31,7 +44,8 @@ accents, la casse et l'ordre des mots, dans l'intitulé, l'employeur et le lieu.
 « Chercher une offre » l'ouvre, le curseur dans la recherche. *Mes critères*
 porte les offres à classer, « Recalculer tous les scores » et le rappel que
 les critères se changent dans la configuration de l'instance ; la pastille de
-« Plus » compte les offres à classer. Le *Bilan* porte l'entonnoir, les
+« Plus » compte les offres à classer. Le *Bilan* porte l'entonnoir (une
+candidature y compte par son état : revenue « À voir », elle ne compte plus), les
 tableaux par canal, par famille et par source, les motifs d'écartement, puis
 trois listes repliées : les archivées, les closes et les mises de côté. Une
 pastille sur sa ligne compte les archivées nouvelles, et s'éteint quand on
@@ -67,8 +81,7 @@ ne montre pas d'offres périmées à son ouverture (`sw.js`).
 
 ### Les cinq états d'une offre
 
-L'état n'est qu'une lecture des onze statuts enregistrés : la base ne change
-pas (`src/veille/etats.py`, [ADR-0003](decisions/0003-le-parcours-jusqu-a-la-candidature.md), § 1).
+L'état n'est qu'une lecture des onze statuts enregistrés (`src/veille/etats.py`, [ADR-0003](decisions/0003-le-parcours-jusqu-a-la-candidature.md), § 1).
 
 | État affiché | Statuts lus |
 |---|---|
@@ -96,6 +109,12 @@ hors de l'état À voir, au retour à cet état. La fiche d'une archivée le dit
 avec son motif, et propose « Remettre dans le flux » : « Plus tard » et le
 retour à « À voir » n'y paraissent qu'après, puisqu'ils n'y auraient aucun
 effet visible.
+
+Après l'envoi, la fiche dit ce que l'offre attend et quand, et « Changer les
+dates » le modifie. « Réponse d'attente » demande quand reprendre contact ;
+« Entretien » demande le jour, et l'heure si elle est connue. Les dates et leurs
+défauts sont dans `src/veille/suivi.py`
+([ADR-0004](decisions/0004-les-dates-du-suivi.md)).
 
 La configuration (critères, sources, gabarits) est un dossier que désigne
 `VEILLE_CONFIG`. Sans lui, la console sert l'exemple livré avec le code,

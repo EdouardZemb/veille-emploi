@@ -16,19 +16,36 @@ function echapper(t) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function message(texte, erreur = false) {
+// `action`, facultative : `{ libelle, geste }`, un bouton au bout du message, qui reste alors plus
+// longtemps. Un seul à la fois : deux « Annuler » empilés ne diraient plus lequel annule quoi.
+function message(texte, erreur = false, action = null) {
   // La même erreur, redite : elle remplace la précédente, au lieu de s'empiler.
   if (erreur) $$('#messages .message.erreur').filter(m => m.textContent === texte).forEach(m => m.remove());
   const d = document.createElement('div');
   d.className = 'message' + (erreur ? ' erreur' : '');
   d.textContent = texte;
+  if (action) {
+    $$('.message.action').forEach(m => m.remove());
+    d.classList.add('action');
+    const bouton = document.createElement('button');
+    bouton.type = 'button';
+    bouton.className = 'discret';
+    bouton.textContent = action.libelle;
+    bouton.onclick = () => {
+      d.remove();
+      // Un refus du serveur est définitif ; un réseau absent, lui, laisse le geste à retenter.
+      action.geste().catch(e =>
+        message(e.message, true, e instanceof ConsoleInjoignable ? action : null));
+    };
+    d.append(bouton);
+  }
   $('#messages').append(d);
   // `sortie` l'efface en 150 ms (style.css), puis il quitte la page : un message qui
   // disparaît d'un coup, au milieu de sa lecture, paraît cassé.
   setTimeout(() => {
     d.classList.add('sortie');
     setTimeout(() => d.remove(), 150);
-  }, erreur ? 7000 : 3500);
+  }, action ? 8000 : erreur ? 7000 : 3500);
 }
 
 // Les codes `erreur` de l'origine, dits en clair. Les autres routes répondent `detail`.
@@ -40,6 +57,7 @@ const ERREURS_API = {
   configuration_non_designee: "Aucune configuration n'est désignée : cette console sert l'exemple. Pose VEILLE_CONFIG (docs/exploitation.md, « La configuration désignée »).",
   connexion_impossible: "La passkey n'a pas été reconnue.",
   etat_incompatible: "Cette offre n'a plus de candidature à préparer : elle est envoyée, en entretien ou close.",
+  lettre_changee: "La lettre du dossier a changé depuis que tu l'as ouverte. Rien n'est enregistré.",
   preparation_en_cours: "La préparation de cette offre tourne déjà : attends qu'elle finisse.",
 };
 
@@ -68,7 +86,9 @@ function noterLecture(url, enPanne) {
 async function refusDe(rep) {
   const corps = await rep.json().catch(() => null);
   if (typeof corps?.detail === 'string' && corps.detail) return new Error(corps.detail);
-  if (corps?.erreur) return new Error(ERREURS_API[corps.erreur] || corps.erreur);
+  if (corps?.erreur) {
+    return Object.assign(new Error(ERREURS_API[corps.erreur] || corps.erreur), { code: corps.erreur });
+  }
   if (rep.status === 422) return new Error('Le serveur a refusé une valeur.');
   if ([502, 503, 504].includes(rep.status) || rep.status >= 520) return new ConsoleInjoignable(SANS_REPONSE);
   return new Error(`Le serveur a rencontré une erreur (${rep.status}).`);
@@ -130,6 +150,21 @@ function instantLisible(iso) {
   const jour = instant.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const heure = instant.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   return `${jour} à ${heure}`;
+}
+
+// Une date de la base, « 2027-01-12 » ou « 2027-01-12T14:30 », sans fuseau : « 12/01/2027 » ou
+// « 12/01/2027 à 14:30 ». Une autre forme se montre telle quelle.
+function jourLisible(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?$/.exec(iso || '');
+  return m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` à ${m[4]}` : ''}` : String(iso ?? '');
+}
+
+// Le jour de cet appareil, `jours` plus tard, à la forme de la base.
+function dansNJours(jours, depart = '') {
+  const d = depart ? new Date(`${depart}T12:00`) : new Date();
+  d.setDate(d.getDate() + jours);
+  const deux = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
 }
 
 // Le salaire publié, ou son absence : la carte d'une offre et celle de « À voir ».
@@ -615,7 +650,7 @@ async function chargerAppareils() {
         b.disabled = true;
         try {
           await api(`/api/auth/sessions/${b.dataset.session}`, { method: 'DELETE' });
-          if (courante) { location.href = '/connexion'; return; }
+          if (courante) { oublierLesSaisies(); location.href = '/connexion'; return; }
           message('Appareil déconnecté.');
           chargerAppareils();
         } catch (e) { message(e.message, true); b.disabled = false; }
@@ -655,33 +690,294 @@ async function ajouterAppareil(ev) {
 // Actions
 // ---------------------------------------------------------------------------
 
-async function changerStatut(id, statut, motif, canal) {
-  await api(`/api/offres/${id}/statut`, {
+const GESTES = {
+  a_traiter: 'Remise à plus tard.',
+  ecartee: 'Offre écartée.',
+  candidature_envoyee: 'Notée comme envoyée.',
+};
+
+async function changerStatut(id, statut, motif, canal, dates = {}) {
+  const { avant, apres } = await api(`/api/offres/${id}/statut`, {
     method: 'POST',
-    body: JSON.stringify({ statut, motif, canal }),
+    body: JSON.stringify({ statut, motif, canal, ...dates }),
   });
-  message('Statut mis a jour.');
+  message(GESTES[statut] || 'Statut mis à jour.', false,
+          { libelle: 'Annuler', geste: () => annulerStatut(id, apres, avant) });
   rafraichir();
+}
+
+// L'état d'avant le geste, motif et dates compris. La fiche de l'offre, si elle est à l'écran,
+// se rouvre sur lui.
+async function annulerStatut(id, apres, avant) {
+  await api(`/api/offres/${id}/statut/annuler`, {
+    method: 'POST', body: JSON.stringify({ apres, avant }),
+  });
+  message('Geste annulé.');
+  rafraichir();
+  if ($('#fenetre').open && $(`#fenetre-contenu .fiche[data-id="${Number(id)}"]`)) await ouvrirFiche(id);
+}
+
+// ---------------------------------------------------------------------------
+// Les dates du suivi (ADR-0004)
+//
+// Une date non touchée ne part pas : le serveur pose son défaut, à son heure à lui. Un
+// téléphone en avance d'un jour ne se voit donc pas refuser un envoi « dans le futur ».
+// ---------------------------------------------------------------------------
+
+function champDate(nom, libelle, valeur, type = 'date') {
+  return `<label class="champ-date"><span>${libelle}</span>
+    <input type="${type}" name="${nom}" value="${echapper(valeur || '')}"></label>`;
+}
+
+// Les dates changées, à la forme de l'API. L'heure s'ajoute au jour de l'entretien ; seule,
+// elle ne dit rien.
+function datesChangees(formulaire) {
+  const champs = $$('input[name]', formulaire);
+  const incomplet = champs.find(c => !c.validity.valid);
+  if (incomplet) throw new Error('Une date ou une heure est incomplète.');
+  const dates = {};
+  champs.filter(c => c.type === 'date' && c.value !== c.defaultValue)
+    .forEach(c => { dates[c.name] = c.value; });
+  const heure = champs.find(c => c.type === 'time');
+  if (heure) {
+    const jour = champs.find(c => c.name === 'date_entretien');
+    // Un jour effacé emporte son heure : l'entretien est reporté sans nouvelle date.
+    if (!jour.value && jour.defaultValue) return { ...dates, date_entretien: '' };
+    if (heure.value && !jour.value) throw new Error("Choisis d'abord le jour de l'entretien.");
+    if (heure.value !== heure.defaultValue || 'date_entretien' in dates) {
+      dates.date_entretien = jour.value + (heure.value ? `T${heure.value}` : '');
+    }
+  }
+  return dates;
+}
+
+// Un panneau de dates : ses champs, son bouton, et ce qu'il écrit. `ecrire` reçoit les dates
+// changées. Un refus laisse le panneau ouvert, avec ce qu'on y a mis ; écrit, il rend la fiche.
+// `sansDate`, s'il est donné, écrit sans rien lire.
+function ouvrirPanneauDates(id, { titre, intro, champs, ecrire, sansDate = null }) {
+  $('#fenetre-contenu').innerHTML = `
+    <h2>${titre}</h2>
+    <p class="resume">${intro}</p>
+    <form class="panneau-dates" novalidate>
+      ${champs}
+      <div class="actions"><button type="submit">Enregistrer</button>
+        ${sansDate ? '<button type="button" class="discret" data-sans-date>Pas encore de date</button>' : ''}</div>
+    </form>`;
+  ouvrirFenetre();
+  const formulaire = $('#fenetre-contenu .panneau-dates');
+  const envoyer = (bouton, geste) => gesteNeuf(bouton, async () => {
+    await geste();
+    // Fermée, ou passée à autre chose pendant l'envoi, la fenêtre ne se reprend pas.
+    if (formulaire.isConnected && $('#fenetre').open) await rouvrirFiche(id);
+  });
+  formulaire.onsubmit = ev => {
+    ev.preventDefault();
+    envoyer($('[type="submit"]', formulaire), () => ecrire(datesChangees(formulaire)));
+  };
+  const second = $('[data-sans-date]', formulaire);
+  if (second) second.onclick = () => envoyer(second, sansDate);
+}
+
+async function enregistrerDates(id, dates) {
+  if (Object.keys(dates).length) {
+    await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify(dates) });
+    message('Dates enregistrées.');
+    rafraichir();
+  }
+}
+
+// « Réponse d'attente » : ils ont répondu, sans dire oui ni non.
+function noterAttente(id) {
+  ouvrirPanneauDates(id, {
+    titre: "Réponse d'attente",
+    intro: "Ils t'ont répondu d'attendre. L'offre reviendra dans « À faire » au jour choisi.",
+    champs: champDate('date_reprise', 'Reprendre contact le', dansNJours(10)),
+    ecrire: dates => changerStatut(id, 'reponse_recue', null, null, dates),
+  });
+}
+
+function noterEntretien(id) {
+  ouvrirPanneauDates(id, {
+    titre: 'Entretien',
+    intro: "Quand a-t-il lieu ? « À faire » te le rappellera.",
+    champs: champDate('date_entretien', 'Le', '') + champDate('heure', 'À (facultatif)', '', 'time'),
+    sansDate: () => changerStatut(id, 'entretien'),
+    ecrire: dates => {
+      if (!dates.date_entretien) {
+        throw new Error('Choisis un jour, ou touche « Pas encore de date ».');
+      }
+      return changerStatut(id, 'entretien', null, null, dates);
+    },
+  });
+}
+
+// Les dates d'une offre, selon son statut : celles que `suivi.py` y admet.
+async function changerDates(id) {
+  const o = await api(`/api/offres/${id}`);
+  const [jour, heure] = (o.date_entretien || '').split('T');
+  const envoi = champDate('date_candidature', 'Envoyée le', o.date_candidature);
+  const champs = {
+    a_traiter: champDate('date_reprise', 'Me la remontrer le', o.date_reprise),
+    candidature_envoyee: envoi + champDate('date_relance_due', 'Relancer le', o.date_relance_due),
+    relance_envoyee: envoi + champDate('date_relance_due', 'Relancer le', o.date_relance_due),
+    reponse_recue: envoi + champDate('date_reprise', 'Reprendre contact le', o.date_reprise),
+    entretien: champDate('date_entretien', 'Entretien le', jour)
+      + champDate('heure', 'À (facultatif)', heure, 'time')
+      + champDate('date_reprise', jour ? 'Sans nouvelles, rappel le' : 'Rappel le', o.date_reprise),
+  }[o.statut];
+  if (!champs) return;
+  ouvrirPanneauDates(id, {
+    titre: 'Changer les dates',
+    intro: echapper(o.titre),
+    champs,
+    ecrire: dates => enregistrerDates(id, dates),
+  });
+}
+
+// Ce que l'offre attend, daté, au pied de ses actions, avec de quoi le changer.
+function lignesDates(o) {
+  const envoi = o.date_candidature ? `Envoyée le ${jourLisible(o.date_candidature)}` : '';
+  const reprise = o.date_reprise ? jourLisible(o.date_reprise) : '';
+  const textes = {
+    a_traiter: [o.revenue ? "Tu l'avais remise à plus tard"
+      : reprise ? `Revient dans « À voir » le ${reprise}` : 'Sans date de retour'],
+    candidature_envoyee: [envoi, relanceAttendue(o) ? `Relance le ${jourLisible(o.date_relance_due)}` : ''],
+    relance_envoyee: [envoi, relanceAttendue(o) ? `Relance le ${jourLisible(o.date_relance_due)}` : ''],
+    reponse_recue: [envoi, "Réponse d'attente", reprise ? `Reprendre contact le ${reprise}` : ''],
+    entretien: [o.date_entretien ? `Entretien le ${jourLisible(o.date_entretien)}` : "Date d'entretien à noter",
+      reprise ? `${o.date_entretien ? 'Sans nouvelles, rappel' : 'Rappel'} le ${reprise}` : ''],
+  }[o.statut];
+  if (!textes) return '';
+  return `<span class="menu">${echapper(textes.filter(Boolean).join(' · '))}</span>
+    <button class="discret" data-action="dates">Changer les dates</button>`;
 }
 
 function demanderCanal(id) {
   $('#fenetre-contenu').innerHTML = `
-    <h2>Candidature envoyee</h2>
-    <p class="resume">Par quel canal ? C'est ce qui permettra de savoir lesquels repondent.
-    La relance sera programmee dans 10 jours.</p>
+    <h2>Candidature envoyée</h2>
+    <form class="panneau-dates" novalidate>
+      ${champDate('date_candidature', 'Envoyée le', dansNJours(0))}
+      ${champDate('date_relance_due', 'Relancer le', dansNJours(10))}
+    </form>
+    <p class="resume">Par quel canal ? C'est ce qui permettra de savoir lesquels répondent.</p>
     <div class="actions">
       ${['site employeur', 'LinkedIn', 'mail direct', 'cabinet', 'cooptation', 'autre']
         .map(c => `<button class="discret" data-canal="${c}">${c}</button>`).join('')}
     </div>`;
   ouvrirFenetre();
-  $$('#fenetre-contenu [data-canal]').forEach(b => {
+  const formulaire = $('#fenetre-contenu .panneau-dates');
+  formulaire.onsubmit = ev => ev.preventDefault();
+  // La relance suit la date d'envoi, tant qu'on ne l'a pas choisie.
+  const { date_candidature: envoi, date_relance_due: relance } = formulaire.elements;
+  envoi.onchange = () => {
+    if (!envoi.value || relance.value !== relance.defaultValue) return;
+    relance.defaultValue = dansNJours(10, envoi.value);
+  };
+  // Un canal touché éteint les autres : un seul envoi. La fenêtre ne se ferme que sur ce panneau.
+  const canaux = $$('#fenetre-contenu [data-canal]');
+  const eteindre = eteints => canaux.forEach(c => { c.disabled = eteints; });
+  canaux.forEach(b => {
     b.onclick = async () => {
-      $('#fenetre').close();
-      try { await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal); }
-      catch (e) { message(e.message, true); }
+      eteindre(true);
+      try {
+        await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal, datesChangees(formulaire));
+        if (formulaire.isConnected) $('#fenetre').close();
+      } catch (e) {
+        eteindre(false);
+        message(e.message, true);
+      }
     };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Les brouillons : une note ou un texte d'annonce saisi, pas encore enregistré
+//
+// Chaque frappe se garde sur cet appareil : le retour d'Android, une fenêtre fermée, une session
+// expirée ou l'application tuée ne perdent plus rien. Enregistré, le brouillon part ; se
+// déconnecter les efface tous.
+// ---------------------------------------------------------------------------
+
+const PREFIXE_SAISIE = 'veille:brouillon:';
+const cleSaisie = (genre, id) => `${PREFIXE_SAISIE}${genre}:${Number(id)}`;
+
+function oublierSaisie(genre, id) {
+  try { localStorage.removeItem(cleSaisie(genre, id)); }
+  catch { /* navigation privée : rien n'y est gardé */ }
+}
+
+function oublierLesSaisies() {
+  try {
+    // Les saisies d'ici, et le brouillon de la lettre (« Modifier la lettre »).
+    Object.keys(localStorage)
+      .filter(cle => cle.startsWith(PREFIXE_SAISIE) || cle.startsWith('veille-lettre-'))
+      .forEach(cle => localStorage.removeItem(cle));
+  } catch { /* navigation privée : rien n'y est gardé */ }
+}
+
+// Un brouillon garde la saisie (`texte`) et ce qui était enregistré quand elle a commencé
+// (`depuis`) : un texte enregistré ailleurs entre-temps se voit ainsi, au lieu d'être écrasé.
+function lireSaisie(genre, id) {
+  try {
+    const b = JSON.parse(localStorage.getItem(cleSaisie(genre, id)));
+    return typeof b?.texte === 'string' ? b : null;
+  } catch { return null; /* navigation privée, ou brouillon illisible */ }
+}
+
+function ecrireSaisie(genre, id, texte, depuis) {
+  try { localStorage.setItem(cleSaisie(genre, id), JSON.stringify({ texte, depuis })); }
+  catch { /* navigation privée, ou plus de place : la saisie continue sans brouillon */ }
+}
+
+// Garde ce que reçoit `champ`, et y remet le brouillon, s'il diffère de ce qui est enregistré
+// (`enregistre`) : l'écran le dit alors, et propose de revenir au texte enregistré. Rend vrai si
+// un brouillon est revenu.
+function garderSaisie(champ, genre, id, enregistre = '') {
+  // Un champ de formulaire normalise les fins de ligne : la comparaison passe par lui.
+  champ.value = enregistre;
+  champ.enregistre = champ.value;
+  const depuis = champ.enregistre;
+  const brouillon = lireSaisie(genre, id);
+  champ.addEventListener('input', () => {
+    if (champ.value === champ.enregistre) oublierSaisie(genre, id);
+    else ecrireSaisie(genre, id, champ.value, champ.enregistre);
+  });
+  if (!brouillon) return false;
+  if (brouillon.texte === champ.enregistre) { oublierSaisie(genre, id); return false; }
+  champ.value = brouillon.texte;
+  const avis = document.createElement('div');
+  avis.className = 'avert avis-brouillon';
+  avis.innerHTML = `<p>Pas encore enregistré : c'est ta saisie, retrouvée sur cet appareil.</p>
+    ${brouillon.depuis === depuis ? '' : `<p>Le texte enregistré a changé depuis, et enregistrer
+      cette saisie le remplacerait. Il dit maintenant :</p>
+      <p class="texte-enregistre">${depuis ? echapper(depuis) : '(rien)'}</p>`}
+    <button type="button" class="discret">${depuis ? 'Revenir au texte enregistré' : 'Effacer'}</button>`;
+  $('button', avis).onclick = () => {
+    champ.value = champ.enregistre;
+    oublierSaisie(genre, id);
+    avis.remove();
+  };
+  champ.after(avis);
+  return true;
+}
+
+// `envoye` vient d'être enregistré, et `enregistre` est ce que le champ a désormais pour référence.
+// Ce qui a été saisi pendant l'envoi n'est pas parti : il reste en brouillon. Rend vrai si le
+// champ n'a rien reçu de plus.
+function saisieEnvoyee(champ, genre, id, envoye, enregistre = envoye) {
+  champ.enregistre = enregistre;
+  // Le champ d'abord : revenu pendant l'envoi au texte d'avant, il n'a plus de brouillon. Puis le
+  // brouillon, que la même fiche, fermée puis rouverte pendant l'envoi, a pu recevoir.
+  const brouillon = lireSaisie(genre, id);
+  const suite = champ.value !== envoye ? champ.value : brouillon?.texte ?? envoye;
+  if (suite !== envoye && suite !== enregistre) ecrireSaisie(genre, id, suite, enregistre);
+  else oublierSaisie(genre, id);
+  const avis = champ.nextElementSibling;
+  if (avis?.classList.contains('avis-brouillon')) avis.remove();
+  return champ.value === envoye;
+}
+
+$('#bloc-quitter form').addEventListener('submit', oublierLesSaisies);
 
 // ---------------------------------------------------------------------------
 // La file « À faire » (ADR-0003, § 3)
@@ -693,6 +989,10 @@ function demanderCanal(id) {
 
 const RAISONS = {
   relance_due: 'Relance due',
+  a_reprendre: 'Reprendre contact',
+  entretien: 'Entretien',
+  apres_entretien: "Sans nouvelles depuis l'entretien",
+  entretien_a_dater: "Date d'entretien à noter",
   a_envoyer: 'Dossier prêt à envoyer',
   a_preparer: 'Dossier à préparer',
 };
@@ -743,18 +1043,27 @@ function gesteNeuf(bouton, geste) {
   geste().catch(e => { bouton.disabled = false; message(e.message, true); });
 }
 
+// L'entretien à venir se dit avec son jour : c'est ce qu'on vient y lire.
+function raisonLisible(o) {
+  if (o.raison !== 'entretien') return RAISONS[o.raison] || o.raison;
+  const [jour, heure] = o.date_entretien.split('T');
+  const proche = { [dansNJours(0)]: "aujourd'hui", [dansNJours(1)]: 'demain' }[jour];
+  return `Entretien ${proche || `le ${jourLisible(jour)}`}${heure ? ` à ${heure}` : ''}`;
+}
+
 function ligneAFinir(o) {
   return `<button class="offre ligne-a-finir" data-action="fiche" data-id="${Number(o.id)}">
-    <span class="raison ${echapper(o.raison)}">${echapper(RAISONS[o.raison] || o.raison)}</span>
+    <span class="raison ${echapper(o.raison)}">${echapper(raisonLisible(o))}</span>
     <span class="offre-titre">${echapper(o.titre)}</span>
     ${o.employeur ? `<span class="menu">${echapper(o.employeur)}</span>` : ''}
   </button>`;
 }
 
-// De quoi décider, et rien de plus. Remise à plus tard, l'offre perd son bouton « Plus tard ».
+// De quoi décider, et rien de plus. Remise à plus tard, l'offre perd son bouton « Plus tard »,
+// et dit quand elle revient ; revenue, elle se décide comme les autres.
 function carteAVoir(o) {
   const n = niveau(o.score);
-  const plusTard = o.statut === 'a_traiter';
+  const plusTard = o.statut === 'a_traiter' && !o.revenue;
   const meta = [o.employeur, o.lieu].filter(Boolean)
     .map(x => `<span>${echapper(x)}</span>`).join('');
   const fortes = (o.explication || []).filter(c => c.points > 0)
@@ -767,12 +1076,15 @@ function carteAVoir(o) {
       <span class="score ${n}">${echapper(o.score)}</span>
     </div>
     <div class="meta">${meta}</div>
+    ${o.statut === 'a_traiter' && o.date_reprise ? `<p class="retour-prevu">${o.revenue
+      ? "Tu l'avais remise à plus tard" : `Revient le ${echapper(jourLisible(o.date_reprise))}`}</p>` : ''}
     ${etiquettesOffre(o)}
     ${contribs ? `<ul class="contribs">${contribs}</ul>` : ''}
     <div class="actions">
       <button data-action="postuler">Je postule</button>
       ${plusTard ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
       <button class="discret" data-action="non">Non</button>
+      ${plusTard ? '<button class="discret" data-action="dates">Changer la date</button>' : ''}
     </div>
   </article>`;
 }
@@ -963,7 +1275,7 @@ async function compterPastilles() {
 // L'offre, son état, et une seule ligne d'actions : celle de cet état. Puis le texte de
 // l'annonce, coupé après quelques lignes. Le reste attend, replié : pourquoi ce score, les notes, les autres actions. Un geste fait depuis la fiche
 // la rouvre sur le nouvel état ; ceux qui ouvrent leur propre fenêtre (la préparation, le
-// canal, la relance, l'entretien, « Non ») y prennent sa place.
+// canal, les dates, la relance, l'entretien, « Non ») y prennent sa place.
 // ---------------------------------------------------------------------------
 
 // La réponse du recruteur, d'un toucher : chaque bouton écrit son statut.
@@ -979,8 +1291,9 @@ function actionsDeFiche(o) {
       // Remise à plus tard, l'offre perd « Plus tard », comme sa carte.
       // Archivée non plus : le statut changerait, sans que l'offre paraisse dans « Plus tard ».
       return `<button data-action="postuler">Je postule</button>
-        ${o.statut === 'a_traiter' || o.archivee_le ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
-        <button class="discret" data-action="non">Non</button>`;
+        ${(o.statut === 'a_traiter' && !o.revenue) || o.archivee_le ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
+        <button class="discret" data-action="non">Non</button>
+        ${o.archivee_le ? '' : lignesDates(o)}`;
     case 'je_postule':
       // Sans dossier, la préparation ; avec, l'envoi, et « Dossier prêt », qui porte les pièces,
       // le destinataire et l'affinement (décision 12 du plan du lot 2). Les deux passent par
@@ -994,11 +1307,13 @@ function actionsDeFiche(o) {
         <button class="discret" data-action="preparer">Dossier prêt ›</button>`;
     case 'envoyee':
       return `<button data-action="relance">Mot de relance</button>
-        ${boutonsReponse([['entretien', 'Entretien'], ['refus', 'Refus'], ['accepte', 'Acceptée']])}
-        ${relanceAttendue(o) ? `<span class="menu">Relance le ${echapper(o.date_relance_due)}</span>` : ''}`;
+        ${boutonsReponse([...(o.statut === 'reponse_recue' ? [] : [['reponse_recue', "Réponse d'attente"]]),
+          ['entretien', 'Entretien'], ['refus', 'Refus'], ['accepte', 'Acceptée']])}
+        ${lignesDates(o)}`;
     case 'entretien':
       return `<button data-action="entretien">Préparer l'entretien</button>
-        ${boutonsReponse([['refus', 'Refus'], ['accepte', 'Acceptée']])}`;
+        ${boutonsReponse([['refus', 'Refus'], ['accepte', 'Acceptée']])}
+        ${lignesDates(o)}`;
     default:
       // Close : aucune action. Le motif d'une écartée, s'il existe ; un refus ou une
       // acceptation peut garder en base le motif d'un ancien écartement, qui ne dit plus rien.
@@ -1112,6 +1427,7 @@ async function ouvrirFiche(id, { siLibre = false } = {}) {
   const ouverts = meme ? $$('details[open]', avant).map(d => d.dataset.repli) : [];
   const annonceDepliee = meme && Boolean($('.texte-annonce.deplie', avant));
   contenu.innerHTML = contenuFiche(o);
+  if (garderSaisie($('#notes-fiche', contenu), 'notes', o.id, o.notes || '')) ouverts.push('notes');
   $$('details[data-repli]', contenu).forEach(d => { d.open = ouverts.includes(d.dataset.repli); });
   ouvrirFenetre();
   brancherAnnonce(annonceDepliee);
@@ -1122,19 +1438,26 @@ async function ouvrirFiche(id, { siLibre = false } = {}) {
 // se ferme, et son bouton ne se réactive pas (un second toucher réécrirait le statut).
 async function changerStatutPuisFiche(id, statut) {
   await changerStatut(id, statut);
+  await rouvrirFiche(id);
+}
+
+async function rouvrirFiche(id) {
   try {
     await ouvrirFiche(id);
   } catch (e) {
     $('#fenetre').close();
-    message(`Statut enregistré, mais la fiche n'a pas pu se recharger : ${causeDe(e)}.`, true);
+    message(`C'est enregistré, mais la fiche n'a pas pu se recharger : ${causeDe(e)}.`, true);
   }
 }
 
 async function enregistrerNotes(id, bouton) {
-  const notes = $('textarea', bouton.closest('.fiche')).value;
+  const champ = $('textarea', bouton.closest('.fiche'));
+  const notes = champ.value;
   await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify({ notes }) });
+  const complet = saisieEnvoyee(champ, 'notes', id, notes);
   message('Notes enregistrées.');
-  await ouvrirFiche(id);
+  // La saisie a continué pendant l'envoi : redessiner la fiche la couperait.
+  if (complet) await ouvrirFiche(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -1153,6 +1476,7 @@ async function enregistrerNotes(id, bouton) {
 async function preparerCandidature(id, bouton, options = {}) {
   const libelle = bouton.textContent;
   bouton.disabled = true;
+  const champ = options.texte ? $('#texte-etape') : null;
   // Le minuteur de l'affinement (`brancherAffinement`) : un bouton muet passe pour cassé.
   const depart = Date.now();
   const rendreTemps = () => {
@@ -1165,6 +1489,8 @@ async function preparerCandidature(id, bouton, options = {}) {
       method: 'POST',
       body: JSON.stringify(options),
     });
+    // L'étape `texte` après un texte collé dit son refus : il reste en brouillon.
+    if (champ && r.etape !== 'texte') saisieEnvoyee(champ, 'texte', id, options.texte, '');
     afficherEtape(id, r, options);
     rafraichir();
   } catch (e) {
@@ -1223,7 +1549,8 @@ function afficherEtapeTexte(id, r, texte = '') {
       <button class="discret" id="btn-avec-extrait">Générer avec l'extrait</button>
     </div>
     <p class="menu">Avec l'extrait seul, la lettre sera plus générique.</p>`);
-  $('#texte-etape').value = texte || '';
+  // Un texte refusé est aussi le brouillon : il revient par lui, ou par `texte` sans stockage.
+  if (!garderSaisie($('#texte-etape'), 'texte', id)) $('#texte-etape').value = texte || '';
   $('#btn-preparer-texte').onclick = ev => {
     const colle = $('#texte-etape').value;
     if (!colle.trim()) { message("Colle d'abord le texte de l'annonce.", true); return; }
@@ -1421,37 +1748,48 @@ const MARQUEUR = /\[\[([^\]]+)\]\]/g;
 const cleBrouillon = id => `veille-lettre-${Number(id)}`;
 
 // Le stockage de l'appareil peut se refuser (navigation privée, place épuisée) : l'éditeur
-// marche alors sans brouillon.
+// marche alors sans brouillon. `depart` est l'empreinte de la lettre d'où part le texte.
 function lireBrouillon(id) {
   try {
-    const garde = JSON.parse(localStorage.getItem(cleBrouillon(id)));
-    return Array.isArray(garde) && garde.every(p => typeof p === 'string') ? garde : null;
+    const lu = JSON.parse(localStorage.getItem(cleBrouillon(id)));
+    // Un brouillon de la première version de l'éditeur est la seule liste des paragraphes.
+    const garde = Array.isArray(lu) ? { paragraphes: lu } : lu;
+    return garde?.paragraphes?.every(p => typeof p === 'string') ? garde : null;
   } catch { return null; }
 }
 
-function garderBrouillon(id, paragraphes) {
+function garderBrouillon(id, depart, paragraphes) {
   try {
-    if (paragraphes) localStorage.setItem(cleBrouillon(id), JSON.stringify(paragraphes));
-    else localStorage.removeItem(cleBrouillon(id));
+    localStorage.setItem(cleBrouillon(id), JSON.stringify({ depart, paragraphes }));
   } catch { /* sans brouillon */ }
 }
 
-async function ouvrirEditeur(id) {
-  const enregistree = (await api(`/api/offres/${Number(id)}/lettre`)).paragraphes;
-  const brouillon = lireBrouillon(id);
-  const repris = Boolean(brouillon) && JSON.stringify(brouillon) !== JSON.stringify(enregistree);
-  afficherEditeur(id, enregistree, repris ? brouillon : enregistree, repris);
+function oublierBrouillon(id) {
+  try { localStorage.removeItem(cleBrouillon(id)); } catch { /* sans brouillon */ }
 }
 
-function afficherEditeur(id, enregistree, paragraphes, repris) {
+const BROUILLON_REPRIS = 'Ton texte pas encore enregistré est repris ici.';
+const LETTRE_CHANGEE = "La lettre du dossier a changé depuis que tu as commencé ce texte. Le tien est repris ici : si tu l'enregistres, l'autre reste dans les versions d'avant.";
+
+async function ouvrirEditeur(id, brouillon = lireBrouillon(id)) {
+  const enregistree = await api(`/api/offres/${Number(id)}/lettre`);
+  if (!brouillon || JSON.stringify(brouillon.paragraphes) === JSON.stringify(enregistree.paragraphes)) {
+    afficherEditeur(id, enregistree, enregistree.paragraphes, '');
+    return;
+  }
+  afficherEditeur(id, enregistree, brouillon.paragraphes,
+    brouillon.depart === enregistree.empreinte ? BROUILLON_REPRIS : LETTRE_CHANGEE);
+}
+
+// `enregistree` est la lettre du dossier, telle que la route la rend. `avis`, quand le texte montré n'est pas la lettre enregistrée : il dit d'où il vient.
+function afficherEditeur(id, enregistree, paragraphes, avis) {
   // Une lettre vide garde une zone où écrire.
   const textes = paragraphes.length ? paragraphes : [''];
   montrerEtape(`<h2>Modifier la lettre</h2>
-    ${repris ? `<p class="avert">Ton texte pas encore enregistré est repris ici.</p>
+    ${avis ? `<p class="avert">${echapper(avis)}</p>
       <div class="actions ligne-actions"><button class="discret" id="btn-oublier-brouillon">Repartir de la lettre enregistrée</button></div>` : ''}
     <div id="marqueurs-lettre"></div>
-    <div class="paragraphes-lettre">${textes.map((_, i) =>
-      `<textarea aria-label="Paragraphe ${i + 1}" rows="1"></textarea>`).join('')}</div>
+    <div class="paragraphes-lettre"></div>
     <p class="menu">Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.
       Entre deux paires d'étoiles, **comme ici**, le texte est en gras.</p>
     <div class="actions ligne-actions barre-lettre">
@@ -1459,27 +1797,95 @@ function afficherEditeur(id, enregistree, paragraphes, repris) {
     </div>
     <div class="actions ligne-actions">
       <button class="discret" id="btn-quitter-lettre">Revenir au dossier</button>
-    </div>`);
-  const zones = $$('.paragraphes-lettre textarea');
-  const lire = () => zones.map(z => z.value);
-  zones.forEach((zone, i) => {
-    zone.value = textes[i];
-    ajusterHauteur(zone);
-    zone.oninput = () => {
-      ajusterHauteur(zone);
-      montrerMarqueurs(zones);
-      garderBrouillon(id, lire());
-    };
-  });
-  montrerMarqueurs(zones);
+      <button class="discret" id="btn-versions-lettre">Versions d'avant</button>
+    </div>
+    <div id="versions-lettre"></div>`);
+  const liste = $('.paragraphes-lettre');
+  // Relues dans la page : les outils en ajoutent, en retirent et en déplacent.
+  const zones = () => $$('textarea', liste);
+  const lire = () => zones().map(z => z.value);
+  const montrer = () => {
+    zones().forEach((z, i) => z.setAttribute('aria-label', `Paragraphe ${i + 1}`));
+    montrerMarqueurs(zones());
+  };
+  const change = () => { montrer(); garderBrouillon(id, enregistree.empreinte, lire()); };
+  const nouvelleZone = texte => {
+    const zone = document.createElement('textarea');
+    zone.rows = 1;
+    zone.value = texte;
+    zone.oninput = () => { ajusterHauteur(zone); change(); };
+    zone.onfocus = () => { if (outils.previousElementSibling !== zone) zone.after(outils); };
+    return zone;
+  };
+  const outils = outilsParagraphe(change, nouvelleZone);
+  liste.append(...textes.map(nouvelleZone));
+  zones().forEach(ajusterHauteur);
+  montrer();
   const oublier = $('#btn-oublier-brouillon');
   if (oublier) oublier.onclick = () => {
-    garderBrouillon(id, null);
-    afficherEditeur(id, enregistree, enregistree, false);
+    oublierBrouillon(id);
+    afficherEditeur(id, enregistree, enregistree.paragraphes, '');
   };
-  $('#btn-enregistrer-lettre').onclick = ev => enregistrerLettre(id, ev.currentTarget, lire());
+  const versions = $('#btn-versions-lettre');
+  versions.onclick = () => gesteNeuf(versions, () => montrerVersions(id, enregistree));
+  $('#btn-enregistrer-lettre').onclick = ev => enregistrerLettre(id, ev.currentTarget, enregistree.empreinte, lire());
   // Le brouillon reste : revenir au dossier n'est pas renoncer à son texte.
   $('#btn-quitter-lettre').onclick = ev => preparerCandidature(id, ev.currentTarget);
+}
+
+// Sous le paragraphe touché : le déplacer, en ajouter un, l'enlever. Un seul jeu d'outils, qui
+// suit la zone touchée. Chaque geste rend la zone où reprendre.
+function outilsParagraphe(change, nouvelleZone) {
+  const outils = document.createElement('div');
+  outils.className = 'actions outils-paragraphe';
+  const gestes = {
+    Monter: zone => { zone.previousElementSibling?.before(zone); return zone; },
+    Descendre: zone => { outils.nextElementSibling?.after(zone); return zone; },
+    Ajouter: zone => { const neuve = nouvelleZone(''); zone.after(neuve); return neuve; },
+    Enlever: zone => {
+      const voisine = zone.previousElementSibling || outils.nextElementSibling;
+      // La dernière zone se vide : il en faut une où écrire.
+      if (!voisine) { zone.value = ''; return zone; }
+      zone.replaceWith();
+      return voisine;
+    },
+  };
+  for (const [libelle, geste] of Object.entries(gestes)) {
+    const bouton = document.createElement('button');
+    bouton.className = 'discret';
+    bouton.textContent = libelle;
+    bouton.onclick = () => {
+      const zone = geste(outils.previousElementSibling);
+      zone.after(outils);
+      ajusterHauteur(zone);
+      zone.focus({ preventScroll: true });
+      zone.scrollIntoView({ block: 'nearest' });
+      change();
+    };
+    outils.append(bouton);
+  }
+  return outils;
+}
+
+// Une version d'avant se lit ici, et se reprend dans l'éditeur : rien ne s'écrit avant
+// « Enregistrer », qui en fait une version de plus.
+async function montrerVersions(id, enregistree) {
+  const { versions } = await api(`/api/offres/${Number(id)}/lettre/versions`);
+  const cible = $('#versions-lettre');
+  cible.innerHTML = `<h3>Versions d'avant</h3>${versions.length
+    ? versions.map(v => `<details class="repli"><summary>${echapper(v.date)}${v.libelle ? `, ${echapper(v.libelle)}` : ''}</summary>
+        <p class="version-lettre">${echapper(v.paragraphes.join('\n\n'))}</p>
+        <div class="actions ligne-actions"><button class="discret">Reprendre cette version</button></div></details>`).join('')
+    : '<p class="resume">Aucune autre version de cette lettre.</p>'}`;
+  $$('button', cible).forEach((bouton, i) => {
+    bouton.onclick = () => {
+      const v = versions[i];
+      garderBrouillon(id, enregistree.empreinte, v.paragraphes);
+      afficherEditeur(id, enregistree, v.paragraphes,
+        `La version du ${v.date} est reprise ici. Enregistre-la pour qu'elle devienne ta lettre.`);
+    };
+  });
+  cible.scrollIntoView({ block: 'start' });
 }
 
 // La zone suit son texte. La fenêtre défile pour son compte : sa position est reprise, sinon
@@ -1492,13 +1898,12 @@ function ajusterHauteur(zone) {
   fenetre.scrollTop = position;
 }
 
-function montrerMarqueurs(zones) {
-  const cible = $('#marqueurs-lettre');
+function montrerMarqueurs(zones, cible = $('#marqueurs-lettre')) {
   const trouves = zones.flatMap(zone => [...zone.value.matchAll(MARQUEUR)].map(m => ({ zone, m })));
   cible.innerHTML = trouves.length
     ? `<p class="resume">À compléter : touche un passage, puis tape par-dessus.</p>
       <div class="actions">${trouves.map(({ m }) => `<button class="discret marqueur-lettre">${
-        echapper(m[1].replace(/\s*-\s*A COMPLETER\s*$/i, ''))}</button>`).join('')}</div>`
+        echapper(m[1].replace(/\s*-\s*(A COMPLETER|À COMPLÉTER)\s*$/i, ''))}</button>`).join('')}</div>`
     : '';
   $$('button', cible).forEach((bouton, i) => {
     bouton.onclick = () => {
@@ -1510,9 +1915,11 @@ function montrerMarqueurs(zones) {
   });
 }
 
-// En échec, l'écran et le brouillon gardent le texte : on réessaie du même bouton.
+// En échec, l'écran et le brouillon gardent le texte : on réessaie du même bouton. Si la lettre
+// du dossier a changé entre-temps, l'éditeur se rouvre sur son texte et le dit : le même bouton
+// enregistre alors le sien, « Repartir de la lettre enregistrée » prend l'autre.
 // Le temps de la requête, l'éditeur est inerte : une frappe de plus partirait avec le brouillon.
-async function enregistrerLettre(id, bouton, paragraphes) {
+async function enregistrerLettre(id, bouton, depart, paragraphes) {
   const editeur = bouton.closest('.etape');
   const libelle = bouton.textContent;
   editeur.inert = true;
@@ -1520,12 +1927,15 @@ async function enregistrerLettre(id, bouton, paragraphes) {
   bouton.textContent = 'Enregistrement…';
   try {
     const r = await api(`/api/offres/${Number(id)}/lettre`, {
-      method: 'POST', body: JSON.stringify({ texte: paragraphes.join('\n\n') }),
+      method: 'POST', body: JSON.stringify({ texte: paragraphes.join('\n\n'), depart }),
     });
-    garderBrouillon(id, null);
+    oublierBrouillon(id);
     afficherEtape(id, r, {});
     message('Lettre enregistrée.');
   } catch (e) {
+    if (e.code === 'lettre_changee') {
+      try { return await ouvrirEditeur(id, { depart, paragraphes }); } catch { /* dit plus bas */ }
+    }
     message(e.message, true);
     editeur.inert = false;
     bouton.disabled = false;
@@ -1545,7 +1955,12 @@ const GROUPES_CANDIDATURES = ['je_postule', 'envoyee', 'entretien'];
 function ligneCandidature(o, groupe) {
   let repere = '';
   if (groupe === 'je_postule') repere = o.dossier ? 'dossier prêt' : 'à préparer';
-  else if (groupe === 'envoyee' && relanceAttendue(o)) repere = `relance le ${o.date_relance_due}`;
+  else if (relanceAttendue(o)) repere = `relance le ${jourLisible(o.date_relance_due)}`;
+  else if (o.statut === 'reponse_recue') {
+    repere = `réponse d'attente${o.date_reprise ? `, reprendre contact le ${jourLisible(o.date_reprise)}` : ''}`;
+  } else if (groupe === 'entretien') {
+    repere = o.date_entretien ? `le ${jourLisible(o.date_entretien)}` : 'date à noter';
+  }
   return `<button class="offre ligne-candidature" data-action="fiche" data-id="${Number(o.id)}">
     <span class="offre-titre">${echapper(o.titre)}</span>
     ${o.employeur ? `<span class="menu">${echapper(o.employeur)}</span>` : ''}
@@ -1861,10 +2276,16 @@ async function ouvrirDetail(id) {
     brancherVerification(id);
     brancherDestinataire(id);
     brancherExigences(id);
+    garderSaisie($('#notes'), 'notes', id, o.notes || '');
+    const colle = $('#texte-annonce');
+    if (colle) garderSaisie(colle, 'texte', id);
 
     $('#enregistrer-notes').onclick = async () => {
-      await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify({ notes: $('#notes').value }) });
-      message('Notes enregistrees.');
+      const champ = $('#notes');
+      const notes = champ.value;
+      await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify({ notes }) });
+      saisieEnvoyee(champ, 'notes', id, notes);
+      message('Notes enregistrées.');
     };
 
     const traiter = r => {
@@ -1899,12 +2320,13 @@ async function ouvrirDetail(id) {
     };
 
     $('#btn-coller').onclick = async ev => {
-      const texte = $('#texte-annonce').value;
+      const champ = $('#texte-annonce');
+      const texte = champ.value;
       if (texte.trim().length < 200) { message('Texte trop court pour être exploité.', true); return; }
       ev.target.disabled = true;
       try {
         traiter(await api(`/api/offres/${id}/texte`, { method: 'POST', body: JSON.stringify({ texte }) }));
-        $('#texte-annonce').value = '';
+        if (saisieEnvoyee(champ, 'texte', id, texte, '')) champ.value = '';
       } catch (e) { message(e.message, true); }
       finally { ev.target.disabled = false; }
     };
@@ -1932,6 +2354,10 @@ document.addEventListener('click', ev => {
     ? changerStatutPuisFiche(id, 'a_traiter') : changerStatut(id, 'a_traiter')));
   // Le panneau « Non » nomme l'offre : l'intitulé de sa carte, ou de sa fiche.
   else if (a === 'non') demanderNon(id, $('.offre-titre', offre)?.textContent.trim() || '');
+  else if (a === 'dates') changerDates(id).catch(e => message(e.message, true));
+  // Une attente et un entretien demandent leur date ; un refus ou une acceptation s'écrit.
+  else if (a === 'reponse' && bouton.dataset.statut === 'reponse_recue') noterAttente(id);
+  else if (a === 'reponse' && bouton.dataset.statut === 'entretien') noterEntretien(id);
   else if (a === 'reponse') gesteNeuf(bouton, () => changerStatutPuisFiche(id, bouton.dataset.statut));
   else if (a === 'revenir') gesteNeuf(bouton, () => changerStatutPuisFiche(id, 'nouveau'));
   else if (a === 'notes') gesteNeuf(bouton, () => enregistrerNotes(id, bouton));
@@ -2501,12 +2927,11 @@ async function ouvrirRelance(id) {
       return;
     }
     html += `<p class="resume">Assemblé depuis <b>${echapper(r.gabarit)}</b> et
-      ce qui est enregistré. Relis-le, complète les crochets, puis envoie-le
+      ce qui est enregistré. Relis-le, complète-le, puis envoie-le
       toi-même — la console n'envoie rien.</p>
       ${r.objet ? `<p class="resume"><b>Objet</b> : ${echapper(r.objet)}</p>` : ''}
-      ${r.marqueurs_restants.length ? `<p class="avert">À compléter :
-        ${r.marqueurs_restants.map(echapper).join(' · ')}</p>` : ''}
-      <textarea id="texte-relance" aria-label="Le mot de relance" rows="16">${echapper(r.texte)}</textarea>
+      <div id="marqueurs-relance"></div>
+      <textarea id="texte-relance" aria-label="Le mot de relance" rows="6">${echapper(r.texte)}</textarea>
       <div class="actions">
         <button id="btn-copier-relance">Copier</button>
         <button class="discret" id="btn-relance-envoyee">Je l'ai envoyée</button>
@@ -2517,6 +2942,14 @@ async function ouvrirRelance(id) {
     ouvrirFenetre();
 
     brancherLangue(id, () => ouvrirRelance(id));
+    // Les mêmes boutons que l'éditeur de la lettre : un toucher sélectionne le passage.
+    const zone = $('#texte-relance');
+    const suivre = () => {
+      ajusterHauteur(zone);
+      montrerMarqueurs([zone], $('#marqueurs-relance'));
+    };
+    zone.oninput = suivre;
+    suivre();
     $('#btn-copier-relance').onclick = async () => {
       try {
         await navigator.clipboard.writeText($('#texte-relance').value);

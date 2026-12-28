@@ -233,8 +233,10 @@ de ton gabarit que la console retouche, dans la lettre et dans la relance.
 Un marqueur inconnu ou vide **reste visible** dans le fichier généré :
 
 ```
-[[nom_du_marqueur - A COMPLETER]]
+[[civilité du contact - À COMPLÉTER]]
 ```
+
+Il porte le nom de ce qui manque ; un marqueur inconnu garde le nom que ton gabarit écrit.
 
 C'est délibéré. Une case vide se voit à la relecture ; une valeur inventée,
 non.
@@ -245,23 +247,32 @@ non.
 
 Sur « Dossier prêt », ou dans la fiche de l'offre, touche **« Je l'ai envoyée »** et choisis le canal. La console :
 
-- horodate l'envoi ;
-- programme la **relance à 10 jours** : sa date paraît sur la ligne « Envoyée » de « Candidatures », et la relance due passe en tête d'« À finir », sous « À faire » ;
+- date l'envoi du jour, ou du jour que tu choisis ;
+- programme la **relance à 10 jours**, ou au jour que tu choisis : sa date paraît sur la ligne « Envoyée » de « Candidatures », et la relance due passe dans « À finir », sous « À faire », devant les dossiers ;
 - compte ce canal dans l'entonnoir, pour que tu voies lesquels répondent.
+
+Ces dates se changent ensuite dans la fiche, par « Changer les dates ». Une date impossible, un envoi dans le futur ou une relance avant l'envoi sont refusés.
+
+Quand l'employeur répond, la fiche propose :
+
+- **« Réponse d'attente »** : la relance se tait, et l'offre revient dans « À finir » au jour choisi, dix jours après par défaut ;
+- **« Entretien »** : son jour et son heure se rappellent en tête d'« À finir ». Sept jours après, sans nouvelles, il y revient. Sans date, il y revient sept jours plus tard, pour la noter ; reporté, sa date s'efface par « Changer les dates » ;
+- **« Refus »** ou **« Acceptée »**.
+
+Les délais par défaut sont dans `src/veille/suivi.py`.
 
 ### Le mot de relance
 
 « Mot de relance », dans la fiche d'une offre envoyée, remplit ton gabarit
 (`relance.md`, ou `relance_en.md` pour une annonce en anglais). La console n'envoie
-rien : tu relis, tu copies, tu envoies.
+rien : tu relis, tu copies, tu envoies. Chaque passage à compléter a son bouton au-dessus
+du texte, comme dans « Modifier la lettre » : tu le touches, puis tu tapes par-dessus.
 
 Quand la langue de l'annonce n'est pas reconnue, ou n'est ni le français ni
 l'anglais, l'écran propose « Français » et « Anglais », puis rédige depuis le gabarit
 de la langue choisie. Le choix est gardé sur l'offre, et vaut aussi pour sa lettre et
 ses pièces à la prochaine génération. L'écran propose ensuite l'autre langue, pour
 corriger une erreur.
-
-Le délai de relance se règle dans `db.changer_statut(delai_relance_jours=…)`.
 
 ---
 
@@ -417,16 +428,23 @@ montre, chacun dans sa zone, sans les notes du gabarit. C'est toi qui écris : l
 console n'y ajoute rien.
 
 - Une ligne vide commence un nouveau paragraphe ; un paragraphe vidé disparaît.
+- Sous le paragraphe touché : « Monter », « Descendre », « Ajouter », « Enlever ».
 - Chaque passage encore à compléter a son bouton : touche-le, il se sélectionne
   dans la lettre, et tu tapes par-dessus.
 - « Enregistrer et refaire le PDF » écrit la lettre, puis refait le PDF, le zip
   d'envoi et le dossier complet, et revient à « Dossier prêt ».
 - Un texte pas encore enregistré se garde sur l'appareil : fermer l'écran ou
   l'application ne le perd pas, et l'éditeur le reprend, en le disant.
+- Si la lettre du dossier a changé pendant que tu écrivais, « Enregistrer » ne la
+  remplace pas d'emblée : l'éditeur le dit et garde ton texte. Enregistre de
+  nouveau pour garder le tien, ou repars de la lettre enregistrée.
 
 La lettre remplacée reste dans l'historique du dossier, notes du gabarit
-comprises. Si le PDF ne peut pas être refait, ton texte est gardé, et
-« Dossier prêt » le dit jusqu'à ce qu'il le soit : enregistre de nouveau.
+comprises. « Versions d'avant », au bas de l'éditeur, les montre, la plus
+récente d'abord. « Reprendre cette version » la met dans l'éditeur, et rien ne
+s'écrit avant « Enregistrer », qui en fait une version de plus. Si le PDF ne peut
+pas être refait, ton texte est gardé, et « Dossier prêt » le dit jusqu'à ce qu'il
+le soit : enregistre de nouveau.
 
 Rien de ce que dit le texte n'empêche d'enregistrer. « Dossier prêt » avertit
 d'une lettre vide, d'une affirmation que ta configuration interdit
@@ -486,7 +504,7 @@ ne fabrique rien à partir de rien.
 Rendu par WeasyPrint, installé **dans le venv du projet** — aucun paquet
 système, la règle d'isolation tient. Les marqueurs non remplis sont
 **surlignés en rouge** dans le PDF : impossible d'envoyer un
-`[[contact - A COMPLETER]]` sans le voir.
+`[[nom du contact - À COMPLÉTER]]` sans le voir.
 
 ### La phrase du CV
 

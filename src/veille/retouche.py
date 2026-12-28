@@ -7,6 +7,8 @@ montre, sans les notes du gabarit, et ce qu'il enregistre devient la lettre.
   « Dossier prêt » en avertit (`porte.alertes_du_texte`).
 - LA LETTRE REMPLACÉE RESTE DANS L'HISTORIQUE (invariant 4) : les notes du gabarit, que la lettre
   retouchée n'a plus, y restent avec elle.
+- UNE LETTRE CHANGÉE ENTRE-TEMPS NE SE REMPLACE PAS SANS LE DIRE : une génération a pu en écrire
+  une autre pendant qu'il écrivait. L'écran garde son texte, le dit, et le laisse choisir.
 - LE TEXTE S'ÉCRIT AVANT LE PDF : un rendu en échec garde la retouche, et le dossier le dit
   (`lettre.NOM_PDF_A_REFAIRE`).
 """
@@ -30,11 +32,19 @@ class LettreAbsente(LookupError):
     """L'offre n'a pas de dossier sur le disque, ou il n'a pas de lettre."""
 
 
+class LettreChangee(RuntimeError):
+    """La lettre du dossier n'est plus celle d'où part le texte à enregistrer."""
+
+
 def _repertoire(offre: dict[str, Any]) -> Path:
     base = dossier.chemin_du_dossier(offre)
     if base is None or not (base / lettre.NOM_LETTRE).exists():
         raise LettreAbsente
     return base
+
+
+def _empreinte(base: Path) -> str:
+    return lettre.empreinte((base / lettre.NOM_LETTRE).read_text(encoding="utf-8"))
 
 
 def _montres(base: Path) -> list[str]:
@@ -50,14 +60,53 @@ def ouvrir(offre_id: int) -> dict[str, Any]:
     if offre is None:
         raise preparation.OffreInconnue
     base = _repertoire(offre)
-    return {"paragraphes": _montres(base), "retouchee": lettre.est_retouchee(base)}
+    return {"paragraphes": _montres(base), "empreinte": _empreinte(base),
+            "retouchee": lettre.est_retouchee(base)}
 
 
-def enregistrer(offre_id: int, texte: str) -> preparation.Etape:
+# Ce que l'écran dit de chaque étiquette de l'historique ; une autre se montre sans précision.
+LIBELLES = {
+    preparation.ETIQUETTE_ASSEMBLEE: "générée",
+    preparation.ETIQUETTE_REGENERATION: "avant une régénération",
+    ETIQUETTE: "retouchée",
+    "affinee": "affinée",
+    "avant-retour-arriere": "avant un retour",
+    "assemblee-restauree": "générée, puis reprise",
+}
+
+
+def versions(offre_id: int) -> list[dict[str, Any]]:
+    """Les versions d'avant de la lettre, la plus récente d'abord. N'écrit rien.
+
+    Un texte ne paraît qu'une fois, à sa date la plus récente, et jamais s'il est celui de la
+    lettre en place : l'historique le range à chaque transition, sous plusieurs étiquettes. La
+    reprendre passe par l'éditeur, puis « Enregistrer » : elle devient une version de plus."""
+    offre = db.lire_offre(offre_id)
+    if offre is None:
+        raise preparation.OffreInconnue
+    base = _repertoire(offre)
+    vus = [_montres(base)]
+    anciennes = []
+    rangees = [(v, lettre.texte_de_version(base, v.numero)) for v in lettre.versions(base)]
+    # Régénérer range la lettre une seconde fois, sous une autre étiquette : c'est le texte qui dit
+    # s'il est retouché, donc à montrer entier (`_montres`).
+    retouches = {texte for v, texte in rangees if v.etiquette == ETIQUETTE}
+    for v, texte in reversed(rangees):
+        paragraphes = rendu.blocs_rendus(texte, notes_comprises=texte in retouches)
+        if not paragraphes or paragraphes in vus:
+            continue
+        vus.append(paragraphes)
+        anciennes.append({"numero": v.numero, "date": v.lisible,
+                          "libelle": LIBELLES.get(v.etiquette, ""), "paragraphes": paragraphes})
+    return anciennes
+
+
+def enregistrer(offre_id: int, texte: str, depart: str | None = None) -> preparation.Etape:
     """`texte` devient la lettre ; rend l'étape « Dossier prêt », relue sur le dossier.
 
     Une ligne vide sépare deux paragraphes. Un texte inchangé ne crée pas de version, mais refait
-    le PDF : c'est le geste qui rattrape un rendu en échec."""
+    le PDF : c'est le geste qui rattrape un rendu en échec. `depart` est l'empreinte rendue par
+    `ouvrir` : si la lettre a changé depuis, rien ne s'écrit (`LettreChangee`)."""
     offre = db.lire_offre(offre_id)
     if offre is None:
         raise preparation.OffreInconnue
@@ -67,6 +116,8 @@ def enregistrer(offre_id: int, texte: str) -> preparation.Etape:
     net = texte.replace("\r\n", "\n").replace("\r", "\n")
     paragraphes = [p.strip() for p in re.split(r"\n\s*\n", net) if p.strip()]
     if paragraphes != _montres(base):
+        if depart is not None and depart != _empreinte(base):
+            raise LettreChangee
         _remplacer(base, "\n\n".join(paragraphes))
         db.journaliser(offre_id, "lettre_retouchee", "")
     rendu_pdf = dossier.regenerer_pdf(base)
