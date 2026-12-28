@@ -137,6 +137,14 @@ def test_la_relance_se_deplace_depuis_la_fiche(telephone, offre):
     expect(fiche.locator(".ligne-actions")).to_contain_text(f"Relance le {_lisible(20)}")
     assert _lire(offre_id)["date_candidature"] == _dans(0)
 
+    # La date d'envoi se corrige du même panneau, et la relance choisie reste.
+    fiche.locator('[data-action="dates"]').click()
+    telephone.get_by_label("Envoyée le").fill(_dans(-4))
+    _enregistrer(telephone)
+    expect(fiche.locator(".ligne-actions")).to_contain_text(f"Relance le {_lisible(20)}")
+    o = _lire(offre_id)
+    assert (o["date_candidature"], o["date_relance_due"]) == (_dans(-4), _dans(20))
+
 
 def test_une_reponse_d_attente_reporte_la_reprise(telephone, offre):
     offre_id = offre("candidature_envoyee", date_relance_due=_dans(-1))
