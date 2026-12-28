@@ -278,6 +278,8 @@ dialog textarea{
 .fichiers li{padding:4px 0}
 .fichiers a{color:var(--accent)}
 .avert{background:rgba(240,180,41,.12);border-left:3px solid var(--moyen);padding:9px 12px;border-radius:6px;margin:9px 0;font-size:.88rem}
+.avis-brouillon p{margin:0 0 7px}
+.texte-enregistre{white-space:pre-line}
 .avert.grave{background:rgba(239,100,97,.14);border-left-color:var(--mauvais);color:var(--texte)}
 /* Le bandeau de la console qui sert l'exemple par oubli : sous les onglets, sur toute la largeur. */
 .avert.bandeau{margin:0;border-radius:0;padding:10px 16px}

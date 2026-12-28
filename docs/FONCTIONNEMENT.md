@@ -24,7 +24,9 @@ son état d'avant, motif et dates compris. Seul le dernier geste s'annule ainsi.
 
 Une note ou un texte d'annonce pas encore enregistré se garde sur l'appareil :
 il revient dans son champ après un retour, une fenêtre fermée ou une session
-expirée. L'enregistrer l'efface, se déconnecter efface tous les brouillons.
+expirée. Si la note a changé entre-temps sur un autre appareil, la console la
+montre à côté de ta saisie, avant que tu l'enregistres. L'enregistrer efface le
+brouillon, se déconnecter efface tous les brouillons.
 
 Dans « Plus », *Toutes les offres* montre une ligne par offre (l'intitulé,
 l'employeur, le score, l'état), qui ouvre sa fiche, sous trois filtres

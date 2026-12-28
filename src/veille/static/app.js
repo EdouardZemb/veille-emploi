@@ -31,7 +31,10 @@ function message(texte, erreur = false, action = null) {
     bouton.textContent = action.libelle;
     bouton.onclick = () => {
       d.remove();
-      action.geste().catch(e => message(e.message, true));
+      // Un refus du serveur est définitif ; un réseau absent, lui, laisse le geste à retenter.
+      action.geste().catch(e => (e instanceof TypeError
+        ? message("Rien n'est annulé : la console ne répond pas.", true, action)
+        : message(e.message, true)));
     };
     d.append(bouton);
   }
@@ -620,35 +623,64 @@ function oublierLesBrouillons() {
   } catch { /* navigation privée : rien n'y est gardé */ }
 }
 
+// Un brouillon garde la saisie (`texte`) et ce qui était enregistré quand elle a commencé
+// (`depuis`) : un texte enregistré ailleurs entre-temps se voit ainsi, au lieu d'être écrasé.
+function lireBrouillon(genre, id) {
+  try {
+    const b = JSON.parse(localStorage.getItem(cleBrouillon(genre, id)));
+    return typeof b?.texte === 'string' ? b : null;
+  } catch { return null; /* navigation privée, ou brouillon illisible */ }
+}
+
+function ecrireBrouillon(genre, id, texte, depuis) {
+  try { localStorage.setItem(cleBrouillon(genre, id), JSON.stringify({ texte, depuis })); }
+  catch { /* navigation privée, ou plus de place : la saisie continue sans brouillon */ }
+}
+
 // Garde ce que reçoit `champ`, et y remet le brouillon, s'il diffère de ce qui est enregistré
 // (`enregistre`) : l'écran le dit alors, et propose de revenir au texte enregistré. Rend vrai si
 // un brouillon est revenu.
 function garderBrouillon(champ, genre, id, enregistre = '') {
-  const cle = cleBrouillon(genre, id);
-  champ.addEventListener('input', () => {
-    try {
-      if (champ.value === enregistre) localStorage.removeItem(cle);
-      else localStorage.setItem(cle, champ.value);
-    } catch { /* navigation privée, ou plus de place : la saisie continue sans brouillon */ }
-  });
-  let brouillon = null;
-  try { brouillon = localStorage.getItem(cle); } catch { /* navigation privée */ }
   // Un champ de formulaire normalise les fins de ligne : la comparaison passe par lui.
   champ.value = enregistre;
-  enregistre = champ.value;
-  if (brouillon === null || brouillon === enregistre) return false;
-  champ.value = brouillon;
-  const avis = document.createElement('p');
+  champ.enregistre = champ.value;
+  const depuis = champ.enregistre;
+  const brouillon = lireBrouillon(genre, id);
+  champ.addEventListener('input', () => {
+    if (champ.value === champ.enregistre) oublierBrouillon(genre, id);
+    else ecrireBrouillon(genre, id, champ.value, champ.enregistre);
+  });
+  if (!brouillon) return false;
+  if (brouillon.texte === champ.enregistre) { oublierBrouillon(genre, id); return false; }
+  champ.value = brouillon.texte;
+  const avis = document.createElement('div');
   avis.className = 'avert avis-brouillon';
-  avis.innerHTML = `Pas encore enregistré : c'est ta saisie, retrouvée sur cet appareil.
-    <button type="button" class="discret">${enregistre ? 'Revenir au texte enregistré' : 'Effacer'}</button>`;
+  avis.innerHTML = `<p>Pas encore enregistré : c'est ta saisie, retrouvée sur cet appareil.</p>
+    ${brouillon.depuis === depuis ? '' : `<p>Le texte enregistré a changé depuis, et enregistrer
+      cette saisie le remplacerait. Il dit maintenant :</p>
+      <p class="texte-enregistre">${depuis ? echapper(depuis) : '(rien)'}</p>`}
+    <button type="button" class="discret">${depuis ? 'Revenir au texte enregistré' : 'Effacer'}</button>`;
   $('button', avis).onclick = () => {
-    champ.value = enregistre;
+    champ.value = champ.enregistre;
     oublierBrouillon(genre, id);
     avis.remove();
   };
   champ.after(avis);
   return true;
+}
+
+// `envoye` vient d'être enregistré, et `enregistre` est ce que le champ a désormais pour référence.
+// Ce qui a été saisi pendant l'envoi n'est pas parti : il reste en brouillon. Rend vrai si le
+// champ n'a rien reçu de plus.
+function brouillonEnvoye(champ, genre, id, envoye, enregistre = envoye) {
+  champ.enregistre = enregistre;
+  const brouillon = lireBrouillon(genre, id);
+  if (brouillon && brouillon.texte !== envoye) {
+    ecrireBrouillon(genre, id, brouillon.texte, enregistre);
+  } else oublierBrouillon(genre, id);
+  const avis = champ.nextElementSibling;
+  if (avis?.classList.contains('avis-brouillon')) avis.remove();
+  return champ.value === envoye;
 }
 
 $('#bloc-quitter form').addEventListener('submit', oublierLesBrouillons);
@@ -1013,11 +1045,13 @@ async function changerStatutPuisFiche(id, statut) {
 }
 
 async function enregistrerNotes(id, bouton) {
-  const notes = $('textarea', bouton.closest('.fiche')).value;
+  const champ = $('textarea', bouton.closest('.fiche'));
+  const notes = champ.value;
   await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify({ notes }) });
-  oublierBrouillon('notes', id);
+  const complet = brouillonEnvoye(champ, 'notes', id, notes);
   message('Notes enregistrées.');
-  await ouvrirFiche(id);
+  // La saisie a continué pendant l'envoi : redessiner la fiche la couperait.
+  if (complet) await ouvrirFiche(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -1036,6 +1070,7 @@ async function enregistrerNotes(id, bouton) {
 async function preparerCandidature(id, bouton, options = {}) {
   const libelle = bouton.textContent;
   bouton.disabled = true;
+  const champ = options.texte ? $('#texte-etape') : null;
   // Le minuteur de l'affinement (`brancherAffinement`) : un bouton muet passe pour cassé.
   const depart = Date.now();
   const rendreTemps = () => {
@@ -1049,7 +1084,7 @@ async function preparerCandidature(id, bouton, options = {}) {
       body: JSON.stringify(options),
     });
     // L'étape `texte` après un texte collé dit son refus : il reste en brouillon.
-    if (options.texte && r.etape !== 'texte') oublierBrouillon('texte', id);
+    if (champ && r.etape !== 'texte') brouillonEnvoye(champ, 'texte', id, options.texte, '');
     afficherEtape(id, r, options);
     rafraichir();
   } catch (e) {
@@ -1599,9 +1634,10 @@ async function ouvrirDetail(id) {
     if (colle) garderBrouillon(colle, 'texte', id);
 
     $('#enregistrer-notes').onclick = async () => {
-      await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify({ notes: $('#notes').value }) });
-      oublierBrouillon('notes', id);
-      $('#notes + .avis-brouillon')?.remove();
+      const champ = $('#notes');
+      const notes = champ.value;
+      await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify({ notes }) });
+      brouillonEnvoye(champ, 'notes', id, notes);
       message('Notes enregistrées.');
     };
 
@@ -1637,14 +1673,13 @@ async function ouvrirDetail(id) {
     };
 
     $('#btn-coller').onclick = async ev => {
-      const texte = $('#texte-annonce').value;
+      const champ = $('#texte-annonce');
+      const texte = champ.value;
       if (texte.trim().length < 200) { message('Texte trop court pour être exploité.', true); return; }
       ev.target.disabled = true;
       try {
         traiter(await api(`/api/offres/${id}/texte`, { method: 'POST', body: JSON.stringify({ texte }) }));
-        $('#texte-annonce').value = '';
-        oublierBrouillon('texte', id);
-        $('#texte-annonce + .avis-brouillon')?.remove();
+        if (brouillonEnvoye(champ, 'texte', id, texte, '')) champ.value = '';
       } catch (e) { message(e.message, true); }
       finally { ev.target.disabled = false; }
     };
