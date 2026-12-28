@@ -228,12 +228,13 @@ def _intituler(offre_id: int, titre: str, lieu: str = "") -> int:
 @pytest.mark.parametrize(
     "recherche",
     ["Ingénieur", "ingenieur", "INGÉNIEUR", "bale ingénieur", "  python   ingenieur ",
-     "société inventee", "saint louis", "saint-louis", "ingénieur python 100%"],
+     "société inventee", "saint louis", "saint-louis", "ingénieur python 100%",
+     "ingénieur, bâle", "oeuvre", "maître d'œuvre"],
 )
 def test_la_recherche_ignore_accents_casse_et_ordre(connecte, recherche):
     """Chaque mot se cherche seul, dans l'intitulé, l'employeur ou le lieu."""
     voulue = _intituler(_chez("Société inventée", "interessante"),
-                        "Ingénieur Python, 100% à distance", "Bâle / Saint-Louis")
+                        "Ingénieur Python, 100% à distance, Maître d'Œuvre", "Bâle / Saint-Louis")
     _intituler(_chez("Autre employeur", "interessante"), "Testeuse logiciel", "Mulhouse")
     r = connecte.get("/api/offres", params={"recherche": recherche}).json()
     assert _ids(r["offres"]) == {voulue}
@@ -246,6 +247,11 @@ def test_la_recherche_prend_ses_signes_a_la_lettre(connecte, recherche):
     _intituler(_chez("Employeur inventé", "interessante"), "Ingénieur Python", "Mulhouse")
     r = connecte.get("/api/offres", params={"recherche": recherche}).json()
     assert (r["offres"], r["total"]) == ([], 0)
+
+
+def test_une_annonce_entiere_collee_dans_la_recherche_ne_casse_rien(connecte):
+    r = connecte.get("/api/offres", params={"recherche": " ".join(f"mot{n}" for n in range(1500))})
+    assert (r.status_code, r.json()["total"]) == (200, 0)
 
 
 def test_une_recherche_sans_mot_ne_filtre_rien(connecte):

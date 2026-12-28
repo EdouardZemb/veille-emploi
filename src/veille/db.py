@@ -153,13 +153,16 @@ CREATE TABLE IF NOT EXISTS passkeys (
 """
 
 
-# Le trait d'union et l'apostrophe separent deux mots : « saint louis » trouve « Saint-Louis ».
-_LIAISONS = re.compile("[-\u2010-\u2015'\u2019]")
+# Ces signes separent deux mots : « saint louis » trouve « Saint-Louis ».
+_SEPARATEURS = re.compile("[-\u2010-\u2015'\u2019,;:()/]")
+# Une annonce entiere collee dans la recherche depasserait ce que SQLite accepte de clauses.
+MOTS_CHERCHES = 20
 
 
 def cherchable(texte: str | None) -> str:
-    """Le texte tel que la recherche le compare : sans accents, sans casse, ses signes gardes."""
-    return _LIAISONS.sub(" ", plier(texte))
+    """Le texte tel que la recherche le compare : sans accents, sans casse, ses signes gardes.
+    Les minuscules d'abord : `plier` ne deplie que « œ », pas « Œ »."""
+    return _SEPARATEURS.sub(" ", plier((texte or "").lower()))
 
 
 def _connexion() -> sqlite3.Connection:
@@ -574,7 +577,7 @@ def _clauses_offres(
         params.append(f"{source}%")
     # Chaque mot se cherche seul, dans l'intitule, l'employeur ou le lieu. `instr`, pas `LIKE` :
     # « % » et « _ » y sont des signes comme les autres.
-    for mot in cherchable(recherche).split():
+    for mot in list(dict.fromkeys(cherchable(recherche).split()))[:MOTS_CHERCHES]:
         clauses.append(
             "instr(cherchable(titre || ' ' || COALESCE(employeur, '') || ' ' || COALESCE(lieu, '')), ?)"
         )
