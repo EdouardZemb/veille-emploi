@@ -33,16 +33,18 @@ devaient suffire. L'usage montre une quatrième réponse, qui n'est ni un oui ni
 | `candidature_envoyee` | `date_candidature`, `date_relance_due` | le jour même, puis dix jours après l'envoi |
 | `relance_envoyee` | les mêmes | relance dix jours après |
 | `reponse_recue` (« Réponse d'attente ») | `date_candidature`, `date_reprise` | dix jours après |
-| `entretien` | `date_candidature`, `date_entretien` (l'heure est facultative), `date_reprise` | aucune date ; datée, reprise sept jours après |
+| `entretien` | `date_candidature`, `date_entretien` (l'heure est facultative), `date_reprise` | aucune date ; reprise sept jours après l'entretien, ou sept jours plus tard pour en noter la date |
 
 - Changer de statut efface la reprise d'avant : elle ne vaut que pour son état.
 - « À finir » montre d'abord les entretiens à venir, puis ce qui est échu : relance, reprise de
-  contact, entretien sans nouvelles. Une offre « Plus tard » échue revient en tête d'« À voir »,
+  contact, entretien sans nouvelles ou sans date. Une offre « Plus tard » échue revient en tête d'« À voir »,
   quel que soit son score.
 - « Plus tard » reste un seul toucher : son échéance se change ensuite.
 - Une relance envoyée après une réponse d'attente garde `reponse_recue`, que le Bilan compte comme
   une réponse ; seule sa reprise repart.
-- L'API refuse une date impossible ou à plus de deux ans, un envoi dans le futur, une reprise
+- L'entretien qui change de jour déplace sa reprise ; sa date s'efface s'il est reporté sans
+  nouvelle date.
+- L'API refuse une date impossible ou à plus de deux ans d'aujourd'hui, un envoi dans le futur, une reprise
   passée, une relance avant l'envoi et une reprise avant l'entretien.
 
 ## Conséquences

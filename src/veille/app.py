@@ -709,6 +709,7 @@ def api_offre(offre_id: int):
     if not o:
         raise HTTPException(404, "offre inconnue")
     o["etat"] = etats.etat_de(o)
+    o["revenue"] = etats.revenue(o, date.today())
     return o
 
 
@@ -721,6 +722,11 @@ class DatesDuSuivi(BaseModel):
 
     def dates(self) -> dict[str, str]:
         return {c: v for c in suivi.COLONNES if (v := getattr(self, c)) is not None}
+
+    def journaliser(self, offre_id: int) -> None:
+        if dates := self.dates():
+            db.journaliser(offre_id, "dates",
+                           ", ".join(f"{c} {v or 'effacée'}" for c, v in dates.items()))
 
 
 class ChangementStatut(DatesDuSuivi):
@@ -745,6 +751,7 @@ def api_statut(offre_id: int, corps: ChangementStatut):
     except suivi.DateRefusee as refus:
         raise HTTPException(400, str(refus)) from None
     db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal, dates=dates)
+    corps.journaliser(offre_id)
     return {"ok": True, "offre": db.lire_offre(offre_id)}
 
 
@@ -772,8 +779,7 @@ def api_maj(offre_id: int, corps: MiseAJour):
         except suivi.DateRefusee as refus:
             raise HTTPException(400, str(refus)) from None
     db.maj_champs(offre_id, **champs)
-    if demandees:
-        db.journaliser(offre_id, "dates", ", ".join(f"{c} {v}" for c, v in demandees.items()))
+    corps.journaliser(offre_id)
     return {"ok": True}
 
 

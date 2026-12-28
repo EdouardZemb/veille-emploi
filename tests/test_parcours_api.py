@@ -195,7 +195,9 @@ def test_un_entretien_date_est_en_tete_d_a_finir(connecte):
     a_finir = connecte.get("/api/a-faire").json()["a_finir"]
     assert [o["id"] for o in a_finir] == [offre_id, relance]
     assert a_finir[0]["date_entretien"] == f"{_dans(3)}T14:30"
-    assert db.lire_offre(offre_id)["date_reprise"] == _dans(10)
+    offre = db.lire_offre(offre_id)
+    assert offre["date_reprise"] == _dans(10)
+    assert offre["evenements"][-1]["detail"] == f"date_entretien {_dans(3)}T14:30"
 
 
 def test_plus_tard_revient_le_jour_venu_meme_sous_le_seuil(connecte):
@@ -206,6 +208,7 @@ def test_plus_tard_revient_le_jour_venu_meme_sous_le_seuil(connecte):
     d = connecte.get("/api/a-faire").json()
     assert offre_id in _ids(d["a_voir"])
     assert offre_id not in _ids(d["plus_tard"])
+    assert connecte.get(f"/api/offres/{offre_id}").json()["revenue"] is True
 
 
 def test_une_base_d_avant_recoit_les_dates_sans_rien_perdre(connecte):

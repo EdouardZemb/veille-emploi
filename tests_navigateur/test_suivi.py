@@ -156,6 +156,28 @@ def test_un_entretien_se_date_et_se_rappelle(telephone, offre):
     expect(fiche.locator(".ligne-actions")).to_contain_text("à 09:00")
     assert _lire(offre_id)["date_entretien"] == f"{_dans(1)}T09:00"
 
+    # Reporté sans nouvelle date : le jour effacé emporte l'heure.
+    fiche.locator('[data-action="dates"]').click()
+    telephone.get_by_label("Entretien le").fill("")
+    _enregistrer(telephone)
+    expect(fiche.locator(".ligne-actions")).to_contain_text(
+        f"Date d'entretien à noter · Rappel le {_lisible(7)}")
+    assert _lire(offre_id)["date_entretien"] is None
+
+
+def test_un_envoi_lent_ne_part_qu_une_fois_et_laisse_la_fiche_ouverte_depuis(telephone, offre):
+    offre_id, autre = offre("interessante"), offre("candidature_envoyee")
+    retenues: list = []
+    telephone.route(f"**/api/offres/{offre_id}/statut", retenues.append)
+    _fiche(telephone, offre_id).locator('[data-action="envoyee"]').click()
+    telephone.locator('[data-canal="LinkedIn"]').click()
+    expect(telephone.locator('[data-canal="cabinet"]')).to_be_disabled()
+    fiche = _fiche(telephone, autre)
+    assert len(retenues) == 1
+    retenues[0].continue_()
+    expect(telephone.locator(".message", has_text="Statut mis à jour")).to_be_visible()
+    expect(fiche).to_be_visible()
+
 
 def test_un_entretien_sans_date_le_dit_dans_candidatures(telephone, offre):
     offre_id = offre("candidature_envoyee")

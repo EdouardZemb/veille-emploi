@@ -20,7 +20,7 @@ AUJ = date(2026, 12, 28)
                              "date_reprise": None}),
     ("relance_envoyee", {"date_relance_due": "2027-01-07", "date_reprise": None}),
     ("reponse_recue", {"date_reprise": "2027-01-07"}),
-    ("entretien", {"date_entretien": None, "date_reprise": None}),
+    ("entretien", {"date_entretien": None, "date_reprise": "2027-01-04"}),
     ("refus", {"date_reprise": None}),
 ])
 def test_chaque_statut_pose_ses_dates(statut, attendu):
@@ -53,6 +53,22 @@ def test_deplacer_l_entretien_deplace_la_reprise():
     offre = {"date_entretien": "2027-01-05", "date_reprise": "2027-01-12"}
     assert suivi.dates_a_modifier("entretien", {"date_entretien": "2027-01-20"}, offre, AUJ) == {
         "date_entretien": "2027-01-20", "date_reprise": "2027-01-27"}
+
+
+def test_corriger_l_heure_garde_la_reprise_choisie():
+    offre = {"date_entretien": "2027-01-05T14:30", "date_reprise": "2027-01-08"}
+    assert suivi.dates_a_modifier(
+        "entretien", {"date_entretien": "2027-01-05T15:00"}, offre, AUJ) == {
+        "date_entretien": "2027-01-05T15:00"}
+
+
+def test_un_entretien_reporte_sans_date_revient_pour_la_noter():
+    offre = {"date_entretien": "2027-01-05T14:30", "date_reprise": "2027-01-12"}
+    assert suivi.dates_a_modifier("entretien", {"date_entretien": ""}, offre, AUJ) == {
+        "date_entretien": None, "date_reprise": "2027-01-04"}
+    assert suivi.dates_a_modifier(
+        "entretien", {"date_entretien": "", "date_reprise": "2027-01-06"}, offre, AUJ) == {
+        "date_entretien": None, "date_reprise": "2027-01-06"}
 
 
 def test_changer_la_relance_ne_touche_qu_elle():
@@ -111,6 +127,8 @@ def test_une_date_qui_en_contredit_une_autre_est_refusee(statut, demandees, offr
     ("candidature_envoyee", {"date_candidature": "9999-12-31"},
      "La date d'envoi est dans le futur."),
     ("entretien", {"date_entretien": "9999-12-31"}, "La date de l'entretien est trop lointaine."),
+    ("candidature_envoyee", {"date_candidature": "2024-12-27"},
+     "La date d'envoi est trop ancienne."),
     ("a_traiter", {"date_reprise": "2028-12-28"}, "La date de reprise est trop lointaine."),
     ("entretien", {"date_entretien": "2027-01-12", "date_reprise": "2027-01-11"},
      "La date de reprise ne peut pas précéder l'entretien, le 12/01/2027."),
@@ -124,7 +142,7 @@ def test_un_nouveau_statut_refuse_les_memes_dates(statut, demandees, message):
 def test_un_nouvel_entretien_ne_lit_pas_celui_d_avant():
     offre = {"date_entretien": "2027-03-01", "date_reprise": "2027-03-08"}
     assert suivi.dates_du_statut("entretien", {}, offre, AUJ) == {
-        "date_entretien": None, "date_reprise": None}
+        "date_entretien": None, "date_reprise": "2027-01-04"}
 
 
 @pytest.mark.parametrize("statut, demandees, offre", [
@@ -135,6 +153,7 @@ def test_un_nouvel_entretien_ne_lit_pas_celui_d_avant():
     ("entretien", {"date_entretien": "2027-01-12", "date_reprise": "2027-01-12"}, {}),
     ("entretien", {"date_entretien": "2027-01-12T09:00", "date_reprise": "2027-01-12"}, {}),
     ("candidature_envoyee", {"date_relance_due": "2028-12-27"}, {}),
+    ("candidature_envoyee", {"date_candidature": "2024-12-28"}, {}),
     # Une reprise passée ne bloque que si on la redemande.
     ("reponse_recue", {"date_candidature": "2026-12-01"}, {"date_reprise": "2026-12-20"}),
     # Un entretien passé se note après coup.

@@ -59,6 +59,8 @@ def test_un_statut_inconnu_leve(offre):
       "date_reprise": "2026-11-26"}, None),
     ({"statut": "entretien", "date_entretien": "2026-11-13", "date_reprise": "2026-11-20"},
      "apres_entretien"),
+    ({"statut": "entretien", "date_reprise": "2026-11-20"}, "entretien_a_dater"),
+    ({"statut": "entretien", "date_reprise": "2026-11-21"}, None),
 ])
 def test_la_raison_d_a_finir(offre, raison):
     assert etats.raison_a_finir(offre, AUJ) == raison
@@ -97,9 +99,10 @@ def test_a_finir_met_les_echeances_devant():
         _o(6, "entretien", 50, date_entretien="2026-11-21"),
         _o(7, "interessante", 10, dossier_chemin="d"),
         _o(8, "interessante", 95),
+        _o(9, "entretien", 50, date_reprise="2026-11-20"),
     ]
     file = etats.composer_a_faire(offres, 45, AUJ)
-    assert _ids(file["a_finir"]) == [6, 5, 3, 2, 4, 7, 8, 1]
+    assert _ids(file["a_finir"]) == [6, 5, 3, 2, 4, 9, 7, 8, 1]
 
 
 def test_une_plus_tard_echue_revient_en_tete_d_a_voir():
@@ -113,9 +116,17 @@ def test_une_plus_tard_echue_revient_en_tete_d_a_voir():
     ]
     file = etats.composer_a_faire(offres, 45, AUJ, limite_a_voir=2)
     assert _ids(file["a_voir"]) == [4, 2]
+    assert [o["revenue"] for o in file["a_voir"] + file["plus_tard"]] == [True, True, False, False]
     assert file["a_voir_restantes"] == 1
     # Les prochaines à revenir d'abord ; celles d'avant ce lot, sans date, en dernier.
     assert _ids(file["plus_tard"]) == [3, 5]
+
+
+def test_seule_une_plus_tard_est_revenue():
+    echue = {"date_reprise": "2026-11-20"}
+    assert etats.revenue({"statut": "a_traiter", **echue}, AUJ) is True
+    assert etats.revenue({"statut": "reponse_recue", **echue}, AUJ) is False
+    assert etats.revenue({"statut": "a_traiter"}, AUJ) is False
 
 
 def test_les_entretiens_se_trient_par_date():

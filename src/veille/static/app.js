@@ -579,6 +579,8 @@ function datesChangees(formulaire) {
   const heure = champs.find(c => c.type === 'time');
   if (heure) {
     const jour = champs.find(c => c.name === 'date_entretien');
+    // Un jour effacé emporte son heure : l'entretien est reporté sans nouvelle date.
+    if (!jour.value && jour.defaultValue) return { ...dates, date_entretien: '' };
     if (heure.value && !jour.value) throw new Error("Choisis d'abord le jour de l'entretien.");
     if (heure.value !== heure.defaultValue || 'date_entretien' in dates) {
       dates.date_entretien = jour.value + (heure.value ? `T${heure.value}` : '');
@@ -603,7 +605,8 @@ function ouvrirPanneauDates(id, { titre, intro, champs, ecrire, sansDate = null 
   const formulaire = $('#fenetre-contenu .panneau-dates');
   const envoyer = (bouton, geste) => gesteNeuf(bouton, async () => {
     await geste();
-    await rouvrirFiche(id);
+    // Fermée, ou passée à autre chose pendant l'envoi, la fenêtre ne se reprend pas.
+    if (formulaire.isConnected && $('#fenetre').open) await rouvrirFiche(id);
   });
   formulaire.onsubmit = ev => {
     ev.preventDefault();
@@ -658,7 +661,7 @@ async function changerDates(id) {
     reponse_recue: envoi + champDate('date_reprise', 'Reprendre contact le', o.date_reprise),
     entretien: champDate('date_entretien', 'Entretien le', jour)
       + champDate('heure', 'À (facultatif)', heure, 'time')
-      + champDate('date_reprise', 'Sans nouvelles, rappel le', o.date_reprise),
+      + champDate('date_reprise', jour ? 'Sans nouvelles, rappel le' : 'Rappel le', o.date_reprise),
   }[o.statut];
   if (!champs) return;
   ouvrirPanneauDates(id, {
@@ -669,23 +672,18 @@ async function changerDates(id) {
   });
 }
 
-// Remise à plus tard, et son jour est venu : elle se décide comme une offre neuve.
-function revenue(o) {
-  return o.statut === 'a_traiter' && Boolean(o.date_reprise) && o.date_reprise <= dansNJours(0);
-}
-
 // Ce que l'offre attend, daté, au pied de ses actions, avec de quoi le changer.
 function lignesDates(o) {
   const envoi = o.date_candidature ? `Envoyée le ${jourLisible(o.date_candidature)}` : '';
   const reprise = o.date_reprise ? jourLisible(o.date_reprise) : '';
   const textes = {
-    a_traiter: [revenue(o) ? "Tu l'avais remise à plus tard"
+    a_traiter: [o.revenue ? "Tu l'avais remise à plus tard"
       : reprise ? `Revient dans « À voir » le ${reprise}` : 'Sans date de retour'],
     candidature_envoyee: [envoi, relanceAttendue(o) ? `Relance le ${jourLisible(o.date_relance_due)}` : ''],
     relance_envoyee: [envoi, relanceAttendue(o) ? `Relance le ${jourLisible(o.date_relance_due)}` : ''],
     reponse_recue: [envoi, "Réponse d'attente", reprise ? `Reprendre contact le ${reprise}` : ''],
     entretien: [o.date_entretien ? `Entretien le ${jourLisible(o.date_entretien)}` : "Date d'entretien à noter",
-      o.date_entretien && reprise ? `Sans nouvelles, rappel le ${reprise}` : ''],
+      reprise ? `${o.date_entretien ? 'Sans nouvelles, rappel' : 'Rappel'} le ${reprise}` : ''],
   }[o.statut];
   if (!textes) return '';
   return `<span class="menu">${echapper(textes.filter(Boolean).join(' · '))}</span>
@@ -713,11 +711,20 @@ function demanderCanal(id) {
     if (!envoi.value || relance.value !== relance.defaultValue) return;
     relance.defaultValue = dansNJours(10, envoi.value);
   };
-  $$('#fenetre-contenu [data-canal]').forEach(b => {
-    b.onclick = () => gesteNeuf(b, async () => {
-      await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal, datesChangees(formulaire));
-      $('#fenetre').close();
-    });
+  // Un canal touché éteint les autres : un seul envoi. La fenêtre ne se ferme que sur ce panneau.
+  const canaux = $$('#fenetre-contenu [data-canal]');
+  const eteindre = eteints => canaux.forEach(c => { c.disabled = eteints; });
+  canaux.forEach(b => {
+    b.onclick = async () => {
+      eteindre(true);
+      try {
+        await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal, datesChangees(formulaire));
+        if (formulaire.isConnected) $('#fenetre').close();
+      } catch (e) {
+        eteindre(false);
+        message(e.message, true);
+      }
+    };
   });
 }
 
@@ -734,6 +741,7 @@ const RAISONS = {
   a_reprendre: 'Reprendre contact',
   entretien: 'Entretien',
   apres_entretien: "Sans nouvelles depuis l'entretien",
+  entretien_a_dater: "Date d'entretien à noter",
   a_envoyer: 'Dossier prêt à envoyer',
   a_preparer: 'Dossier à préparer',
 };
@@ -804,7 +812,7 @@ function ligneAFinir(o) {
 // et dit quand elle revient ; revenue, elle se décide comme les autres.
 function carteAVoir(o) {
   const n = niveau(o.score);
-  const plusTard = o.statut === 'a_traiter' && !revenue(o);
+  const plusTard = o.statut === 'a_traiter' && !o.revenue;
   const meta = [o.employeur, o.lieu].filter(Boolean)
     .map(x => `<span>${echapper(x)}</span>`).join('');
   const fortes = (o.explication || []).filter(c => c.points > 0)
@@ -817,7 +825,7 @@ function carteAVoir(o) {
       <span class="score ${n}">${echapper(o.score)}</span>
     </div>
     <div class="meta">${meta}</div>
-    ${o.statut === 'a_traiter' && o.date_reprise ? `<p class="retour-prevu">${revenue(o)
+    ${o.statut === 'a_traiter' && o.date_reprise ? `<p class="retour-prevu">${o.revenue
       ? "Tu l'avais remise à plus tard" : `Revient le ${echapper(jourLisible(o.date_reprise))}`}</p>` : ''}
     <div class="etiquettes">${etiquetteSalaire(o)}</div>
     ${contribs ? `<ul class="contribs">${contribs}</ul>` : ''}
@@ -988,7 +996,7 @@ function actionsDeFiche(o) {
       // Remise à plus tard, l'offre perd « Plus tard », comme sa carte.
       // Archivée non plus : le statut changerait, sans que l'offre paraisse dans « Plus tard ».
       return `<button data-action="postuler">Je postule</button>
-        ${(o.statut === 'a_traiter' && !revenue(o)) || o.archivee_le ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
+        ${(o.statut === 'a_traiter' && !o.revenue) || o.archivee_le ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
         <button class="discret" data-action="non">Non</button>
         ${o.archivee_le ? '' : lignesDates(o)}`;
     case 'je_postule':

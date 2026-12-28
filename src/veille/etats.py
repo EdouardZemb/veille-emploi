@@ -35,6 +35,7 @@ EN_COURS: tuple[str, ...] = ("a_voir", "je_postule", "envoyee", "entretien")
 _STATUTS_RELANCABLES = ("candidature_envoyee", "relance_envoyee")
 # Ce qui a une échéance passe devant, chaque groupe par date ; puis les dossiers.
 _ORDRE_RAISON = {"entretien": 0, "relance_due": 1, "a_reprendre": 1, "apres_entretien": 1,
+                 "entretien_a_dater": 1,
                  "a_envoyer": 2, "a_preparer": 3}
 
 
@@ -70,13 +71,20 @@ def a_reprendre(offre: Mapping[str, Any], aujourd_hui: date) -> bool:
     return bool(reprise) and reprise <= aujourd_hui.isoformat()
 
 
+def revenue(offre: Mapping[str, Any], aujourd_hui: date) -> bool:
+    """Remise à plus tard, et son jour est venu : elle se décide comme une offre neuve."""
+    return offre.get("statut") == "a_traiter" and a_reprendre(offre, aujourd_hui)
+
+
 def raison_a_finir(offre: Mapping[str, Any], aujourd_hui: date) -> str | None:
     statut = offre.get("statut")
     if statut == "entretien":
         # Le jour seul compte : un entretien de ce matin reste affiché jusqu'à ce soir.
         if (offre.get("date_entretien") or "") >= aujourd_hui.isoformat():
             return "entretien"
-        return "apres_entretien" if a_reprendre(offre, aujourd_hui) else None
+        if not a_reprendre(offre, aujourd_hui):
+            return None
+        return "apres_entretien" if offre.get("date_entretien") else "entretien_a_dater"
     if statut == "reponse_recue":
         return "a_reprendre" if a_reprendre(offre, aujourd_hui) else None
     if statut in _STATUTS_RELANCABLES:
@@ -138,7 +146,8 @@ def composer_a_faire(
                 continue
             if source["statut"] == "a_traiter":
                 # Le jour venu, elle revient à décider, quel que soit son score.
-                (revenues if a_reprendre(source, aujourd_hui) else plus_tard).append(offre)
+                offre["revenue"] = revenue(source, aujourd_hui)
+                (revenues if offre["revenue"] else plus_tard).append(offre)
             elif _score(source) >= seuil:
                 a_voir.append(offre)
             continue
