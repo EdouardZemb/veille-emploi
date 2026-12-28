@@ -349,6 +349,7 @@ Il porte, de haut en bas :
   et doit recevoir `Camille-Exemple-CV-France.pdf`, jamais `cv.fr.pdf` ;
 - « Tout en un zip », le paquet d'envoi ;
 - « Voir l'annonce › » ;
+- « Modifier la lettre » (voir plus bas) ;
 - « Je l'ai envoyée », « Ajouter un destinataire »
   (« Modifier le destinataire » quand il y en a un, ou quand la lettre et la
   base diffèrent), « Affiner la lettre » et « Régénérer le dossier », qui dit ce
@@ -362,6 +363,7 @@ chaque ouverture, pas seulement au passage qui génère :
   lettre et le zip peuvent ne pas se correspondre ;
 - le paquet d'envoi est vide, ou n'a pas de CV, ou pas de lettre. Un CV se
   reconnaît au mot `cv`, ou `curriculum`, dans le nom de sa pièce (`cv.fr.pdf`) ;
+- le PDF n'a pas encore ta dernière retouche de la lettre ;
 - la lettre est encore le squelette de la configuration, sans aucune de tes
   phrases ; l'avertissement part dès que tu la retouches ou l'affines ;
 - la lettre porte encore des marqueurs à compléter, et combien ;
@@ -407,6 +409,36 @@ demande explicitement, dans *Plus › Documents*.
 
 Les paquets d'une génération précédente sont **supprimés** à chaque
 régénération : un paquet périmé qui traîne est un paquet qui peut partir.
+
+### Modifier la lettre
+
+« Modifier la lettre », sur « Dossier prêt », ouvre les paragraphes que le PDF
+montre, chacun dans sa zone, sans les notes du gabarit. C'est toi qui écris : la
+console n'y ajoute rien.
+
+- Une ligne vide commence un nouveau paragraphe ; un paragraphe vidé disparaît.
+- Chaque passage encore à compléter a son bouton : touche-le, il se sélectionne
+  dans la lettre, et tu tapes par-dessus.
+- « Enregistrer et refaire le PDF » écrit la lettre, puis refait le PDF, le zip
+  d'envoi et le dossier complet, et revient à « Dossier prêt ».
+- Un texte pas encore enregistré se garde sur l'appareil : fermer l'écran ou
+  l'application ne le perd pas, et l'éditeur le reprend, en le disant.
+
+La lettre remplacée reste dans l'historique du dossier, notes du gabarit
+comprises. Si le PDF ne peut pas être refait, ton texte est gardé, et
+« Dossier prêt » le dit jusqu'à ce qu'il le soit : enregistre de nouveau.
+
+Rien de ce que dit le texte n'empêche d'enregistrer. « Dossier prêt » avertit
+d'une lettre vide, d'une affirmation que ta configuration interdit
+(`affirmations_refusees`), et d'une phrase que le PDF prendrait pour une note
+interne, comme « ne pas envoyer » : il s'arrêterait là, sans la suite.
+
+**Régénérer refait la lettre sans tes retouches.** L'écran le dit avant, pour
+« Régénérer le dossier » comme pour le destinataire. Pour changer un nom ou une
+adresse dans une lettre retouchée, modifie la lettre : le reste ne bouge pas.
+« Dossier prêt » cesse alors d'affirmer à qui elle est adressée.
+
+Une candidature envoyée ne se retouche plus.
 
 ### Régénérer sans rien perdre
 

@@ -861,7 +861,7 @@ def _dossier(pieces: list[dict] = PIECES, archive: bool = True, lettre=_MEME,
     return {"nom": "dossier-invente", "pieces": list(pieces), "archive": archive,
             "destinataire": base,
             "destinataire_lettre": dict(base) if lettre is _MEME else lettre,
-            "destinataire_en_rouge": en_rouge, "lettre": lisible,
+            "destinataire_en_rouge": en_rouge, "lettre": lisible, "retouchee": False,
             "avertissements": []}
 
 

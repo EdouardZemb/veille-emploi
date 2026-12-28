@@ -15,7 +15,8 @@ import logging
 import os
 import sqlite3
 import threading
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -28,7 +29,7 @@ from pydantic import BaseModel
 
 from . import (
     auth, config, db, documents, dossier, enrichissement, etats, factice, notifications, passkeys,
-    preparation, reglages, rendu,
+    preparation, reglages, rendu, retouche,
 )
 from .config import CHEMIN_DOSSIERS, CHEMIN_KIT, charger_criteres, recharger
 from .debit import LimiteDebit, cle_client
@@ -574,18 +575,8 @@ def api_appliquer_affinement(offre_id: int):
     # premier affinement, et « retour a la version assemblee » restaurait un
     # texte produit par un modele.
     #
-    # Sauf si l'historique la connait deja : un premier affinement, que rien ne
-    # distingue d'une lettre assemblee sur le disque, y entrerait une seconde
-    # fois sous l'etiquette `assemblee`, et le retour le rendrait. Une copie
-    # `avant-...` ne compte pas : elle ne dit pas ce qu'est la lettre.
-    courante = _lettre.lire(base)
-    texte = (base / "lettre-de-motivation.md").read_text(encoding="utf-8")
-    connue = any(
-        not v.etiquette.startswith("avant-")
-        and _lettre.texte_de_version(base, v.numero) == texte
-        for v in _lettre.versions(base))
-    if not connue:
-        _lettre.historiser(base, courante.etat)
+    # Sauf si l'historique la connait deja (`historiser_si_inconnue`).
+    _lettre.historiser_si_inconnue(base, _lettre.lire(base).etat)
 
     # `lettre-assemblee.md` est garde pour la compatibilite, mais N'EST PLUS
     # ECRASE : il conserve la premiere assemblee, celle que son nom promet.
@@ -641,6 +632,8 @@ def api_annuler_affinement(offre_id: int):
         # du destinataire ne parle pas de lui. Dans le doute, elle part.
         (base / _lettre.NOM_DESTINATAIRE).unlink(missing_ok=True)
     (base / "lettre-de-motivation.md").write_text(contenu, encoding="utf-8")
+    # La lettre rendue n'est plus celle qu'il a retouchee.
+    (base / _lettre.NOM_META).unlink(missing_ok=True)
     _lettre.historiser(base, "assemblee-restauree")
     resultat = _dossier.regenerer_pdf(base)
     db.journaliser(offre_id, "lettre_assemblee_restauree", origine)
@@ -824,28 +817,74 @@ _EN_PREPARATION: set[int] = set()
 _VERROU_PREPARATION = threading.Lock()
 
 
+class PreparationEnCours(RuntimeError):
+    """La préparation de cette offre tourne déjà, ou sa lettre s'enregistre."""
+
+
+@contextmanager
+def _seule_a_ecrire_le_dossier(offre_id: int) -> Iterator[None]:
+    """Une écriture à la fois dans le dossier d'une offre : sa préparation, ou l'enregistrement
+    de sa lettre."""
+    with _VERROU_PREPARATION:
+        if offre_id in _EN_PREPARATION:
+            raise PreparationEnCours
+        _EN_PREPARATION.add(offre_id)
+    try:
+        yield
+    finally:
+        with _VERROU_PREPARATION:
+            _EN_PREPARATION.discard(offre_id)
+
+
 @app.post("/api/offres/{offre_id}/preparer", dependencies=[Depends(auth.exiger_session)])
 def api_preparer(offre_id: int, demande: DemandePreparation):
     """« Je postule » : l'étape suivante de la candidature (`preparation.preparer`)."""
     refus = _refus_sans_configuration_hors_conteneur()
     if refus is not None:
         return refus
-    with _VERROU_PREPARATION:
-        if offre_id in _EN_PREPARATION:
-            return _erreur(409, "preparation_en_cours")
-        _EN_PREPARATION.add(offre_id)
+    return _ecrire_le_dossier(offre_id, lambda: preparation.preparer(
+        offre_id, texte=demande.texte, forcer=demande.forcer, regenerer=demande.regenerer,
+    ))
+
+
+def _ecrire_le_dossier(offre_id: int, geste: Callable[[], preparation.Etape]):
+    """L'étape que rend `geste`, seul à écrire dans le dossier, ou le refus dit en clair."""
     try:
-        etape = preparation.preparer(
-            offre_id, texte=demande.texte, forcer=demande.forcer, regenerer=demande.regenerer,
-        )
+        with _seule_a_ecrire_le_dossier(offre_id):
+            return geste().as_dict()
+    except PreparationEnCours:
+        return _erreur(409, "preparation_en_cours")
     except preparation.OffreInconnue:
         raise HTTPException(404, "offre inconnue") from None
     except preparation.EtatIncompatible:
         return _erreur(409, "etat_incompatible")
-    finally:
-        with _VERROU_PREPARATION:
-            _EN_PREPARATION.discard(offre_id)
-    return etape.as_dict()
+    except retouche.LettreAbsente:
+        raise HTTPException(404, "aucune lettre dans ce dossier") from None
+
+
+class DemandeLettre(BaseModel):
+    texte: str
+
+
+@app.get("/api/offres/{offre_id}/lettre", dependencies=[Depends(auth.exiger_session)])
+def api_ouvrir_lettre(offre_id: int):
+    """La lettre du dossier, telle que l'éditeur la montre (`retouche.ouvrir`)."""
+    try:
+        return retouche.ouvrir(offre_id)
+    except preparation.OffreInconnue:
+        raise HTTPException(404, "offre inconnue") from None
+    except retouche.LettreAbsente:
+        raise HTTPException(404, "aucune lettre dans ce dossier") from None
+
+
+@app.post("/api/offres/{offre_id}/lettre", dependencies=[Depends(auth.exiger_session)])
+def api_enregistrer_lettre(offre_id: int, demande: DemandeLettre):
+    """Enregistre la lettre retouchée et refait le PDF (`retouche.enregistrer`)."""
+    # Le PDF refait porterait le préfixe de l'exemple (`rendu.prefixe()`).
+    refus = _refus_sans_configuration_hors_conteneur()
+    if refus is not None:
+        return refus
+    return _ecrire_le_dossier(offre_id, lambda: retouche.enregistrer(offre_id, demande.texte))
 
 
 @app.get("/api/offres/{offre_id}/lettre/lecture", dependencies=[Depends(auth.exiger_session)])
