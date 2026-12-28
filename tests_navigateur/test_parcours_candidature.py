@@ -223,6 +223,12 @@ def deux_non(parcours):
 
 
 @pytest.fixture(scope="module")
+def a_ecarter(parcours):
+    (offre_id,) = _inventer(["Offre à écarter inventée"], "a-ecarter", "nouveau")
+    return offre_id
+
+
+@pytest.fixture(scope="module")
 def situee(parcours):
     """Une offre à voir, dont chaque test réécrit la source, les dates, le contrat et le texte."""
     (offre_id,) = _inventer(["Offre située inventée"], "situee", "nouveau")
@@ -478,14 +484,65 @@ def test_non_propose_les_motifs_et_ecarte(telephone, parcours):
     expect(telephone.locator(".message.erreur")).to_be_visible()
     assert db.lire_offre(offre_id)["statut"] == "nouveau"
 
-    motif.click()
-    expect(fenetre.locator("textarea")).to_have_value(MOTIF)
-    fenetre.get_by_role("button", name="Écarter", exact=True).click()
+    # Un motif fréquent écarte d'un toucher ; un double toucher n'écrit qu'une fois.
+    motif.dblclick()
     expect(fenetre).to_be_hidden()
     expect(telephone.locator(f'#vue-a-faire [data-id="{offre_id}"]')).to_have_count(0)
     offre = db.lire_offre(offre_id)
     assert offre["statut"] == "ecartee"
     assert offre["motif_ecartement"] == MOTIF
+    assert [e["type"] for e in offre["evenements"]].count("statut:ecartee") == 1
+
+
+@pytest.mark.parametrize("console_attendue", [["500"]])
+def test_non_se_reessaie_apres_un_echec(telephone, parcours, a_ecarter):
+    """Un écartement refusé rend la main, sur le même motif ; un motif écrit garde « Écarter »."""
+    from veille import db
+
+    refus = [True]
+    telephone.route("**/statut", lambda route: route.fulfill(status=500, json={"detail": "Panne inventée"})
+                    if refus and refus.pop() else route.fallback())
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, a_ecarter).locator('[data-action="non"]').click()
+    fenetre = telephone.locator("#fenetre")
+    motif = fenetre.get_by_role("button", name=MOTIF, exact=True)
+    motif.click()
+    expect(telephone.locator(".message.erreur")).to_have_text("Panne inventée")
+    expect(motif).to_be_enabled()
+    fenetre.locator("textarea").fill("motif inventé écrit à la main")
+    assert db.lire_offre(a_ecarter)["statut"] == "nouveau"
+    fenetre.get_by_role("button", name="Écarter", exact=True).click()
+    expect(fenetre).to_be_hidden()
+    assert db.lire_offre(a_ecarter)["motif_ecartement"] == "motif inventé écrit à la main"
+
+
+def test_la_file_montre_dix_cartes_puis_la_suite(telephone, parcours, situee):
+    """Dix cartes, puis dix de plus ; un geste qui recharge la file ne referme pas la suite. Les
+    offres au-delà de la file ne s'annoncent qu'à la fin."""
+    from veille import db
+
+    modele = {**db.lire_offre(situee), "etat": "a_voir"}
+    offres = [{**modele, "id": 880000 + n, "titre": f"Offre de la suite inventée {n}"}
+              for n in range(1, 24)]
+    _servir_a_faire(telephone, {**VIDE, "a_voir": offres, "a_voir_restantes": 5})
+    _ouvrir(telephone, parcours["url"])
+    cartes = telephone.locator("#vue-a-faire .carte-a-voir")
+    suite = telephone.locator(".voir-suite")
+    autres = telephone.get_by_role("button", name="Voir les 5 autres au-dessus du seuil ›")
+    expect(cartes).to_have_count(10)
+    expect(suite).to_have_text("Voir la suite (13)")
+    expect(autres).to_have_count(0)
+    assert suite.bounding_box()["height"] >= DOIGT
+    suite.click()
+    expect(cartes).to_have_count(20)
+    expect(cartes.nth(10).locator(".offre-titre")).to_be_focused()
+    expect(suite).to_have_text("Voir la suite (3)")
+    telephone.evaluate("rafraichir()")
+    expect(cartes).to_have_count(20)
+    suite.click()
+    expect(cartes).to_have_count(23)
+    expect(suite).to_have_count(0)
+    expect(autres).to_be_visible()
 
 
 def test_n_est_plus_en_ligne_archive(telephone, parcours):
@@ -503,7 +560,7 @@ def test_n_est_plus_en_ligne_archive(telephone, parcours):
 
 def test_non_nomme_l_offre_et_ecarte_la_bonne(telephone, parcours, deux_non):
     """« Non » sur une offre, puis sur une autre, et les motifs fréquents qui arrivent dans le
-    désordre : le panneau nomme la seconde, et « Écarter » écarte la seconde. Chaque réponse
+    désordre : le panneau nomme la seconde, et son motif écarte la seconde. Chaque réponse
     porte un motif à elle, pour savoir laquelle a rempli le panneau."""
     from veille import db
 
@@ -533,8 +590,6 @@ def test_non_nomme_l_offre_et_ecarte_la_bonne(telephone, parcours, deux_non):
         retenues[0].fulfill(**motifs("motif inventé de la première"))
 
     fenetre.get_by_role("button", name="motif inventé de la seconde").click()
-    expect(fenetre.locator("textarea")).to_have_value("motif inventé de la seconde")
-    fenetre.get_by_role("button", name="Écarter", exact=True).click()
     expect(fenetre).to_be_hidden()
     assert db.lire_offre(seconde)["statut"] == "ecartee"
     assert db.lire_offre(seconde)["motif_ecartement"] == "motif inventé de la seconde"

@@ -135,6 +135,7 @@ button.offre-titre:hover{text-decoration:underline}
 .repere{font-size:.78rem;font-weight:600;color:var(--accent)}
 .raison{font-size:.74rem;font-weight:650;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}
 .raison.relance_due{color:var(--moyen)}
+.voir-suite{width:100%;min-height:44px;margin-top:10px}
 .vers-toutes{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:8px}
 .vers-toutes button{min-height:44px;padding:0 4px;background:none;color:var(--accent);font-weight:500}
 details.plus-tard{margin-top:22px}

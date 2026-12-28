@@ -731,44 +731,15 @@ function liensVersToutes(d) {
     `<button data-vers-toutes>${echapper(t)}</button>`).join('')}</div>`;
 }
 
+// Dix cartes tiennent en quelques écrans ; « Voir la suite » en montre dix de plus. Le nombre
+// montré vaut jusqu'au rechargement de la page : un geste sur une carte ne referme pas la suite.
+const PAS_DE_LA_FILE = 10;
+let cartesMontrees = PAS_DE_LA_FILE;
+
 async function chargerAFaire() {
   const cible = $('#contenu-a-faire');
   try {
-    const d = await api('/api/a-faire');
-    const seuil = echapper(d.seuil);
-    // Un rechargement après un geste ne referme pas « Plus tard ».
-    const plusTardOuvert = Boolean($('details.plus-tard', cible)?.open);
-    let html;
-    if (!d.a_finir.length && !d.a_voir.length && !d.plus_tard.length) {
-      html = `<p class="resume">Rien à faire pour l'instant : aucune offre au-dessus du seuil de ${seuil}.</p>`
-        + liensVersToutes(d);
-    } else {
-      html = '';
-      if (d.a_finir.length) {
-        html += `<h2 class="titre-groupe">À finir</h2>
-          <div class="liste">${d.a_finir.map(ligneAFinir).join('')}</div>`;
-      }
-      html += '<h2 class="titre-groupe">À voir</h2>';
-      html += d.a_voir.length
-        ? `<div class="liste">${d.a_voir.map(carteAVoir).join('')}</div>`
-        : `<p class="resume">Aucune offre au-dessus du seuil de ${seuil}.</p>`;
-      html += liensVersToutes(d);
-      if (d.plus_tard.length) {
-        html += `<details class="plus-tard"${plusTardOuvert ? ' open' : ''}>
-          <summary>Plus tard (${d.plus_tard.length})</summary>
-          <div class="liste">${d.plus_tard.map(carteAVoir).join('')}</div></details>`;
-      }
-    }
-    cible.innerHTML = html;
-    // L'état « À voir », les autres filtres vidés : il ramène aussi les « Plus tard » et les
-    // offres au-dessus du seuil (décision 3 du plan du lot 3, réponse 25).
-    $$('[data-vers-toutes]', cible).forEach(b => {
-      b.onclick = () => {
-        viderFiltres();
-        $('#f-etat').value = 'a_voir';
-        afficherVue('offres');
-      };
-    });
+    dessinerAFaire(cible, await api('/api/a-faire'));
   } catch (e) {
     message(e.message, true);
     if (!cible.children.length) {
@@ -777,15 +748,64 @@ async function chargerAFaire() {
   }
 }
 
+function dessinerAFaire(cible, d) {
+  const seuil = echapper(d.seuil);
+  // Un rechargement après un geste ne referme pas « Plus tard ».
+  const plusTardOuvert = Boolean($('details.plus-tard', cible)?.open);
+  let html;
+  if (!d.a_finir.length && !d.a_voir.length && !d.plus_tard.length) {
+    html = `<p class="resume">Rien à faire pour l'instant : aucune offre au-dessus du seuil de ${seuil}.</p>`
+      + liensVersToutes(d);
+  } else {
+    html = '';
+    if (d.a_finir.length) {
+      html += `<h2 class="titre-groupe">À finir</h2>
+        <div class="liste">${d.a_finir.map(ligneAFinir).join('')}</div>`;
+    }
+    html += '<h2 class="titre-groupe">À voir</h2>';
+    html += d.a_voir.length
+      ? `<div class="liste">${d.a_voir.slice(0, cartesMontrees).map(carteAVoir).join('')}</div>`
+      : `<p class="resume">Aucune offre au-dessus du seuil de ${seuil}.</p>`;
+    const suite = d.a_voir.length - cartesMontrees;
+    if (suite > 0) html += `<button class="discret voir-suite">Voir la suite (${suite})</button>`;
+    // Les offres au-delà de la file ne s'annoncent qu'une fois la file entière à l'écran.
+    html += liensVersToutes(suite > 0 ? { ...d, a_voir_restantes: 0 } : d);
+    if (d.plus_tard.length) {
+      html += `<details class="plus-tard"${plusTardOuvert ? ' open' : ''}>
+        <summary>Plus tard (${d.plus_tard.length})</summary>
+        <div class="liste">${d.plus_tard.map(carteAVoir).join('')}</div></details>`;
+    }
+  }
+  cible.innerHTML = html;
+  // L'état « À voir », les autres filtres vidés : il ramène aussi les « Plus tard » et les
+  // offres au-dessus du seuil (décision 3 du plan du lot 3, réponse 25).
+  $$('[data-vers-toutes]', cible).forEach(b => {
+    b.onclick = () => {
+      viderFiltres();
+      $('#f-etat').value = 'a_voir';
+      afficherVue('offres');
+    };
+  });
+  const voirSuite = $('.voir-suite', cible);
+  if (voirSuite) voirSuite.onclick = () => {
+    const premiere = cartesMontrees;
+    cartesMontrees += PAS_DE_LA_FILE;
+    dessinerAFaire(cible, d);
+    // Le bouton touché a disparu : le curseur passe à la première carte neuve, sans défiler.
+    $$('.carte-a-voir .offre-titre', cible)[premiere].focus({ preventScroll: true });
+  };
+}
+
 // « Non » : le motif reste obligatoire, c'est lui qui dit ce que le score rate. Les plus
-// fréquents se choisissent d'un toucher. Une annonce disparue s'archive, sans motif.
-// Le panneau s'ouvre tout de suite, au nom de l'offre : rien ne le lie à une autre offre
+// fréquents écartent d'un toucher ; un motif écrit attend « Écarter ». Une annonce disparue
+// s'archive, sans motif. Le panneau s'ouvre tout de suite, au nom de l'offre : rien ne le lie à une autre offre
 // touchée pendant que les motifs fréquents arrivent.
 function demanderNon(id, titre) {
   $('#fenetre-contenu').innerHTML = `
     <h2>Pourquoi non ?</h2>
     <p class="titre-panneau">${echapper(titre)}</p>
-    <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.</p>
+    <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.
+      Toucher un motif déjà donné écarte l'offre.</p>
     <div class="motifs" data-pour="${Number(id)}"></div>
     <textarea id="motif-non" placeholder="Ou écris-le : trop junior, stack sans rapport…"></textarea>
     <div class="actions">
@@ -795,15 +815,25 @@ function demanderNon(id, titre) {
     </div>`;
   const fenetre = $('#fenetre');
   ouvrirFenetre();
-  remplirMotifs(id);
+  // Un seul écartement à la fois, quel que soit le bouton : deux motifs touchés de suite
+  // n'écriraient que le second.
+  let enCours = false;
+  const ecarter = (bouton, motif) => {
+    if (enCours) return;
+    enCours = true;
+    gesteNeuf(bouton, async () => {
+      try {
+        await changerStatut(id, 'ecartee', motif);
+        fenetre.close();
+      } finally { enCours = false; }
+    });
+  };
+  remplirMotifs(id, ecarter);
   $('#btn-annuler-non').onclick = () => fenetre.close();
   $('#btn-ecarter-non').onclick = ev => {
     const motif = $('#motif-non').value.trim();
     if (!motif) { message('Un motif est nécessaire.', true); return; }
-    gesteNeuf(ev.currentTarget, async () => {
-      await changerStatut(id, 'ecartee', motif);
-      fenetre.close();
-    });
+    ecarter(ev.currentTarget, motif);
   };
   $('#btn-plus-en-ligne').onclick = ev => gesteNeuf(ev.currentTarget, async () => {
     await constater(id, false);
@@ -813,7 +843,7 @@ function demanderNon(id, titre) {
 
 // Les motifs fréquents ne vont qu'au panneau de leur offre, s'il est encore affiché : un
 // « Non » touché entre-temps sur une autre offre a pris sa place.
-async function remplirMotifs(id) {
+async function remplirMotifs(id, ecarter) {
   let motifs;
   try { motifs = (await api('/api/motifs?limite=6')).motifs || []; }
   catch (e) { return; /* sans les motifs fréquents, le champ libre suffit */ }
@@ -822,7 +852,7 @@ async function remplirMotifs(id) {
   zone.innerHTML = motifs.map(m =>
     `<button class="discret" data-motif="${echapper(m)}">${echapper(m)}</button>`).join('');
   $$('[data-motif]', zone).forEach(b => {
-    b.onclick = () => { $('#motif-non').value = b.dataset.motif; };
+    b.onclick = () => ecarter(b, b.dataset.motif);
   });
 }
 
