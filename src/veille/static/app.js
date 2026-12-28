@@ -766,10 +766,7 @@ function dessinerAFaire(cible, d) {
     html += d.a_voir.length
       ? `<div class="liste">${d.a_voir.slice(0, cartesMontrees).map(carteAVoir).join('')}</div>`
       : `<p class="resume">Aucune offre au-dessus du seuil de ${seuil}.</p>`;
-    const suite = d.a_voir.length - cartesMontrees;
-    if (suite > 0) html += `<button class="discret voir-suite">Voir la suite (${suite})</button>`;
-    // Les offres au-delà de la file ne s'annoncent qu'une fois la file entière à l'écran.
-    html += liensVersToutes(suite > 0 ? { ...d, a_voir_restantes: 0 } : d);
+    html += `<div class="pied-de-la-file">${piedDeLaFile(d)}</div>`;
     if (d.plus_tard.length) {
       html += `<details class="plus-tard"${plusTardOuvert ? ' open' : ''}>
         <summary>Plus tard (${d.plus_tard.length})</summary>
@@ -777,6 +774,18 @@ function dessinerAFaire(cible, d) {
     }
   }
   cible.innerHTML = html;
+  brancherPiedDeLaFile(cible, d);
+}
+
+// « Voir la suite », ou, une fois la file entière à l'écran, les offres qu'elle ne porte pas.
+function piedDeLaFile(d) {
+  const suite = d.a_voir.length - cartesMontrees;
+  return suite > 0
+    ? `<button class="discret voir-suite">Voir la suite (${suite})</button>${liensVersToutes({ ...d, a_voir_restantes: 0 })}`
+    : liensVersToutes(d);
+}
+
+function brancherPiedDeLaFile(cible, d) {
   // L'état « À voir », les autres filtres vidés : il ramène aussi les « Plus tard » et les
   // offres au-dessus du seuil (décision 3 du plan du lot 3, réponse 25).
   $$('[data-vers-toutes]', cible).forEach(b => {
@@ -788,11 +797,16 @@ function dessinerAFaire(cible, d) {
   });
   const voirSuite = $('.voir-suite', cible);
   if (voirSuite) voirSuite.onclick = () => {
-    const premiere = cartesMontrees;
+    // Les cartes neuves s'ajoutent, celles d'avant ne se redessinent pas : un geste en cours sur
+    // l'une d'elles garde son bouton éteint.
+    const neuves = d.a_voir.slice(cartesMontrees, cartesMontrees + PAS_DE_LA_FILE);
     cartesMontrees += PAS_DE_LA_FILE;
-    dessinerAFaire(cible, d);
+    const pied = $('.pied-de-la-file', cible);
+    pied.previousElementSibling.insertAdjacentHTML('beforeend', neuves.map(carteAVoir).join(''));
+    pied.innerHTML = piedDeLaFile(d);
+    brancherPiedDeLaFile(cible, d);
     // Le bouton touché a disparu : le curseur passe à la première carte neuve, sans défiler.
-    $$('.carte-a-voir .offre-titre', cible)[premiere].focus({ preventScroll: true });
+    $(`.carte-a-voir[data-id="${Number(neuves[0].id)}"] .offre-titre`, cible).focus({ preventScroll: true });
   };
 }
 
@@ -815,19 +829,21 @@ function demanderNon(id, titre) {
     </div>`;
   const fenetre = $('#fenetre');
   ouvrirFenetre();
-  // Un seul écartement à la fois, quel que soit le bouton : deux motifs touchés de suite
-  // n'écriraient que le second.
+  // Un seul geste à la fois, quel que soit le bouton : deux touchés de suite écriraient tous les
+  // deux. Sa fin ne ferme que ce panneau : un autre a pu prendre sa place entre-temps.
+  const panneau = $('#fenetre-contenu .motifs');
   let enCours = false;
-  const ecarter = (bouton, motif) => {
+  const unSeul = (bouton, geste) => {
     if (enCours) return;
     enCours = true;
     gesteNeuf(bouton, async () => {
       try {
-        await changerStatut(id, 'ecartee', motif);
-        fenetre.close();
+        await geste();
+        if (panneau.isConnected) fenetre.close();
       } finally { enCours = false; }
     });
   };
+  const ecarter = (bouton, motif) => unSeul(bouton, () => changerStatut(id, 'ecartee', motif));
   remplirMotifs(id, ecarter);
   $('#btn-annuler-non').onclick = () => fenetre.close();
   $('#btn-ecarter-non').onclick = ev => {
@@ -835,14 +851,15 @@ function demanderNon(id, titre) {
     if (!motif) { message('Un motif est nécessaire.', true); return; }
     ecarter(ev.currentTarget, motif);
   };
-  $('#btn-plus-en-ligne').onclick = ev => gesteNeuf(ev.currentTarget, async () => {
-    await constater(id, false);
-    fenetre.close();
-  });
+  $('#btn-plus-en-ligne').onclick = ev => unSeul(ev.currentTarget, () => constater(id, false));
 }
 
 // Les motifs fréquents ne vont qu'au panneau de leur offre, s'il est encore affiché : un
-// « Non » touché entre-temps sur une autre offre a pris sa place.
+// « Non » touché entre-temps sur une autre offre a pris sa place. Ils arrivent après le panneau et
+// le décalent : ils restent éteints un instant, sans quoi un toucher qui visait le champ écarterait
+// l'offre avec un motif au hasard.
+const DELAI_DES_MOTIFS_MS = 600;
+
 async function remplirMotifs(id, ecarter) {
   let motifs;
   try { motifs = (await api('/api/motifs?limite=6')).motifs || []; }
@@ -850,10 +867,10 @@ async function remplirMotifs(id, ecarter) {
   const zone = $(`#fenetre-contenu .motifs[data-pour="${Number(id)}"]`);
   if (!zone || !$('#fenetre').open) return;
   zone.innerHTML = motifs.map(m =>
-    `<button class="discret" data-motif="${echapper(m)}">${echapper(m)}</button>`).join('');
-  $$('[data-motif]', zone).forEach(b => {
-    b.onclick = () => ecarter(b, b.dataset.motif);
-  });
+    `<button class="discret" data-motif="${echapper(m)}" disabled>${echapper(m)}</button>`).join('');
+  const boutons = $$('[data-motif]', zone);
+  boutons.forEach(b => { b.onclick = () => ecarter(b, b.dataset.motif); });
+  setTimeout(() => boutons.forEach(b => { b.disabled = false; }), DELAI_DES_MOTIFS_MS);
 }
 
 // Les pastilles (décision 9 du plan du lot 3) : l'onglet « Plus » et la ligne « Mes
@@ -946,7 +963,7 @@ function blocArchivee(o) {
 // (`brancherAnnonce`). Un extrait se dit : ce qui élimine l'offre peut être dans le reste.
 function blocAnnonce(o) {
   const texte = String(o.description || '').trim();
-  const incomplet = o.donnees_partielles || !texte;
+  const incomplet = o.extrait || !texte;
   const note = texte ? "Ce n'est qu'un extrait : lis l'annonce entière avant de postuler."
     : "Aucun texte n'est enregistré pour cette offre.";
   return `<section class="annonce">
@@ -1017,9 +1034,12 @@ function contenuFiche(o) {
   </div>`;
 }
 
-async function ouvrirFiche(id) {
+// `siLibre` : la fiche d'une notification ne prend pas la place d'une fenêtre ouverte pendant
+// qu'elle se chargeait.
+async function ouvrirFiche(id, { siLibre = false } = {}) {
   const o = await api(`/api/offres/${id}`);
   const fenetre = $('#fenetre');
+  if (siLibre && fenetre.open) return;
   const contenu = $('#fenetre-contenu');
   // Rouverte sur la même offre, après un geste, elle garde ouverts les volets qu'on avait ouverts.
   const avant = fenetre.open ? $('.fiche', contenu) : null;
@@ -2783,6 +2803,6 @@ if (entreeChargee && entreeChargee.vue) {
   atoutFiltre = atoutDemande;
   afficherVue(etatDemande || atoutDemande ? 'offres' : 'a-faire');
   if (Number.isInteger(offreDemandee) && offreDemandee > 0) {
-    ouvrirFiche(offreDemandee).catch(e => message(e.message, true));
+    ouvrirFiche(offreDemandee, { siLibre: true }).catch(e => message(e.message, true));
   }
 }

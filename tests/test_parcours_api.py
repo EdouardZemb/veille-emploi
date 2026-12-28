@@ -157,6 +157,23 @@ _TOUS_LES_STATUTS = (
 )
 
 
+@pytest.mark.parametrize("champs, extrait", [
+    ({"source": "france_travail", "description": "x" * 400}, False),
+    ({"source": "france_travail", "description": "x" * 399}, True),
+    ({"source": "france_travail", "description": "x" * 900, "donnees_partielles": 1}, True),
+    # Un mail de 400 caractères et plus n'est pas marqué partiel, et n'est pourtant pas l'annonce.
+    ({"source": "mail:indeed", "description": "x" * 600}, True),
+    ({"source": "mail:indeed", "description": "x" * 600, "enrichi_le": "2026-12-01"}, False),
+    ({"source": None, "description": "x" * 400}, False),
+])
+def test_l_offre_dit_si_son_texte_n_est_qu_un_extrait(connecte, champs, extrait):
+    offre_id = _offre()
+    with db.connexion() as cx:
+        for champ, valeur in {"donnees_partielles": 0, **champs}.items():
+            cx.execute(f"UPDATE offres SET {champ} = ? WHERE id = ?", (valeur, offre_id))
+    assert connecte.get(f"/api/offres/{offre_id}").json()["extrait"] is extrait
+
+
 def _une_offre_par_statut() -> dict[str, int]:
     return {
         s: _offre(s, motif="motif inventé" if s in ("ecartee", "refus") else None)

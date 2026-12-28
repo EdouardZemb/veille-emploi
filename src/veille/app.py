@@ -726,6 +726,10 @@ def api_offre(offre_id: int):
     if not o:
         raise HTTPException(404, "offre inconnue")
     o["etat"] = etats.etat_de(o)
+    # La regle de la preparation, et le texte d'un mail, qui n'est jamais l'annonce entiere :
+    # au-dela de 400 caracteres, la collecte ne le marque pas partiel.
+    o["extrait"] = preparation.est_un_extrait(o) or (
+        (o["source"] or "").startswith("mail:") and not o["enrichi_le"])
     return o
 
 

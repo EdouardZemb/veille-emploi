@@ -229,6 +229,11 @@ def a_ecarter(parcours):
 
 
 @pytest.fixture(scope="module")
+def deux_gestes(parcours):
+    return _inventer(["Offre inventée du geste, une", "Offre inventée du geste, deux"], "geste", "nouveau")
+
+
+@pytest.fixture(scope="module")
 def situee(parcours):
     """Une offre à voir, dont chaque test réécrit la source, les dates, le contrat et le texte."""
     (offre_id,) = _inventer(["Offre située inventée"], "situee", "nouveau")
@@ -406,7 +411,7 @@ def test_la_carte_et_la_fiche_situent_l_offre(telephone, parcours, situee, champ
 def test_la_fiche_montre_l_annonce_et_la_replie(telephone, parcours, situee):
     """Le texte entier sous les actions, coupé, puis déplié d'un toucher ; un geste qui rouvre la
     fiche le laisse déplié. Le texte d'une annonce ne s'interprète pas."""
-    _dater(situee, donnees_partielles=0, description="Début inventé <b>brut</b>.\n\n\n\n"
+    _dater(situee, donnees_partielles=0, source="arbeitnow", description="Début inventé <b>brut</b>.\n\n\n\n"
            + "Une ligne inventée de l'annonce.\n" * 40 + "Fin inventée.")
     _ouvrir(telephone, parcours["url"])
     _carte(telephone, situee).locator('[data-action="fiche"]').click()
@@ -438,7 +443,7 @@ def test_la_fiche_montre_l_annonce_et_la_replie(telephone, parcours, situee):
 ])
 def test_la_fiche_dit_quand_l_annonce_est_incomplete(telephone, parcours, situee, description, note):
     """Un texte court n'a pas de « Lire la suite » ; un extrait mène à l'écran qui le complète."""
-    _dater(situee, donnees_partielles=1, description=description)
+    _dater(situee, donnees_partielles=1, source="arbeitnow", description=description)
     _ouvrir(telephone, parcours["url"])
     _carte(telephone, situee).locator('[data-action="fiche"]').click()
     annonce = telephone.locator("#fenetre .annonce")
@@ -514,6 +519,110 @@ def test_non_se_reessaie_apres_un_echec(telephone, parcours, a_ecarter):
     fenetre.get_by_role("button", name="Écarter", exact=True).click()
     expect(fenetre).to_be_hidden()
     assert db.lire_offre(a_ecarter)["motif_ecartement"] == "motif inventé écrit à la main"
+
+
+def _retenir(page, motif: str) -> list:
+    """Les requêtes que le test libère lui-même, dans leur ordre d'arrivée."""
+    retenues: list = []
+    page.route(motif, lambda route: retenues.append(route))
+    return retenues
+
+
+def _attendre(page, retenues: list, nombre: int = 1) -> None:
+    for _ in range(100):
+        if len(retenues) >= nombre:
+            return
+        page.wait_for_timeout(20)
+    raise AssertionError(f"{len(retenues)} requête(s) sur {nombre}")
+
+
+def test_un_seul_geste_a_la_fois_dans_non(telephone, parcours, deux_gestes):
+    """Deux motifs touchés de suite, puis « N'est plus en ligne » : seul le premier part. Sa réponse,
+    arrivée quand « Non » est ouvert sur une autre offre, ne ferme pas ce panneau-là."""
+    premiere, seconde = deux_gestes
+    telephone.route("**/api/motifs*", lambda route: route.fulfill(
+        json={"motifs": ["motif inventé un", "motif inventé deux"]}))
+    statuts = _retenir(telephone, "**/statut")
+    constats = _retenir(telephone, "**/constat*")
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, premiere).locator('[data-action="non"]').click()
+    fenetre = telephone.locator("#fenetre")
+    fenetre.get_by_role("button", name="motif inventé un").click()
+    fenetre.get_by_role("button", name="motif inventé deux").click()
+    fenetre.get_by_role("button", name="N'est plus en ligne").click()
+    _attendre(telephone, statuts)
+    fenetre.get_by_role("button", name="Annuler").click()
+    _carte(telephone, seconde).locator('[data-action="non"]').click()
+    fenetre.locator("textarea").fill("motif en cours de frappe")
+    assert statuts[0].request.post_data_json["motif"] == "motif inventé un"
+    with telephone.expect_response("**/api/a-faire"):
+        statuts[0].continue_()
+    expect(telephone.locator(f'#vue-a-faire [data-id="{premiere}"]')).to_have_count(0)
+    expect(fenetre.locator("textarea")).to_have_value("motif en cours de frappe")
+    expect(fenetre).to_be_visible()
+    assert (len(statuts), len(constats)) == (1, 0)
+
+
+def test_les_motifs_arrives_apres_coup_n_ecartent_pas_aussitot(telephone, parcours, situee):
+    """Les motifs décalent le panneau en arrivant : le toucher qui visait le champ ne compte pas."""
+    motifs = _retenir(telephone, "**/api/motifs*")
+    statuts = _retenir(telephone, "**/statut")
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, situee).locator('[data-action="non"]').click()
+    _attendre(telephone, motifs)
+    # Le toucher part dans la tâche même où le bouton paraît.
+    telephone.evaluate("""() => new MutationObserver((_, o) => {
+        const b = document.querySelector('[data-motif]');
+        if (b) { o.disconnect(); b.click(); window.touche = true; }
+    }).observe(document.querySelector('.motifs'), { childList: true })""")
+    motifs[0].fulfill(json={"motifs": ["motif inventé tardif"]})
+    telephone.wait_for_function("window.touche")
+    expect(telephone.locator("[data-motif]")).to_be_enabled()
+    assert statuts == []
+
+
+def test_voir_la_suite_ne_rallume_pas_un_geste_en_cours(telephone, parcours, situee):
+    """Les cartes déjà à l'écran ne se redessinent pas : « Je postule » reste éteint pendant sa
+    préparation, et ne part pas deux fois."""
+    from veille import db
+
+    modele = {**db.lire_offre(situee), "etat": "a_voir"}
+    _servir_a_faire(telephone, {**VIDE, "a_voir": [{**modele, "id": 880000 + n} for n in range(1, 13)]})
+    preparations = _retenir(telephone, "**/preparer")
+    _ouvrir(telephone, parcours["url"])
+    postuler = _carte(telephone, 880001).locator('[data-action="postuler"]')
+    postuler.click()
+    _attendre(telephone, preparations)
+    telephone.locator(".voir-suite").click()
+    expect(telephone.locator("#vue-a-faire .carte-a-voir")).to_have_count(12)
+    expect(postuler).to_be_disabled()
+    expect(postuler).to_contain_text("Préparation…")
+
+
+def test_la_fiche_d_une_notification_ne_remplace_pas_une_fenetre(telephone, parcours, situee):
+    """Pendant qu'elle se charge, « Non » s'est ouvert sur une autre offre : la saisie reste."""
+    fiches = _retenir(telephone, f"**/api/offres/{situee}")
+    _ouvrir(telephone, parcours["url"], f"/?offre={situee}")
+    _carte(telephone, parcours["temoin"]).locator('[data-action="non"]').click()
+    champ = telephone.locator("#motif-non")
+    champ.fill("motif en cours de frappe")
+    _attendre(telephone, fiches)
+    with telephone.expect_response(f"**/api/offres/{situee}"):
+        fiches[0].continue_()
+    telephone.wait_for_timeout(100)
+    expect(champ).to_have_value("motif en cours de frappe")
+    expect(champ).to_be_visible()
+
+
+def test_une_source_et_un_contrat_longs_ne_debordent_pas(telephone, parcours, situee):
+    _dater(situee, source=f"rss:{LONG}", type_contrat=LONG)
+    _ouvrir(telephone, parcours["url"])
+    carte = _carte(telephone, situee)
+    expect(carte).to_be_visible()
+    assert telephone.evaluate("document.documentElement.scrollWidth") <= TELEPHONE["viewport"]["width"]
+    carte.locator('[data-action="fiche"]').click()
+    expect(telephone.locator("#fenetre .fiche")).to_be_visible()
+    assert telephone.eval_on_selector("#fenetre", "f => f.scrollWidth <= f.clientWidth")
 
 
 def test_la_file_montre_dix_cartes_puis_la_suite(telephone, parcours, situee):
