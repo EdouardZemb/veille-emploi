@@ -1713,7 +1713,8 @@ const REGENERER_EFFACE = "Tu as retouché cette lettre : régénérer la refait 
 // régénère la lettre. Affiner la lettre ne régénère rien. « Régénérer le dossier » est toujours
 // là : discret quand le paquet existe (un texte d'annonce collé depuis, par exemple), il dit
 // alors ce qu'il remplace, et se confirme ; sans paquet d'envoi lisible (un dossier ancien, un
-// paquet tronqué), ni pièce ni zip, et il prend la place du zip et régénère aussitôt.
+// paquet tronqué), ni pièce ni zip, et il prend la place du zip et régénère aussitôt, sauf sur
+// une lettre retouchée, où il prévient et se confirme.
 //
 // Le destinataire montré est celui de la lettre, d'après la note que chaque génération laisse
 // (`destinataire_lettre`) : la base peut en porter un autre, enregistré depuis sans régénérer,
@@ -1798,12 +1799,9 @@ function afficherDossierPret(id, r) {
   suivreRedaction(id);
   const modifier = $('#btn-modifier-lettre');
   if (modifier) modifier.onclick = () => gesteNeuf(modifier, () => ouvrirEditeur(id));
-  const regenerer = $('#btn-regenerer');
-  if (regenerer) regenerer.onclick = () => preparerCandidature(id, regenerer, { regenerer: true });
   // Chaque bouton s'efface devant ce qu'il montre : le bloc porte son propre titre.
-  const refaire = $('#btn-regenerer-pret');
-  if (refaire) refaire.onclick = () => {
-    refaire.hidden = true;
+  const confirmer = bouton => {
+    bouton.hidden = true;
     $('#zone-regenerer').innerHTML = `<div class="bloc">
       <h3>Régénérer le dossier</h3>
       <p class="resume menu">La lettre et les pièces se refont d'après l'offre et ton kit
@@ -1816,6 +1814,11 @@ function afficherDossierPret(id, r) {
     const oui = $('#btn-regenerer-oui');
     oui.onclick = () => preparerCandidature(id, oui, { regenerer: true });
   };
+  const refaire = $('#btn-regenerer-pret');
+  if (refaire) refaire.onclick = () => confirmer(refaire);
+  const regenerer = $('#btn-regenerer');
+  if (regenerer) regenerer.onclick = () => (d.retouchee ? confirmer(regenerer)
+    : preparerCandidature(id, regenerer, { regenerer: true }));
   $('#btn-destinataire-pret').onclick = ev => {
     ev.currentTarget.hidden = true;
     // Une lettre reprise de sa main ne se régénère pas pour un nom : il s'y met, et il relit.
