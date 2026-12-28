@@ -270,8 +270,8 @@ class Disponibilite:
 def disponible() -> Disponibilite:
     if not os.environ.get(VARIABLE_CLE, "").strip():
         return Disponibilite(False, (
-            "Aucune clé d'accès à Claude : pose ANTHROPIC_API_KEY dans les secrets de la console. "
-            "En attendant, la lettre est assemblée depuis ton gabarit."))
+            "Claude ne peut pas rédiger ta lettre : il manque ANTHROPIC_API_KEY dans les secrets de la "
+            "console. La lettre en place reste, et tu peux la modifier."))
     return Disponibilite(True)
 
 

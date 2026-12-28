@@ -1863,7 +1863,7 @@ function afficherDossierPret(id, r) {
     <div class="actions ligne-actions">
       <button id="btn-envoyee-pret">Je l'ai envoyée</button>
       <button class="discret" id="btn-destinataire-pret">${qui.length || ecart ? 'Modifier le destinataire' : 'Ajouter un destinataire'}</button>
-      <button class="discret" id="btn-affiner-pret">Affiner la lettre</button>
+      <button class="discret" id="btn-affiner-pret" hidden>Affiner la lettre</button>
       ${d.archive ? '<button class="discret" id="btn-regenerer-pret">Régénérer le dossier</button>' : ''}
     </div>
     <div id="zone-regenerer"></div>
@@ -1909,7 +1909,10 @@ function afficherDossierPret(id, r) {
       remplace);
     brancherDestinataire(id, bouton => preparerCandidature(id, bouton, { regenerer: true }));
   };
-  $('#btn-affiner-pret').onclick = async ev => {
+  // Absent là où l'affinement ne peut pas servir : la rédaction, au-dessus, dit déjà si Claude manque.
+  const affiner = $('#btn-affiner-pret');
+  etatAffinement().then(e => { affiner.hidden = !e.possible; });
+  affiner.onclick = async ev => {
     ev.currentTarget.hidden = true;
     $('#zone-affinement').innerHTML = await blocAffinement(id);
     brancherAffinement(id);
@@ -2022,7 +2025,7 @@ function blocRedaction(r) {
   }
   return r.possible
     ? `<div class="bloc"><p class="resume menu">${echapper(r.ce_qui_part)}</p>${rediger('Rédiger avec Claude')}</div>`
-    : `<p class="menu">Lettre assemblée depuis ton gabarit. ${echapper(r.raison)}</p>`;
+    : `<p class="menu">${echapper(r.raison)}</p>`;
 }
 
 // ---------------------------------------------------------------------------

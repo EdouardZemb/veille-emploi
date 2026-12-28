@@ -626,7 +626,8 @@ référence, elle, disparaît de la lettre.
 
 ## L'affinement — un bouton, jamais une étape
 
-Sur « Dossier prêt », « Affiner la lettre » l'ouvre, sans rien régénérer.
+Sur « Dossier prêt », « Affiner la lettre » l'ouvre, sans rien régénérer. Le bouton
+ne paraît que là où l'affinement est installé.
 
 ### Ce qu'il réutilise
 
