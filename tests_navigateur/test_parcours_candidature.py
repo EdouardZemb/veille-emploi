@@ -1111,6 +1111,36 @@ def test_mince_propose_de_coller_le_texte_ou_de_generer(telephone, parcours, fic
     assert corps == [{}, {}, {"forcer": True}]
 
 
+def test_dossier_pret_suit_la_redaction_et_montre_d_ou_vient_chaque_paragraphe(
+        telephone, parcours, fiches):
+    """« Dossier prêt » suit la rédaction par Claude jusqu'au brouillon (ADR-0004), sans geste."""
+    acces = {"possible": True, "raison": "", "ce_qui_part": "Ce qui part, inventé."}
+    etats = [
+        {**acces, "etat": "en_cours"},
+        {**acces, "etat": "prete", "message": "Brouillon inventé prêt.",
+         "paragraphes": [{"texte": "J'écris des <b>tests</b> inventés.",
+                          "sources": [{"piece": "cv.fr.pdf", "extrait": "tests inventés du CV"}]}],
+         "manques": ["Une exigence inventée"], "de_l_annonce": ["Outil inventé"]},
+    ]
+    offre_id = fiches["mince"]
+    _simuler_preparation(telephone, offre_id, [
+        _etape("pret", url=ANNONCE, genere=True, dossier=_dossier())])
+    telephone.route(f"**/api/offres/{offre_id}/redaction", lambda route: route.fulfill(
+        status=200, content_type="application/json",
+        body=json.dumps(etats.pop(0) if len(etats) > 1 else etats[0], ensure_ascii=False)))
+    _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
+    zone = telephone.locator("#zone-redaction")
+    expect(zone).to_contain_text("Claude rédige ta lettre")
+    expect(zone).to_contain_text("Brouillon inventé prêt.")
+    expect(zone).to_contain_text("Une exigence inventée")
+    expect(zone).to_contain_text("Outil inventé")
+    zone.locator("summary").click()
+    # Le texte du modèle s'affiche tel quel, jamais en HTML.
+    expect(zone).to_contain_text("J'écris des <b>tests</b> inventés.")
+    expect(zone).to_contain_text("D'après cv.fr.pdf : « tests inventés du CV »")
+    expect(zone.get_by_role("button", name="Demander un autre brouillon")).to_be_visible()
+
+
 def test_un_echec_propose_de_reessayer(telephone, parcours, fiches):
     """La cause de l'échec, et « Réessayer » avec les mêmes options, le texte collé compris ;
     l'offre reste « Je postule » (ADR-0003, § 5)."""

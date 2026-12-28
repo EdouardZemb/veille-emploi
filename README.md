@@ -7,7 +7,7 @@ Console de recherche d'emploi : collecte, score explicable, candidature, pilotag
 Chercher un emploi, c'est lire chaque jour des dizaines d'annonces venues de partout, pour en garder quelques-unes.
 La console ingère ce que les sites envoient (API officielles, flux RSS, alertes mail), et donne à chaque offre un score dont l'explication est le calcul.
 Elle prépare le dossier de candidature, rappelle les relances, et mesure ce que rapporte chaque source.
-Elle ne parcourt jamais LinkedIn, ni un site qui l'interdit, et n'invente aucune prose dans une candidature ([les limites](docs/LIMITES.md)).
+Elle ne parcourt jamais LinkedIn, ni un site qui l'interdit, et n'invente aucun fait dans une candidature ([les limites](docs/LIMITES.md)).
 Le code tourne par défaut sur [`exemple/`](exemple/), une personne inventée ; une instance réelle vit dans un dépôt de données à part, privé.
 
 L'état du projet est dans [CLAUDE.md](CLAUDE.md#état), les versions dans [les publications](https://github.com/EdouardZemb/veille-emploi/releases).

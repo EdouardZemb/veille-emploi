@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from . import (
     auth, config, db, documents, dossier, enrichissement, etats, factice, notifications, passkeys,
-    preparation, reglages, rendu,
+    preparation, redaction, reglages, rendu,
 )
 from .config import CHEMIN_DOSSIERS, CHEMIN_KIT, charger_criteres, recharger
 from .debit import LimiteDebit, cle_client
@@ -845,7 +845,30 @@ def api_preparer(offre_id: int, demande: DemandePreparation):
     finally:
         with _VERROU_PREPARATION:
             _EN_PREPARATION.discard(offre_id)
+    if etape.genere:
+        # Le dossier est rendu avec la lettre assemblée ; le brouillon de Claude la remplace ensuite.
+        redaction.lancer(offre_id)
     return etape.as_dict()
+
+
+@app.get("/api/offres/{offre_id}/redaction", dependencies=[Depends(auth.exiger_session)])
+def api_redaction(offre_id: int):
+    """Où en est la rédaction de la lettre ; `etat` vide si elle n'a jamais été demandée."""
+    offre = db.lire_offre(offre_id)
+    base = dossier.chemin_du_dossier(offre) if offre else None
+    etat = redaction.lire_etat(base) if base is not None else None
+    acces = redaction.disponible()
+    return {"possible": acces.possible, "raison": acces.raison,
+            "ce_qui_part": redaction.CE_QUI_PART, **(etat or {"etat": ""})}
+
+
+@app.post("/api/offres/{offre_id}/redaction", dependencies=[Depends(auth.exiger_session)])
+def api_rediger(offre_id: int):
+    """« Rédiger avec Claude » : relance la rédaction sur un dossier prêt."""
+    refus = _refus_sans_configuration_hors_conteneur()
+    if refus is not None:
+        return refus
+    return redaction.lancer(offre_id)
 
 
 @app.get("/api/offres/{offre_id}/dossier/archive", dependencies=[Depends(auth.exiger_session)])

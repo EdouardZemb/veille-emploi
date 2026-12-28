@@ -18,6 +18,8 @@ dependencies = [
     "pywebpush>=2.0",             # notifications push web
     "cryptography>=43.0",         # generation des cles VAPID
     "webauthn>=3.0,<4",           # passkeys : les ceremonies WebAuthn
+    "anthropic>=2.25,<3",         # la redaction de la lettre (ADR-0004)
+    "pypdf>=7.4",                 # le texte du CV, source des faits de la lettre
 ]
 
 [project.optional-dependencies]

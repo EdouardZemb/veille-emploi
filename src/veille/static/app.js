@@ -1121,6 +1121,7 @@ function afficherDossierPret(id, r) {
   montrerEtape(`${avertissementsEtape(r)}
     <h2>Dossier prêt</h2>
     ${provisoire}
+    <div id="zone-redaction" aria-live="polite"></div>
     ${adressee}
     ${reference}
     ${pieces}
@@ -1136,6 +1137,7 @@ function afficherDossierPret(id, r) {
     <div id="zone-destinataire"></div>
     <div id="zone-affinement"></div>`);
   $('#btn-envoyee-pret').onclick = () => demanderCanal(id);
+  suivreRedaction(id);
   const regenerer = $('#btn-regenerer');
   if (regenerer) regenerer.onclick = () => preparerCandidature(id, regenerer, { regenerer: true });
   // Chaque bouton s'efface devant ce qu'il montre : le bloc porte son propre titre.
@@ -1162,6 +1164,82 @@ function afficherDossierPret(id, r) {
     $('#zone-affinement').innerHTML = await blocAffinement(id);
     brancherAffinement(id);
   };
+}
+
+// ---------------------------------------------------------------------------
+// La rédaction par Claude (ADR-0004)
+//
+// Le serveur travaille en arrière-plan : fermer l'écran n'arrête rien, et le rouvrir reprend
+// où elle en est. La zone suit l'état toutes les trois secondes tant qu'elle est à l'écran.
+// Le brouillon prêt remplace la lettre ; chaque paragraphe montre d'où il vient.
+// ---------------------------------------------------------------------------
+
+async function suivreRedaction(id) {
+  const zone = $('#zone-redaction');
+  if (!zone) return;
+  let r;
+  try { r = await api(`/api/offres/${Number(id)}/redaction`); }
+  catch (e) {
+    zone.innerHTML = `<p class="menu">La rédaction ne répond pas : ${echapper(e.message)}</p>`;
+    return;
+  }
+  if (!zone.isConnected) return;
+  zone.innerHTML = blocRedaction(r);
+  const lancer = $('#btn-rediger', zone);
+  if (lancer) lancer.onclick = async () => {
+    lancer.disabled = true;
+    try {
+      const suite = await api(`/api/offres/${Number(id)}/redaction`, { method: 'POST' });
+      if (suite.etat !== 'en_cours' && suite.message) message(suite.message, true);
+    } catch (e) { message(e.message, true); }
+    if (zone.isConnected) suivreRedaction(id);
+  };
+  const garder = $('#btn-garder-brouillon', zone);
+  if (garder) garder.onclick = async () => {
+    garder.disabled = true;
+    try {
+      await api(`/api/offres/${Number(id)}/affiner/appliquer`, { method: 'POST' });
+      message('Le brouillon de Claude est ta lettre. L\'ancienne est dans l\'historique.');
+      garder.remove();
+    } catch (e) { message(e.message, true); garder.disabled = false; }
+  };
+  if (r.etat === 'en_cours') {
+    setTimeout(() => { if (zone.isConnected) suivreRedaction(id); }, 3000);
+  }
+}
+
+function blocRedaction(r) {
+  const liste = (titre, lignes) => (lignes || []).length
+    ? `<p class="resume"><b>${titre}</b></p><ul>${lignes.map(l => `<li>${echapper(l)}</li>`).join('')}</ul>` : '';
+  const rediger = libelle => r.possible
+    ? `<div class="actions"><button class="discret" id="btn-rediger">${libelle}</button></div>` : '';
+  if (r.etat === 'en_cours') {
+    return `<p class="avert"><b>Claude rédige ta lettre.</b><br>Compte une à quatre minutes. Tu peux
+      fermer cet écran : le brouillon t'attendra ici.</p>`;
+  }
+  if (r.etat === 'prete' || r.etat === 'a_part') {
+    const annonce = (r.de_l_annonce || []).length
+      ? `<p class="avert">Repris de l'annonce, absent de ton CV : <b>${r.de_l_annonce.map(echapper).join(', ')}</b>.
+          Vérifie que la lettre ne te les prête pas.</p>` : '';
+    const paragraphes = (r.paragraphes || []).map(p => `<p>${echapper(p.texte)}</p>
+      ${p.sources.length ? `<p class="menu">D'après ${p.sources.map(s =>
+        `${echapper(s.piece)} : « ${echapper(s.extrait)} »`).join(' ; ')}</p>` : ''}`).join('');
+    return `<div class="bloc"><p class="avert bonne">${echapper(r.message)}</p>
+      ${annonce}
+      <details class="explication"><summary>Lire le brouillon, et d'où vient chaque paragraphe</summary>
+        ${paragraphes}</details>
+      ${liste("Ce que l'annonce demande et que ton CV ne montre pas", r.manques)}
+      ${r.etat === 'a_part' ? '<div class="actions"><button id="btn-garder-brouillon">Prendre le brouillon de Claude</button></div>' : ''}
+      ${rediger('Demander un autre brouillon')}</div>`;
+  }
+  if (r.etat === 'refusee' || r.etat === 'echec') {
+    return `<div class="bloc"><p class="avert">${echapper(r.message)}</p>
+      ${liste('Ce qui l\'a fait refuser', r.refus)}
+      ${rediger('Réessayer avec Claude')}</div>`;
+  }
+  return r.possible
+    ? `<div class="bloc"><p class="resume menu">${echapper(r.ce_qui_part)}</p>${rediger('Rédiger avec Claude')}</div>`
+    : `<p class="menu">Lettre assemblée depuis ton gabarit. ${echapper(r.raison)}</p>`;
 }
 
 // ---------------------------------------------------------------------------
