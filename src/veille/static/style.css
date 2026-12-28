@@ -211,6 +211,13 @@ details.plus-tard > .liste{margin-top:6px}
 .ligne-actions a:hover{background:var(--trait)}
 .libelle-reponse,.ligne-actions .menu{flex-basis:100%}
 .libelle-reponse{color:var(--doux);font-size:.85rem;margin-top:4px}
+.retour-prevu{margin:4px 0 0;color:var(--doux);font-size:.82rem}
+#fenetre-contenu .resume{overflow-wrap:anywhere}
+/* Les dates du suivi : un champ par ligne, au doigt. */
+.panneau-dates{display:flex;flex-direction:column;gap:10px;margin:10px 0}
+.champ-date{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
+.champ-date input{min-height:44px;min-width:150px;color-scheme:dark}
+.panneau-dates button,dialog [data-canal]{min-height:44px}
 .ligne-actions .motif{margin:0;color:var(--doux);font-size:.88rem}
 /* L'annonce se lit dans la fiche : huit lignes, puis « Lire la suite » (`brancherAnnonce`, app.js). */
 .fiche .annonce{margin-top:16px}

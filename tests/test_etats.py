@@ -47,6 +47,20 @@ def test_un_statut_inconnu_leve(offre):
     ({"statut": "interessante", "dossier_chemin": None}, "a_preparer"),
     ({"statut": "nouveau"}, None),
     ({"statut": "entretien"}, None),
+    # Une réponse d'attente revient au jour choisi, jamais par l'ancienne date de relance.
+    ({"statut": "reponse_recue", "date_reprise": "2026-11-20"}, "a_reprendre"),
+    ({"statut": "reponse_recue", "date_reprise": "2026-11-21"}, None),
+    ({"statut": "candidature_envoyee", "date_reprise": "2026-11-01"}, None),
+    # Un entretien reste affiché tout son jour ; passé, il se tait jusqu'à sa reprise.
+    ({"statut": "entretien", "date_entretien": "2026-12-05T10:00"}, "entretien"),
+    ({"statut": "entretien", "date_entretien": "2026-11-20"}, "entretien"),
+    ({"statut": "entretien", "date_entretien": "2026-11-20T09:00"}, "entretien"),
+    ({"statut": "entretien", "date_entretien": "2026-11-19T09:00",
+      "date_reprise": "2026-11-26"}, None),
+    ({"statut": "entretien", "date_entretien": "2026-11-13", "date_reprise": "2026-11-20"},
+     "apres_entretien"),
+    ({"statut": "entretien", "date_reprise": "2026-11-20"}, "entretien_a_dater"),
+    ({"statut": "entretien", "date_reprise": "2026-11-21"}, None),
 ])
 def test_la_raison_d_a_finir(offre, raison):
     assert etats.raison_a_finir(offre, AUJ) == raison
@@ -73,6 +87,58 @@ def test_la_file_compose_ses_trois_groupes():
     assert all("etat" in o for g in ("a_finir", "a_voir", "plus_tard") for o in file[g])
     assert [o["raison"] for o in file["a_finir"]] == [
         "relance_due", "relance_due", "a_envoyer", "a_preparer"]
+
+
+def test_a_finir_met_les_echeances_devant():
+    offres = [
+        _o(1, "interessante", 90),
+        _o(2, "candidature_envoyee", 90, date_relance_due="2026-11-18"),
+        _o(3, "reponse_recue", 50, date_reprise="2026-11-17"),
+        _o(4, "entretien", 50, date_entretien="2026-11-10", date_reprise="2026-11-19"),
+        _o(5, "entretien", 90, date_entretien="2026-11-25T09:00"),
+        _o(6, "entretien", 50, date_entretien="2026-11-21"),
+        _o(7, "interessante", 10, dossier_chemin="d"),
+        _o(8, "interessante", 95),
+        _o(9, "entretien", 50, date_reprise="2026-11-20"),
+    ]
+    file = etats.composer_a_faire(offres, 45, AUJ)
+    assert _ids(file["a_finir"]) == [6, 5, 3, 2, 4, 9, 7, 8, 1]
+
+
+def test_une_plus_tard_echue_revient_en_tete_d_a_voir():
+    offres = [
+        _o(1, "nouveau", 99),
+        _o(2, "a_traiter", 10, date_reprise="2026-11-20"),
+        _o(3, "a_traiter", 90, date_reprise="2026-11-21"),
+        _o(4, "a_traiter", 20, date_reprise="2026-11-18"),
+        _o(5, "a_traiter", 95),
+        _o(6, "a_traiter", 80, date_reprise="2026-11-01", archivee_le="2026-11-10"),
+    ]
+    file = etats.composer_a_faire(offres, 45, AUJ, limite_a_voir=2)
+    assert _ids(file["a_voir"]) == [4, 2]
+    assert [o["revenue"] for o in file["a_voir"] + file["plus_tard"]] == [True, True, False, False]
+    assert file["a_voir_restantes"] == 1
+    # Les prochaines à revenir d'abord ; celles d'avant ce lot, sans date, en dernier.
+    assert _ids(file["plus_tard"]) == [3, 5]
+
+
+def test_seule_une_plus_tard_est_revenue():
+    echue = {"date_reprise": "2026-11-20"}
+    assert etats.revenue({"statut": "a_traiter", **echue}, AUJ) is True
+    assert etats.revenue({"statut": "reponse_recue", **echue}, AUJ) is False
+    assert etats.revenue({"statut": "a_traiter"}, AUJ) is False
+
+
+def test_les_entretiens_se_trient_par_date():
+    offres = [_o(1, "entretien", 90), _o(2, "entretien", 10, date_entretien="2026-12-02"),
+              _o(3, "entretien", 10, date_entretien="2026-12-01T09:00")]
+    assert _ids(etats.grouper_candidatures(offres)["entretien"]) == [3, 2, 1]
+
+
+def test_une_reponse_d_attente_se_trie_par_sa_reprise():
+    offres = [_o(1, "candidature_envoyee", date_relance_due="2026-11-25"),
+              _o(2, "reponse_recue", date_relance_due="2026-11-01", date_reprise="2026-11-28")]
+    assert _ids(etats.grouper_candidatures(offres)["envoyee"]) == [1, 2]
 
 
 def test_le_seuil_est_inclus():

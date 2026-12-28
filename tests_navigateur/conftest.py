@@ -99,3 +99,22 @@ def appareil(navigateur):
         },
     )
     return page
+
+
+@pytest.fixture
+def console_attendue() -> list[str]:
+    """Les erreurs de console qu'un test attend : aucune, sauf s'il en ajoute."""
+    return []
+
+
+@pytest.fixture
+def telephone(navigateur, serveur, console_attendue):
+    """La console au téléphone, « À faire » affiché. Un fichier qui a besoin d'un autre état la redéfinit."""
+    from playwright.sync_api import expect
+
+    from .test_cibles_tactiles import page_au_telephone
+
+    with page_au_telephone(navigateur, serveur, console_attendue) as page:
+        page.goto(serveur)
+        expect(page.locator("#contenu-a-faire")).not_to_be_empty()
+        yield page

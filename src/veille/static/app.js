@@ -149,6 +149,21 @@ function instantLisible(iso) {
   return `${jour} à ${heure}`;
 }
 
+// Une date de la base, « 2027-01-12 » ou « 2027-01-12T14:30 », sans fuseau : « 12/01/2027 » ou
+// « 12/01/2027 à 14:30 ». Une autre forme se montre telle quelle.
+function jourLisible(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?$/.exec(iso || '');
+  return m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` à ${m[4]}` : ''}` : String(iso ?? '');
+}
+
+// Le jour de cet appareil, `jours` plus tard, à la forme de la base.
+function dansNJours(jours, depart = '') {
+  const d = depart ? new Date(`${depart}T12:00`) : new Date();
+  d.setDate(d.getDate() + jours);
+  const deux = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
+}
+
 // Le salaire publié, ou son absence : la carte d'une offre et celle de « À voir ».
 function etiquetteSalaire(o) {
   if (!o.salaire_min && !o.salaire_max) {
@@ -678,10 +693,10 @@ const GESTES = {
   candidature_envoyee: 'Notée comme envoyée.',
 };
 
-async function changerStatut(id, statut, motif, canal) {
+async function changerStatut(id, statut, motif, canal, dates = {}) {
   const { avant, apres } = await api(`/api/offres/${id}/statut`, {
     method: 'POST',
-    body: JSON.stringify({ statut, motif, canal }),
+    body: JSON.stringify({ statut, motif, canal, ...dates }),
   });
   message(GESTES[statut] || 'Statut mis à jour.', false,
           { libelle: 'Annuler', geste: () => annulerStatut(id, apres, avant) });
@@ -699,21 +714,175 @@ async function annulerStatut(id, apres, avant) {
   if ($('#fenetre').open && $(`#fenetre-contenu .fiche[data-id="${Number(id)}"]`)) await ouvrirFiche(id);
 }
 
+// ---------------------------------------------------------------------------
+// Les dates du suivi (ADR-0004)
+//
+// Une date non touchée ne part pas : le serveur pose son défaut, à son heure à lui. Un
+// téléphone en avance d'un jour ne se voit donc pas refuser un envoi « dans le futur ».
+// ---------------------------------------------------------------------------
+
+function champDate(nom, libelle, valeur, type = 'date') {
+  return `<label class="champ-date"><span>${libelle}</span>
+    <input type="${type}" name="${nom}" value="${echapper(valeur || '')}"></label>`;
+}
+
+// Les dates changées, à la forme de l'API. L'heure s'ajoute au jour de l'entretien ; seule,
+// elle ne dit rien.
+function datesChangees(formulaire) {
+  const champs = $$('input[name]', formulaire);
+  const incomplet = champs.find(c => !c.validity.valid);
+  if (incomplet) throw new Error('Une date ou une heure est incomplète.');
+  const dates = {};
+  champs.filter(c => c.type === 'date' && c.value !== c.defaultValue)
+    .forEach(c => { dates[c.name] = c.value; });
+  const heure = champs.find(c => c.type === 'time');
+  if (heure) {
+    const jour = champs.find(c => c.name === 'date_entretien');
+    // Un jour effacé emporte son heure : l'entretien est reporté sans nouvelle date.
+    if (!jour.value && jour.defaultValue) return { ...dates, date_entretien: '' };
+    if (heure.value && !jour.value) throw new Error("Choisis d'abord le jour de l'entretien.");
+    if (heure.value !== heure.defaultValue || 'date_entretien' in dates) {
+      dates.date_entretien = jour.value + (heure.value ? `T${heure.value}` : '');
+    }
+  }
+  return dates;
+}
+
+// Un panneau de dates : ses champs, son bouton, et ce qu'il écrit. `ecrire` reçoit les dates
+// changées. Un refus laisse le panneau ouvert, avec ce qu'on y a mis ; écrit, il rend la fiche.
+// `sansDate`, s'il est donné, écrit sans rien lire.
+function ouvrirPanneauDates(id, { titre, intro, champs, ecrire, sansDate = null }) {
+  $('#fenetre-contenu').innerHTML = `
+    <h2>${titre}</h2>
+    <p class="resume">${intro}</p>
+    <form class="panneau-dates" novalidate>
+      ${champs}
+      <div class="actions"><button type="submit">Enregistrer</button>
+        ${sansDate ? '<button type="button" class="discret" data-sans-date>Pas encore de date</button>' : ''}</div>
+    </form>`;
+  ouvrirFenetre();
+  const formulaire = $('#fenetre-contenu .panneau-dates');
+  const envoyer = (bouton, geste) => gesteNeuf(bouton, async () => {
+    await geste();
+    // Fermée, ou passée à autre chose pendant l'envoi, la fenêtre ne se reprend pas.
+    if (formulaire.isConnected && $('#fenetre').open) await rouvrirFiche(id);
+  });
+  formulaire.onsubmit = ev => {
+    ev.preventDefault();
+    envoyer($('[type="submit"]', formulaire), () => ecrire(datesChangees(formulaire)));
+  };
+  const second = $('[data-sans-date]', formulaire);
+  if (second) second.onclick = () => envoyer(second, sansDate);
+}
+
+async function enregistrerDates(id, dates) {
+  if (Object.keys(dates).length) {
+    await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify(dates) });
+    message('Dates enregistrées.');
+    rafraichir();
+  }
+}
+
+// « Réponse d'attente » : ils ont répondu, sans dire oui ni non.
+function noterAttente(id) {
+  ouvrirPanneauDates(id, {
+    titre: "Réponse d'attente",
+    intro: "Ils t'ont répondu d'attendre. L'offre reviendra dans « À faire » au jour choisi.",
+    champs: champDate('date_reprise', 'Reprendre contact le', dansNJours(10)),
+    ecrire: dates => changerStatut(id, 'reponse_recue', null, null, dates),
+  });
+}
+
+function noterEntretien(id) {
+  ouvrirPanneauDates(id, {
+    titre: 'Entretien',
+    intro: "Quand a-t-il lieu ? « À faire » te le rappellera.",
+    champs: champDate('date_entretien', 'Le', '') + champDate('heure', 'À (facultatif)', '', 'time'),
+    sansDate: () => changerStatut(id, 'entretien'),
+    ecrire: dates => {
+      if (!dates.date_entretien) {
+        throw new Error('Choisis un jour, ou touche « Pas encore de date ».');
+      }
+      return changerStatut(id, 'entretien', null, null, dates);
+    },
+  });
+}
+
+// Les dates d'une offre, selon son statut : celles que `suivi.py` y admet.
+async function changerDates(id) {
+  const o = await api(`/api/offres/${id}`);
+  const [jour, heure] = (o.date_entretien || '').split('T');
+  const envoi = champDate('date_candidature', 'Envoyée le', o.date_candidature);
+  const champs = {
+    a_traiter: champDate('date_reprise', 'Me la remontrer le', o.date_reprise),
+    candidature_envoyee: envoi + champDate('date_relance_due', 'Relancer le', o.date_relance_due),
+    relance_envoyee: envoi + champDate('date_relance_due', 'Relancer le', o.date_relance_due),
+    reponse_recue: envoi + champDate('date_reprise', 'Reprendre contact le', o.date_reprise),
+    entretien: champDate('date_entretien', 'Entretien le', jour)
+      + champDate('heure', 'À (facultatif)', heure, 'time')
+      + champDate('date_reprise', jour ? 'Sans nouvelles, rappel le' : 'Rappel le', o.date_reprise),
+  }[o.statut];
+  if (!champs) return;
+  ouvrirPanneauDates(id, {
+    titre: 'Changer les dates',
+    intro: echapper(o.titre),
+    champs,
+    ecrire: dates => enregistrerDates(id, dates),
+  });
+}
+
+// Ce que l'offre attend, daté, au pied de ses actions, avec de quoi le changer.
+function lignesDates(o) {
+  const envoi = o.date_candidature ? `Envoyée le ${jourLisible(o.date_candidature)}` : '';
+  const reprise = o.date_reprise ? jourLisible(o.date_reprise) : '';
+  const textes = {
+    a_traiter: [o.revenue ? "Tu l'avais remise à plus tard"
+      : reprise ? `Revient dans « À voir » le ${reprise}` : 'Sans date de retour'],
+    candidature_envoyee: [envoi, relanceAttendue(o) ? `Relance le ${jourLisible(o.date_relance_due)}` : ''],
+    relance_envoyee: [envoi, relanceAttendue(o) ? `Relance le ${jourLisible(o.date_relance_due)}` : ''],
+    reponse_recue: [envoi, "Réponse d'attente", reprise ? `Reprendre contact le ${reprise}` : ''],
+    entretien: [o.date_entretien ? `Entretien le ${jourLisible(o.date_entretien)}` : "Date d'entretien à noter",
+      reprise ? `${o.date_entretien ? 'Sans nouvelles, rappel' : 'Rappel'} le ${reprise}` : ''],
+  }[o.statut];
+  if (!textes) return '';
+  return `<span class="menu">${echapper(textes.filter(Boolean).join(' · '))}</span>
+    <button class="discret" data-action="dates">Changer les dates</button>`;
+}
+
 function demanderCanal(id) {
   $('#fenetre-contenu').innerHTML = `
-    <h2>Candidature envoyee</h2>
-    <p class="resume">Par quel canal ? C'est ce qui permettra de savoir lesquels repondent.
-    La relance sera programmee dans 10 jours.</p>
+    <h2>Candidature envoyée</h2>
+    <form class="panneau-dates" novalidate>
+      ${champDate('date_candidature', 'Envoyée le', dansNJours(0))}
+      ${champDate('date_relance_due', 'Relancer le', dansNJours(10))}
+    </form>
+    <p class="resume">Par quel canal ? C'est ce qui permettra de savoir lesquels répondent.</p>
     <div class="actions">
       ${['site employeur', 'LinkedIn', 'mail direct', 'cabinet', 'cooptation', 'autre']
         .map(c => `<button class="discret" data-canal="${c}">${c}</button>`).join('')}
     </div>`;
   ouvrirFenetre();
-  $$('#fenetre-contenu [data-canal]').forEach(b => {
+  const formulaire = $('#fenetre-contenu .panneau-dates');
+  formulaire.onsubmit = ev => ev.preventDefault();
+  // La relance suit la date d'envoi, tant qu'on ne l'a pas choisie.
+  const { date_candidature: envoi, date_relance_due: relance } = formulaire.elements;
+  envoi.onchange = () => {
+    if (!envoi.value || relance.value !== relance.defaultValue) return;
+    relance.defaultValue = dansNJours(10, envoi.value);
+  };
+  // Un canal touché éteint les autres : un seul envoi. La fenêtre ne se ferme que sur ce panneau.
+  const canaux = $$('#fenetre-contenu [data-canal]');
+  const eteindre = eteints => canaux.forEach(c => { c.disabled = eteints; });
+  canaux.forEach(b => {
     b.onclick = async () => {
-      $('#fenetre').close();
-      try { await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal); }
-      catch (e) { message(e.message, true); }
+      eteindre(true);
+      try {
+        await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal, datesChangees(formulaire));
+        if (formulaire.isConnected) $('#fenetre').close();
+      } catch (e) {
+        eteindre(false);
+        message(e.message, true);
+      }
     };
   });
 }
@@ -817,6 +986,10 @@ $('#bloc-quitter form').addEventListener('submit', oublierLesSaisies);
 
 const RAISONS = {
   relance_due: 'Relance due',
+  a_reprendre: 'Reprendre contact',
+  entretien: 'Entretien',
+  apres_entretien: "Sans nouvelles depuis l'entretien",
+  entretien_a_dater: "Date d'entretien à noter",
   a_envoyer: 'Dossier prêt à envoyer',
   a_preparer: 'Dossier à préparer',
 };
@@ -867,18 +1040,27 @@ function gesteNeuf(bouton, geste) {
   geste().catch(e => { bouton.disabled = false; message(e.message, true); });
 }
 
+// L'entretien à venir se dit avec son jour : c'est ce qu'on vient y lire.
+function raisonLisible(o) {
+  if (o.raison !== 'entretien') return RAISONS[o.raison] || o.raison;
+  const [jour, heure] = o.date_entretien.split('T');
+  const proche = { [dansNJours(0)]: "aujourd'hui", [dansNJours(1)]: 'demain' }[jour];
+  return `Entretien ${proche || `le ${jourLisible(jour)}`}${heure ? ` à ${heure}` : ''}`;
+}
+
 function ligneAFinir(o) {
   return `<button class="offre ligne-a-finir" data-action="fiche" data-id="${Number(o.id)}">
-    <span class="raison ${echapper(o.raison)}">${echapper(RAISONS[o.raison] || o.raison)}</span>
+    <span class="raison ${echapper(o.raison)}">${echapper(raisonLisible(o))}</span>
     <span class="offre-titre">${echapper(o.titre)}</span>
     ${o.employeur ? `<span class="menu">${echapper(o.employeur)}</span>` : ''}
   </button>`;
 }
 
-// De quoi décider, et rien de plus. Remise à plus tard, l'offre perd son bouton « Plus tard ».
+// De quoi décider, et rien de plus. Remise à plus tard, l'offre perd son bouton « Plus tard »,
+// et dit quand elle revient ; revenue, elle se décide comme les autres.
 function carteAVoir(o) {
   const n = niveau(o.score);
-  const plusTard = o.statut === 'a_traiter';
+  const plusTard = o.statut === 'a_traiter' && !o.revenue;
   const meta = [o.employeur, o.lieu].filter(Boolean)
     .map(x => `<span>${echapper(x)}</span>`).join('');
   const fortes = (o.explication || []).filter(c => c.points > 0)
@@ -891,12 +1073,15 @@ function carteAVoir(o) {
       <span class="score ${n}">${echapper(o.score)}</span>
     </div>
     <div class="meta">${meta}</div>
+    ${o.statut === 'a_traiter' && o.date_reprise ? `<p class="retour-prevu">${o.revenue
+      ? "Tu l'avais remise à plus tard" : `Revient le ${echapper(jourLisible(o.date_reprise))}`}</p>` : ''}
     ${etiquettesOffre(o)}
     ${contribs ? `<ul class="contribs">${contribs}</ul>` : ''}
     <div class="actions">
       <button data-action="postuler">Je postule</button>
       ${plusTard ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
       <button class="discret" data-action="non">Non</button>
+      ${plusTard ? '<button class="discret" data-action="dates">Changer la date</button>' : ''}
     </div>
   </article>`;
 }
@@ -1087,7 +1272,7 @@ async function compterPastilles() {
 // L'offre, son état, et une seule ligne d'actions : celle de cet état. Puis le texte de
 // l'annonce, coupé après quelques lignes. Le reste attend, replié : pourquoi ce score, les notes, les autres actions. Un geste fait depuis la fiche
 // la rouvre sur le nouvel état ; ceux qui ouvrent leur propre fenêtre (la préparation, le
-// canal, la relance, l'entretien, « Non ») y prennent sa place.
+// canal, les dates, la relance, l'entretien, « Non ») y prennent sa place.
 // ---------------------------------------------------------------------------
 
 // La réponse du recruteur, d'un toucher : chaque bouton écrit son statut.
@@ -1103,8 +1288,9 @@ function actionsDeFiche(o) {
       // Remise à plus tard, l'offre perd « Plus tard », comme sa carte.
       // Archivée non plus : le statut changerait, sans que l'offre paraisse dans « Plus tard ».
       return `<button data-action="postuler">Je postule</button>
-        ${o.statut === 'a_traiter' || o.archivee_le ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
-        <button class="discret" data-action="non">Non</button>`;
+        ${(o.statut === 'a_traiter' && !o.revenue) || o.archivee_le ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
+        <button class="discret" data-action="non">Non</button>
+        ${o.archivee_le ? '' : lignesDates(o)}`;
     case 'je_postule':
       // Sans dossier, la préparation ; avec, l'envoi, et « Dossier prêt », qui porte les pièces,
       // le destinataire et l'affinement (décision 12 du plan du lot 2). Les deux passent par
@@ -1118,11 +1304,13 @@ function actionsDeFiche(o) {
         <button class="discret" data-action="preparer">Dossier prêt ›</button>`;
     case 'envoyee':
       return `<button data-action="relance">Mot de relance</button>
-        ${boutonsReponse([['entretien', 'Entretien'], ['refus', 'Refus'], ['accepte', 'Acceptée']])}
-        ${relanceAttendue(o) ? `<span class="menu">Relance le ${echapper(o.date_relance_due)}</span>` : ''}`;
+        ${boutonsReponse([...(o.statut === 'reponse_recue' ? [] : [['reponse_recue', "Réponse d'attente"]]),
+          ['entretien', 'Entretien'], ['refus', 'Refus'], ['accepte', 'Acceptée']])}
+        ${lignesDates(o)}`;
     case 'entretien':
       return `<button data-action="entretien">Préparer l'entretien</button>
-        ${boutonsReponse([['refus', 'Refus'], ['accepte', 'Acceptée']])}`;
+        ${boutonsReponse([['refus', 'Refus'], ['accepte', 'Acceptée']])}
+        ${lignesDates(o)}`;
     default:
       // Close : aucune action. Le motif d'une écartée, s'il existe ; un refus ou une
       // acceptation peut garder en base le motif d'un ancien écartement, qui ne dit plus rien.
@@ -1242,11 +1430,15 @@ async function ouvrirFiche(id, { siLibre = false } = {}) {
 // se ferme, et son bouton ne se réactive pas (un second toucher réécrirait le statut).
 async function changerStatutPuisFiche(id, statut) {
   await changerStatut(id, statut);
+  await rouvrirFiche(id);
+}
+
+async function rouvrirFiche(id) {
   try {
     await ouvrirFiche(id);
   } catch (e) {
     $('#fenetre').close();
-    message(`Statut enregistré, mais la fiche n'a pas pu se recharger : ${causeDe(e)}.`, true);
+    message(`C'est enregistré, mais la fiche n'a pas pu se recharger : ${causeDe(e)}.`, true);
   }
 }
 
@@ -1672,7 +1864,12 @@ const GROUPES_CANDIDATURES = ['je_postule', 'envoyee', 'entretien'];
 function ligneCandidature(o, groupe) {
   let repere = '';
   if (groupe === 'je_postule') repere = o.dossier ? 'dossier prêt' : 'à préparer';
-  else if (groupe === 'envoyee' && relanceAttendue(o)) repere = `relance le ${o.date_relance_due}`;
+  else if (relanceAttendue(o)) repere = `relance le ${jourLisible(o.date_relance_due)}`;
+  else if (o.statut === 'reponse_recue') {
+    repere = `réponse d'attente${o.date_reprise ? `, reprendre contact le ${jourLisible(o.date_reprise)}` : ''}`;
+  } else if (groupe === 'entretien') {
+    repere = o.date_entretien ? `le ${jourLisible(o.date_entretien)}` : 'date à noter';
+  }
   return `<button class="offre ligne-candidature" data-action="fiche" data-id="${Number(o.id)}">
     <span class="offre-titre">${echapper(o.titre)}</span>
     ${o.employeur ? `<span class="menu">${echapper(o.employeur)}</span>` : ''}
@@ -2066,6 +2263,10 @@ document.addEventListener('click', ev => {
     ? changerStatutPuisFiche(id, 'a_traiter') : changerStatut(id, 'a_traiter')));
   // Le panneau « Non » nomme l'offre : l'intitulé de sa carte, ou de sa fiche.
   else if (a === 'non') demanderNon(id, $('.offre-titre', offre)?.textContent.trim() || '');
+  else if (a === 'dates') changerDates(id).catch(e => message(e.message, true));
+  // Une attente et un entretien demandent leur date ; un refus ou une acceptation s'écrit.
+  else if (a === 'reponse' && bouton.dataset.statut === 'reponse_recue') noterAttente(id);
+  else if (a === 'reponse' && bouton.dataset.statut === 'entretien') noterEntretien(id);
   else if (a === 'reponse') gesteNeuf(bouton, () => changerStatutPuisFiche(id, bouton.dataset.statut));
   else if (a === 'revenir') gesteNeuf(bouton, () => changerStatutPuisFiche(id, 'nouveau'));
   else if (a === 'notes') gesteNeuf(bouton, () => enregistrerNotes(id, bouton));

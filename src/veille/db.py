@@ -16,8 +16,9 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
+from . import suivi
 from .config import CHEMIN_DB, plier
 from .models import Contribution, Offre
 
@@ -57,6 +58,8 @@ CREATE TABLE IF NOT EXISTS offres (
     canal_candidature   TEXT,
     date_candidature    TEXT,
     date_relance_due    TEXT,
+    date_entretien      TEXT,
+    date_reprise        TEXT,
     dossier_chemin      TEXT,
     extrait_source      TEXT,
     salaire_source      TEXT,
@@ -250,6 +253,8 @@ def _migrer(cx: sqlite3.Connection) -> None:
                             ("probablement_retiree", "INTEGER NOT NULL DEFAULT 0"),
                             ("famille_validee_le", "TEXT"),
                             ("reference_annonce", "TEXT"),
+                            ("date_entretien", "TEXT"),
+                            ("date_reprise", "TEXT"),
                             ("langue_choisie", "TEXT")):
         if nom not in colonnes:
             cx.execute(f"ALTER TABLE offres ADD COLUMN {nom} {definition}")
@@ -363,9 +368,7 @@ def journaliser(offre_id: int, type_evt: str, detail: str = "") -> None:
 
 
 # Ce qu'un changement de statut ecrit, et que « Annuler » remet.
-CHAMPS_DU_STATUT = (
-    "statut", "motif_ecartement", "date_candidature", "date_relance_due", "canal_candidature",
-)
+CHAMPS_DU_STATUT = ("statut", "motif_ecartement", "canal_candidature", *suivi.COLONNES)
 
 
 def changer_statut(
@@ -373,19 +376,18 @@ def changer_statut(
     statut: str,
     motif: str | None = None,
     canal: str | None = None,
-    delai_relance_jours: int = 10,
+    dates: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Ecrit le statut ; rend les `CHAMPS_DU_STATUT` d'avant, pour `annuler_statut`."""
-    champs: dict[str, Any] = {"statut": statut}
+    """Le statut, et les dates qu'il porte : celles de `dates`, que rend
+    `suivi.dates_du_statut` ; sans elles, leurs défauts. Rend
+    les `CHAMPS_DU_STATUT` d'avant, pour `annuler_statut`."""
+    if dates is None:
+        dates = suivi.dates_du_statut(statut, {}, {}, date.today())
+    champs: dict[str, Any] = {"statut": statut, **dates}
     if motif is not None:
         champs["motif_ecartement"] = motif
-    if statut == "candidature_envoyee":
-        champs["date_candidature"] = date.today().isoformat()
-        champs["date_relance_due"] = (date.today() + timedelta(days=delai_relance_jours)).isoformat()
-        if canal:
-            champs["canal_candidature"] = canal
-    if statut == "relance_envoyee":
-        champs["date_relance_due"] = (date.today() + timedelta(days=delai_relance_jours)).isoformat()
+    if statut == "candidature_envoyee" and canal:
+        champs["canal_candidature"] = canal
 
     sets = ", ".join(f"{k} = ?" for k in champs)
     with connexion() as cx:
@@ -415,7 +417,7 @@ def annuler_statut(offre_id: int, apres: dict[str, Any], avant: dict[str, Any]) 
 
 
 def maj_champs(offre_id: int, **champs: Any) -> None:
-    autorises = {"notes", "dossier_chemin", "vue", "date_relance_due",
+    autorises = {"notes", "dossier_chemin", "vue", *suivi.COLONNES,
                  "canal_candidature",
                  # Ce qu'il a cherche lui-meme : une recherche de nom de
                  # recruteur, c'est cinq minutes. Ca ne se perd pas a la
@@ -702,14 +704,15 @@ def relances_dues() -> list[dict[str, Any]]:
 def offres_pour_a_faire(seuil: float) -> tuple[list[dict[str, Any]], int]:
     """Ce que la file « A faire » compose, et le nombre des nouvelles sous le seuil.
 
-    Les candidatures (interessante, envoyee, relancee) restent, archivees ou
+    Les candidatures (interessante, envoyee, relancee, repondue, en entretien) restent, archivees ou
     non : l'annonce a pu quitter le site, la candidature continue. Les
     nouvelles et les a traiter archivees n'y paraissent pas.
     """
     with connexion() as cx:
         rows = cx.execute(
             """SELECT * FROM offres
-               WHERE statut IN ('interessante','candidature_envoyee','relance_envoyee')
+               WHERE statut IN ('interessante','candidature_envoyee','relance_envoyee',
+                                'reponse_recue','entretien')
                   OR (statut = 'nouveau' AND archivee_le IS NULL AND score >= ?)
                   OR (statut = 'a_traiter' AND archivee_le IS NULL)
                ORDER BY score DESC, date_collecte DESC""",
