@@ -103,13 +103,16 @@ def _mots_du_lieu(lieu: str) -> frozenset[str]:
 
 
 def meme_lieu(un: str, autre: str) -> bool:
-    """Vrai si rien ne dit que ce sont deux lieux : l'un est absent, ou contenu dans l'autre.
+    """Vrai si rien ne dit que ce sont deux lieux : l'un est absent, ou contenu dans l'autre, ou
+    la ville, avant la virgule ou la parenthese, est la meme.
 
-    Chaque canal ecrit le lieu a sa facon : « 68 - MULHOUSE » et « Mulhouse, Grand Est, France »
-    sont le meme. Une ville ecrite dans deux langues (« Bâle », « Basel ») en donne deux.
+    Chaque canal ecrit le lieu a sa facon : « 68 - MULHOUSE », « Mulhouse, Haut-Rhin » et
+    « Mulhouse, Grand Est, France » sont le meme. Une ville ecrite dans deux langues (« Bâle »,
+    « Basel ») en donne deux.
     """
     a, b = _mots_du_lieu(un), _mots_du_lieu(autre)
-    return a <= b or b <= a
+    ville, autre_ville = (_mots_du_lieu(re.split(r"[,(]", lieu)[0]) for lieu in (un, autre))
+    return a <= b or b <= a or bool(ville) and ville == autre_ville
 
 
 def empreinte_titre(titre: str, employeur: str) -> str:
