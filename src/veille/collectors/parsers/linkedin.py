@@ -17,7 +17,7 @@ from typing import Iterable
 
 from bs4 import BeautifulSoup
 
-from .base import AnnonceBrute, conteneur_parent, est_bruit, nettoyer, separer_employeur_lieu, texte_du_bloc
+from .base import AnnonceBrute, est_bruit, lire_le_bloc, nettoyer
 
 _RE_LIEN_OFFRE = re.compile(r"linkedin\.com/(?:comm/)?jobs/view/(\d{6,})", re.IGNORECASE)
 _RE_ID = re.compile(r"/jobs/view/(\d{6,})")
@@ -32,6 +32,10 @@ class ParseurLinkedIn:
         s = (sujet or "").lower()
         if "linkedin.com" not in e:
             return False
+        # « Test Lead chez Exemplia » : le sujet ne cite parfois que le poste.
+        # L'expediteur, lui, dit que ce sont des offres (jobalerts-, jobs-).
+        if re.search(r"(^|<|\s)job[\w-]*@", e):
+            return True
         marqueurs = (
             "offre", "offres", "job", "jobs", "poste", "alerte", "alert",
             "recrute", "hiring", "opportunit", "stelle",
@@ -58,9 +62,7 @@ class ParseurLinkedIn:
                 continue
             vues.add(identifiant)
 
-            bloc = conteneur_parent(lien, niveaux=4)
-            lignes = texte_du_bloc(bloc)
-            employeur, lieu = separer_employeur_lieu(lignes, titre)
+            employeur, lieu, bloc_texte = lire_le_bloc(lien, titre, "·")
 
             annonces.append(
                 AnnonceBrute(
@@ -70,7 +72,7 @@ class ParseurLinkedIn:
                     url=href,
                     employeur=employeur,
                     lieu=lieu,
-                    extrait=" ".join(lignes[:6]),
+                    extrait=bloc_texte[:600],
                 )
             )
         return annonces
