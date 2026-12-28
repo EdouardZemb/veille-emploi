@@ -16,17 +16,32 @@ function echapper(t) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function message(texte, erreur = false) {
+// `action`, facultative : `{ libelle, geste }`, un bouton au bout du message, qui reste alors plus
+// longtemps. Un seul à la fois : deux « Annuler » empilés ne diraient plus lequel annule quoi.
+function message(texte, erreur = false, action = null) {
   const d = document.createElement('div');
   d.className = 'message' + (erreur ? ' erreur' : '');
   d.textContent = texte;
+  if (action) {
+    $$('.message.action').forEach(m => m.remove());
+    d.classList.add('action');
+    const bouton = document.createElement('button');
+    bouton.type = 'button';
+    bouton.className = 'discret';
+    bouton.textContent = action.libelle;
+    bouton.onclick = () => {
+      d.remove();
+      action.geste().catch(e => message(e.message, true));
+    };
+    d.append(bouton);
+  }
   $('#messages').append(d);
   // `sortie` l'efface en 150 ms (style.css), puis il quitte la page : un message qui
   // disparaît d'un coup, au milieu de sa lecture, paraît cassé.
   setTimeout(() => {
     d.classList.add('sortie');
     setTimeout(() => d.remove(), 150);
-  }, erreur ? 7000 : 3500);
+  }, action ? 8000 : erreur ? 7000 : 3500);
 }
 
 // Les codes `erreur` de l'origine, dits en clair. Les autres routes répondent `detail`.
@@ -536,13 +551,31 @@ async function ajouterAppareil(ev) {
 // Actions
 // ---------------------------------------------------------------------------
 
+const GESTES = {
+  a_traiter: 'Remise à plus tard.',
+  ecartee: 'Offre écartée.',
+  candidature_envoyee: 'Notée comme envoyée.',
+};
+
 async function changerStatut(id, statut, motif, canal) {
-  await api(`/api/offres/${id}/statut`, {
+  const { avant } = await api(`/api/offres/${id}/statut`, {
     method: 'POST',
     body: JSON.stringify({ statut, motif, canal }),
   });
-  message('Statut mis a jour.');
+  message(GESTES[statut] || 'Statut mis à jour.', false,
+          { libelle: 'Annuler', geste: () => annulerStatut(id, statut, avant) });
   rafraichir();
+}
+
+// L'état d'avant le geste, motif et dates compris. La fiche de l'offre, si elle est à l'écran,
+// se rouvre sur lui.
+async function annulerStatut(id, statut, avant) {
+  await api(`/api/offres/${id}/statut/annuler`, {
+    method: 'POST', body: JSON.stringify({ statut, avant }),
+  });
+  message('Geste annulé.');
+  rafraichir();
+  if ($('#fenetre').open && $(`#fenetre-contenu .fiche[data-id="${Number(id)}"]`)) await ouvrirFiche(id);
 }
 
 function demanderCanal(id) {

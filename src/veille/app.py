@@ -728,8 +728,24 @@ def api_statut(offre_id: int, corps: ChangementStatut):
         raise HTTPException(400, "un motif est obligatoire pour ecarter une offre")
     if not db.lire_offre(offre_id):
         raise HTTPException(404, "offre inconnue")
-    db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal)
-    return {"ok": True, "offre": db.lire_offre(offre_id)}
+    avant = db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal)
+    return {"ok": True, "offre": db.lire_offre(offre_id), "avant": avant}
+
+
+class AnnulationStatut(BaseModel):
+    # Le statut que le geste avait écrit, et l'état d'avant, tel que `api_statut` l'a rendu.
+    statut: str
+    avant: dict[str, str | None]
+
+
+@app.post("/api/offres/{offre_id}/statut/annuler", dependencies=[Depends(auth.exiger_session)])
+def api_annuler_statut(offre_id: int, corps: AnnulationStatut):
+    """« Annuler », dans le message qui suit un geste."""
+    if set(corps.avant) != set(db.CHAMPS_DU_STATUT) or corps.avant["statut"] not in STATUTS:
+        raise HTTPException(400, "l'état d'avant est illisible")
+    if not db.annuler_statut(offre_id, corps.statut, corps.avant):
+        raise HTTPException(409, "Cette offre a changé depuis : rien n'est annulé.")
+    return {"ok": True}
 
 
 class MiseAJour(BaseModel):

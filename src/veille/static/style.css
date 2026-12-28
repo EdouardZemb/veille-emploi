@@ -284,9 +284,13 @@ dialog textarea{
 dialog textarea#texte-annonce{min-height:150px;font-family:inherit}
 
 /* ---------- messages ---------- */
-#messages{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:60;display:flex;flex-direction:column;gap:8px}
+/* Sans largeur, `left:50%` ne laisserait aux messages que la moitié de l'écran. */
+#messages{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:60;display:flex;flex-direction:column;gap:8px;
+  width:max-content;max-width:calc(100vw - 28px)}
 .message{background:var(--fond3);border:1px solid var(--trait);border-radius:var(--rayon);padding:10px 16px;box-shadow:0 8px 28px rgba(0,0,0,.45);
   transition-property:opacity,translate;transition-duration:200ms;transition-timing-function:ease-out}
+.message.action{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:6px}
+.message.action button{min-height:44px;flex-shrink:0}
 .message.erreur{border-color:var(--mauvais);color:var(--mauvais)}
 /* Le message monte de 8 px en paraissant, et s'efface plus vite qu'il n'est venu :
    `message()` (app.js) pose `sortie`, puis le retire. */

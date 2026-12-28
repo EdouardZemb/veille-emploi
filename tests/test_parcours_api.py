@@ -261,6 +261,94 @@ def test_une_recherche_sans_mot_ne_filtre_rien(connecte):
         assert _ids(r["offres"]) == {offre_id}
 
 
+# --------------------------------------------------------------------------
+# « Annuler », après un geste
+# --------------------------------------------------------------------------
+
+
+def _etat(offre_id: int) -> dict:
+    offre = db.lire_offre(offre_id)
+    return {cle: offre[cle] for cle in (
+        "statut", "motif_ecartement", "date_candidature", "date_relance_due", "canal_candidature")}
+
+
+def _changer(client, offre_id: int, **corps) -> dict:
+    r = client.post(f"/api/offres/{offre_id}/statut", json=corps)
+    assert r.status_code == 200
+    return r.json()["avant"]
+
+
+def _annuler(client, offre_id: int, statut: str, avant: dict):
+    return client.post(
+        f"/api/offres/{offre_id}/statut/annuler", json={"statut": statut, "avant": avant})
+
+
+@pytest.mark.parametrize("geste", [
+    {"statut": "ecartee", "motif": "autre motif inventé"},
+    {"statut": "a_traiter"},
+    {"statut": "candidature_envoyee", "canal": "mail direct"},
+])
+def test_annuler_rend_l_etat_d_avant(connecte, geste):
+    """Statut, motif, dates et canal : ceux d'une offre écartée après un envoi, aucun n'est vide."""
+    offre_id = _offre("candidature_envoyee")
+    db.changer_statut(offre_id, "ecartee", motif="motif inventé")
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET date_candidature = '2026-01-02', canal_candidature = 'cooptation',"
+                   " date_relance_due = '2026-01-12' WHERE id = ?", (offre_id,))
+    etat = _etat(offre_id)
+    assert all(etat.values())
+    avant = _changer(connecte, offre_id, **geste)
+    assert avant == etat != _etat(offre_id)
+    assert _annuler(connecte, offre_id, geste["statut"], avant).status_code == 200
+    assert _etat(offre_id) == etat
+    dernier = db.lire_offre(offre_id)["evenements"][-1]
+    assert (dernier["type"], dernier["detail"]) == ("statut:ecartee", "geste annulé")
+
+
+def test_annuler_n_ecrase_pas_un_geste_plus_recent(connecte):
+    offre_id = _offre()
+    avant = _changer(connecte, offre_id, statut="a_traiter")
+    _changer(connecte, offre_id, statut="candidature_envoyee")
+    etat = _etat(offre_id)
+    assert _annuler(connecte, offre_id, "a_traiter", avant).status_code == 409
+    assert _etat(offre_id) == etat
+
+
+@pytest.mark.parametrize("defaut", [{"statut": "inventé"}, {"titre": "un champ de trop"}, None])
+def test_un_etat_d_avant_illisible_est_refuse(connecte, defaut):
+    offre_id = _offre()
+    avant = _changer(connecte, offre_id, statut="a_traiter")
+    faux = {**avant, **defaut} if defaut else {"statut": "nouveau"}
+    assert _annuler(connecte, offre_id, "a_traiter", faux).status_code == 400
+    assert _etat(offre_id)["statut"] == "a_traiter"
+
+
+# --------------------------------------------------------------------------
+# Le Bilan compte des candidatures
+# --------------------------------------------------------------------------
+
+
+def test_le_bilan_compte_les_candidatures_par_leur_statut(connecte):
+    """Une offre envoyée par erreur, puis revenue, garde sa date et ne compte plus ; un entretien
+    sans envoi, qui n'en a pas, compte."""
+    for statut in ("nouveau", "ecartee", "interessante"):
+        offre_id = _offre("candidature_envoyee")
+        db.changer_statut(offre_id, statut, motif="motif inventé")
+        assert db.lire_offre(offre_id)["date_candidature"]
+    assert connecte.get("/api/entonnoir").json()["envoyees"] == 0
+
+    for statut in ("candidature_envoyee", "relance_envoyee", "reponse_recue", "entretien", "refus",
+                   "accepte"):
+        assert statut == "candidature_envoyee" or not db.lire_offre(_offre(statut))["date_candidature"]
+    _offre("candidature_envoyee")
+    e = connecte.get("/api/entonnoir").json()
+    assert (e["envoyees"], e["repondues"], e["taux_reponse_global"]) == (6, 4, 67)
+    assert [(c["canal"], c["envoyees"], c["reponses"]) for c in e["par_canal"]] == [
+        ("non précisé", 6, 4)]
+    assert sum(f["envoyees"] for f in e["par_famille"]) == 6
+    assert [s["candidatures"] for s in e["par_source"]] == [6]
+
+
 def test_etat_et_statut_se_combinent(connecte):
     par_statut = _une_offre_par_statut()
     r = connecte.get("/api/offres?etat=envoyee&statut=reponse_recue").json()
