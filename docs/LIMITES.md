@@ -189,7 +189,7 @@ Ce qui est proposé à la place, dans la fiche de l'offre :
 | Site en panne, 429, 503, coupure réseau | `injoignable` | ne fait ni avancer ni reculer le compteur |
 | Page rendue en JavaScript (arrive vide) | `injoignable` | on ne sait pas lire, donc on ne conclut pas |
 | Redirection vers l'accueil | `indice_retrait` | beaucoup de sites redirigent aussi pour d'autres raisons — trois confirmations exigées, pas deux |
-| Annonce republiée sous une nouvelle URL | non détecté ici | la déduplication par empreinte titre+employeur la rattrape à la collecte |
+| Annonce republiée sous une nouvelle URL | non détecté ici | la déduplication par intitulé, employeur et lieu la rattrape à la collecte ; une ville écrite dans deux langues (« Bâle », « Basel ») y échappe |
 | Annonce toujours en ligne mais déjà pourvue | `vivante` | rien sur la page ne le dit |
 
 ### L'asymétrie assumée

@@ -285,3 +285,11 @@ def test_le_texte_de_lannonce_arrive_accentue_dans_la_lettre():
     if a.paragraphe:
         assert "système" in a.paragraphe or "systeme" not in a.paragraphe, (
             "le terme cité doit garder la casse ET les accents de l'annonce")
+
+
+def test_la_raison_d_un_point_dit_l_intitule_avec_son_accent():
+    """Un mot seul, glissé dans une phrase, échappe au contrôle des messages, qui lit les phrases."""
+    o = Offre(titre="QA Engineer", lieu="Mulhouse", description="Rejoignez notre équipe.")
+    scoring.scorer(o)
+    details = [c.detail for c in o.explication if c.detail and "dans l'" in c.detail]
+    assert any(d.endswith("dans l'intitulé") for d in details), details

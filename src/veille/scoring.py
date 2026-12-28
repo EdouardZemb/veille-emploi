@@ -140,7 +140,7 @@ def _meilleur_groupe(
         poids = float(groupe.get("poids", 0))
         for motif in groupe.get("motifs", []):
             if contient(titre, motif):
-                points, ou = poids, "intitule"
+                points, ou = poids, "intitulé"
             elif contient(reste, motif):
                 points, ou = poids * poids_description, "description"
             else:
@@ -798,7 +798,7 @@ def _regle_salaire(offre: Offre, c: Criteres, pays: str, contribs: list[Contribu
             Contribution(
                 "Salaire non publié",
                 float(c.salaire.get("poids_absent", 0)),
-                "l'annonce n'affiche rien - a vérifier au premier contact",
+                "l'annonce n'affiche rien - à vérifier au premier contact",
             )
         )
         return None

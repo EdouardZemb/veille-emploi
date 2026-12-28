@@ -78,16 +78,41 @@ def canoniser_url(url: str | None) -> str:
     return urlunsplit(("https", hote, chemin, urlencode(garde), ""))
 
 
-def empreinte(url_canonique: str, titre: str, employeur: str) -> str:
+def empreinte(url_canonique: str, titre: str, employeur: str, lieu: str = "") -> str:
     """Cle de deduplication principale, fondee sur l'URL.
 
     On prefere l'URL canonique quand elle existe. Sinon - cas d'un mail qui ne
-    donne qu'un extrait sans lien exploitable - on retombe sur titre+employeur.
+    donne qu'un extrait sans lien exploitable - on retombe sur titre+employeur,
+    et sur le lieu s'il est connu. Une offre d'avant, dont l'empreinte n'a pas
+    ce lieu, se retrouve par `empreinte_titre`.
     """
     from .config import normaliser
 
     base = url_canonique or f"{normaliser(titre)}|{normaliser(employeur)}"
+    if not url_canonique and (mots := _mots_du_lieu(lieu)):
+        base += "|" + " ".join(sorted(mots))
     return hashlib.sha256(base.encode("utf-8")).hexdigest()[:32]
+
+
+def _mots_du_lieu(lieu: str) -> frozenset[str]:
+    """Les mots d'un lieu, sans accents ni casse, et sans numero de departement ni code postal."""
+    from .config import normaliser
+
+    mots = normaliser(lieu).replace("/", " ").split()
+    return frozenset(m for m in mots if not any(c.isdigit() for c in m))
+
+
+def meme_lieu(un: str, autre: str) -> bool:
+    """Vrai si rien ne dit que ce sont deux lieux : l'un est absent, ou contenu dans l'autre, ou
+    la ville, avant la virgule ou la parenthese, est la meme.
+
+    Chaque canal ecrit le lieu a sa facon : « 68 - MULHOUSE », « Mulhouse, Haut-Rhin » et
+    « Mulhouse, Grand Est, France » sont le meme. Une ville ecrite dans deux langues (« Bâle »,
+    « Basel ») en donne deux.
+    """
+    a, b = _mots_du_lieu(un), _mots_du_lieu(autre)
+    ville, autre_ville = (_mots_du_lieu(re.split(r"[,(]", lieu)[0]) for lieu in (un, autre))
+    return a <= b or b <= a or bool(ville) and ville == autre_ville
 
 
 def empreinte_titre(titre: str, employeur: str) -> str:
@@ -102,9 +127,10 @@ def empreinte_titre(titre: str, employeur: str) -> str:
     LinkedIn et l'API France Travail. La premiere vue est conservee, les
     suivantes sont enregistrees comme un simple evenement "revue".
 
-    Limite assumee : deux ouvertures reellement distinctes portant le meme
-    intitule chez le meme employeur seront fusionnees. C'est le bon compromis
-    pour une liste a parcourir tous les jours.
+    Elle rapproche, et le lieu departage (`meme_lieu`, dans
+    `db.enregistrer_offre`) : le meme poste ouvert dans deux villes donne deux
+    offres. Limite assumee : deux ouvertures distinctes, au meme intitule, chez
+    le meme employeur et dans la meme ville sont fusionnees.
     """
     from .config import normaliser
 
@@ -182,7 +208,7 @@ class Offre:
 
     @property
     def empreinte(self) -> str:
-        return empreinte(self.url_canonique, self.titre, self.employeur)
+        return empreinte(self.url_canonique, self.titre, self.employeur, self.lieu)
 
     @property
     def empreinte_titre(self) -> str:

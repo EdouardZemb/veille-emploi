@@ -42,7 +42,9 @@ La même offre d'un employeur arrivait trois fois : `…-100001`, `…-100002`,
 `…-100003`. Aucune normalisation d'URL ne pouvait les rapprocher — ce sont
 de vraies URL distinctes.
 
-**Correction** : une seconde empreinte sur intitulé + employeur.
+**Correction** : une seconde empreinte sur intitulé + employeur. Depuis
+`veille-emploi#67`, le lieu départage : le même poste dans deux villes donne
+deux offres.
 
 ### 4. Un atout de domaine, presque toujours faux
 
