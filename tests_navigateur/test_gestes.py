@@ -6,19 +6,37 @@ la page au téléphone.
 
 from __future__ import annotations
 
+import pytest
 from playwright.sync_api import expect
 
+from .test_cibles_tactiles import DOIGT
 from .test_parcours_candidature import (  # noqa: F401 (des fixtures)
     _carte,
+    _inventer,
     _ouvrir,
     console_attendue,
     parcours,
     telephone,
 )
 
+# Pas `parcours` : la fixture de ce nom compte les offres de sa source.
+SOURCE = "gestes"
 # L'élément que rencontre un doigt posé au milieu du message : lui, ou ce qui le couvre.
 TOUCHE = """m => { const b = m.getBoundingClientRect();
     return m.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }"""
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _rendre_la_file(parcours):  # noqa: F811
+    """Les offres de ce fichier s'en vont avec lui : la file, qui montre ses cartes par lots,
+    repousserait celles des fichiers suivants."""
+    yield
+    from veille import db
+
+    with db.connexion() as cx:
+        cx.execute("DELETE FROM evenements WHERE offre_id IN (SELECT id FROM offres WHERE source = ?)",
+                   (SOURCE,))
+        cx.execute("DELETE FROM offres WHERE source = ?", (SOURCE,))
 
 
 def test_un_message_se_lit_par_dessus_la_fenetre(telephone, parcours):  # noqa: F811
@@ -68,3 +86,276 @@ def test_un_seuil_vide_est_refuse(telephone, parcours):  # noqa: F811
         assert reglages.lire_seuil() == 0
     finally:
         reglages.ecrire_seuil(avant)
+
+
+def test_annuler_un_non_en_un_toucher(telephone, parcours):  # noqa: F811
+    from veille import db
+
+    (offre_id,) = _inventer(["Offre inventée, écartée par erreur"], "annuler", "nouveau", SOURCE)
+    motif = db.lire_offre(offre_id)["motif_ecartement"]
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, offre_id).locator('[data-action="non"]').click()
+    fenetre = telephone.locator("#fenetre")
+    fenetre.locator("textarea").fill("motif inventé")
+    fenetre.get_by_role("button", name="Écarter", exact=True).click()
+    expect(fenetre).to_be_hidden()
+    assert db.lire_offre(offre_id)["statut"] == "ecartee"
+
+    geste = telephone.locator(".message.action")
+    expect(geste).to_contain_text("Offre écartée.")
+    annuler = geste.get_by_role("button", name="Annuler")
+    # Encore là cinq secondes après, et assez grand pour un doigt.
+    telephone.wait_for_timeout(5000)
+    assert annuler.bounding_box()["height"] >= DOIGT
+    annuler.click()
+    expect(_carte(telephone, offre_id)).to_be_visible()
+    offre = db.lire_offre(offre_id)
+    assert (offre["statut"], offre["motif_ecartement"]) == ("nouveau", motif)
+
+
+def test_annuler_depuis_la_fiche_la_rouvre_sur_l_etat_d_avant(telephone, parcours):  # noqa: F811
+    from veille import db
+
+    (offre_id,) = _inventer(["Offre inventée, remise à plus tard"], "annuler-fiche", "nouveau",
+                             SOURCE)
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, offre_id).locator(".offre-titre").click()
+    fiche = telephone.locator(f'#fenetre .fiche[data-id="{offre_id}"]')
+    fiche.locator('[data-action="plus-tard"]').click()
+    expect(fiche.locator(".etat-fiche")).to_have_text("Plus tard")
+    telephone.locator(".message.action").get_by_role("button", name="Annuler").click()
+    expect(fiche.locator(".etat-fiche")).to_have_text("À voir")
+    assert db.lire_offre(offre_id)["statut"] == "nouveau"
+
+
+def test_un_seul_annuler_a_la_fois(telephone, parcours):  # noqa: F811
+    """Le message d'un geste prend la place de celui du geste d'avant."""
+    ids = _inventer(["Première offre à deux gestes", "Seconde offre à deux gestes"], "deux", "nouveau",
+                    SOURCE)
+    _ouvrir(telephone, parcours["url"])
+    for offre_id in ids:
+        _carte(telephone, offre_id).locator('[data-action="plus-tard"]').click()
+        expect(_carte(telephone, offre_id)).to_have_count(0)
+    expect(telephone.locator(".message.action")).to_have_count(1)
+    telephone.locator(".message.action button").click()
+    expect(_carte(telephone, ids[1])).to_be_visible()
+    expect(_carte(telephone, ids[0])).to_have_count(0)
+
+
+def test_annuler_se_retente_quand_le_reseau_manque(  # noqa: F811
+        telephone, parcours, console_attendue):
+    from veille import db
+
+    console_attendue.append("ERR_INTERNET_DISCONNECTED")
+    (offre_id,) = _inventer(["Offre inventée, sans réseau"], "hors-ligne", "nouveau", SOURCE)
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, offre_id).locator('[data-action="plus-tard"]').click()
+    annulation = f"**/api/offres/{offre_id}/statut/annuler"
+    telephone.route(annulation, lambda route: route.abort("internetdisconnected"))
+    telephone.locator(".message.action button").click()
+    geste = telephone.locator(".message.action")
+    expect(geste).to_contain_text("La console n'a pas pu être jointe")
+    telephone.unroute(annulation)
+    geste.get_by_role("button", name="Annuler").click()
+    expect(_carte(telephone, offre_id)).to_be_visible()
+    assert db.lire_offre(offre_id)["statut"] == "nouveau"
+
+
+# --------------------------------------------------------------------------
+# Les brouillons
+# --------------------------------------------------------------------------
+
+BROUILLONS = "Object.keys(localStorage).filter(c => c.startsWith('veille:brouillon:'))"
+
+
+def _ouvrir_notes(page, offre_id: int):
+    """Les notes de la fiche, ouverte par « Candidatures »."""
+    page.click('.onglet[data-vue="candidatures"]')
+    page.locator(f'.ligne-candidature[data-id="{offre_id}"]').click()
+    fiche = page.locator(f'#fenetre .fiche[data-id="{offre_id}"]')
+    expect(fiche).to_be_visible()
+    return fiche
+
+
+def test_une_note_survit_au_retour_et_part_une_fois_enregistree(telephone, parcours):  # noqa: F811
+    from veille import db
+
+    (offre_id,) = _inventer(["Offre inventée à noter"], "notes", "interessante", SOURCE)
+    db.maj_champs(offre_id, notes="Note enregistrée")
+    _ouvrir(telephone, parcours["url"])
+    fiche = _ouvrir_notes(telephone, offre_id)
+    fiche.locator("summary", has_text="Notes").click()
+    fiche.locator("textarea").fill("Note inventée, pas finie")
+    telephone.go_back()
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+
+    # Le volet s'ouvre de lui-même sur la saisie retrouvée, même après un rechargement.
+    telephone.reload()
+    fiche = _ouvrir_notes(telephone, offre_id)
+    expect(fiche.locator("textarea")).to_be_visible()
+    expect(fiche.locator("textarea")).to_have_value("Note inventée, pas finie")
+    expect(fiche.locator(".avis-brouillon")).to_contain_text("Pas encore enregistré")
+    assert db.lire_offre(offre_id)["notes"] == "Note enregistrée"
+
+    fiche.locator('[data-action="notes"]').click()
+    expect(fiche.locator(".avis-brouillon")).to_have_count(0)
+    expect(fiche.locator("textarea")).to_have_value("Note inventée, pas finie")
+    assert db.lire_offre(offre_id)["notes"] == "Note inventée, pas finie"
+    assert telephone.evaluate(BROUILLONS) == []
+
+
+def test_un_brouillon_se_rejette(telephone, parcours):  # noqa: F811
+    """Une note vidée est aussi une saisie ; « Revenir au texte enregistré » rend l'ancienne."""
+    from veille import db
+
+    (offre_id,) = _inventer(["Offre inventée à la note vidée"], "rejet", "interessante", SOURCE)
+    db.maj_champs(offre_id, notes="Ligne une\r\nLigne deux")
+    _ouvrir(telephone, parcours["url"])
+    fiche = _ouvrir_notes(telephone, offre_id)
+    expect(fiche.locator(".avis-brouillon")).to_have_count(0)
+    fiche.locator("summary", has_text="Notes").click()
+    fiche.locator("textarea").fill("")
+    telephone.go_back()
+    fiche = _ouvrir_notes(telephone, offre_id)
+    expect(fiche.locator("textarea")).to_have_value("")
+    fiche.get_by_role("button", name="Revenir au texte enregistré").click()
+    expect(fiche.locator("textarea")).to_have_value("Ligne une\nLigne deux")
+    assert telephone.evaluate(BROUILLONS) == []
+
+
+def _retenir_l_enregistrement(page, offre_id: int) -> list:
+    """Le réseau est lent : chaque écriture sur l'offre attend, dans la liste, son `fallback`."""
+    attente: list = []
+    page.route(f"**/api/offres/{offre_id}", lambda route: attente.append(route)
+               if route.request.method == "POST" else route.fallback())
+    return attente
+
+
+def test_ce_qui_se_tape_pendant_l_envoi_reste(telephone, parcours):  # noqa: F811
+    """Le réseau est lent, la frappe continue : la suite n'est ni effacée, ni donnée pour partie."""
+    from veille import db
+
+    (offre_id,) = _inventer(["Offre inventée au réseau lent"], "lent", "interessante", SOURCE)
+    attente = _retenir_l_enregistrement(telephone, offre_id)
+    _ouvrir(telephone, parcours["url"])
+    fiche = _ouvrir_notes(telephone, offre_id)
+    fiche.locator("summary", has_text="Notes").click()
+    fiche.locator("textarea").fill("Début inventé")
+    with telephone.expect_request(f"**/api/offres/{offre_id}"):
+        fiche.locator('[data-action="notes"]').click()
+    fiche.locator("textarea").fill("Début inventé, et la suite")
+    attente[0].fallback()
+    expect(telephone.locator(".message", has_text="Notes enregistrées.")).to_be_visible()
+    expect(fiche.locator("textarea")).to_have_value("Début inventé, et la suite")
+    assert db.lire_offre(offre_id)["notes"] == "Début inventé"
+    telephone.go_back()
+    fiche = _ouvrir_notes(telephone, offre_id)
+    expect(fiche.locator("textarea")).to_have_value("Début inventé, et la suite")
+    # Le texte enregistré est celui dont la saisie est partie : rien n'a changé ailleurs.
+    expect(fiche.locator(".avis-brouillon")).not_to_contain_text("a changé")
+
+
+def test_revenir_au_texte_d_avant_pendant_l_envoi_reste_une_saisie(telephone, parcours):  # noqa: F811
+    """« B » part, « A », la note d'avant, est retapée : enregistrée, « B » ne la remplace pas."""
+    from veille import db
+
+    (offre_id,) = _inventer(["Offre inventée au repentir"], "repentir", "interessante", SOURCE)
+    db.maj_champs(offre_id, notes="A")
+    attente = _retenir_l_enregistrement(telephone, offre_id)
+    _ouvrir(telephone, parcours["url"])
+    fiche = _ouvrir_notes(telephone, offre_id)
+    fiche.locator("summary", has_text="Notes").click()
+    fiche.locator("textarea").fill("B")
+    with telephone.expect_request(f"**/api/offres/{offre_id}"):
+        fiche.locator('[data-action="notes"]').click()
+    fiche.locator("textarea").fill("A")
+    attente[0].fallback()
+    expect(telephone.locator(".message", has_text="Notes enregistrées.")).to_be_visible()
+    telephone.go_back()
+    fiche = _ouvrir_notes(telephone, offre_id)
+    expect(fiche.locator("textarea")).to_have_value("A")
+    assert db.lire_offre(offre_id)["notes"] == "B"
+
+
+def test_une_note_changee_ailleurs_se_voit_avant_d_etre_remplacee(  # noqa: F811
+        telephone, parcours):
+    from veille import db
+
+    (offre_id,) = _inventer(["Offre inventée à deux appareils"], "ailleurs", "interessante", SOURCE)
+    _ouvrir(telephone, parcours["url"])
+    fiche = _ouvrir_notes(telephone, offre_id)
+    fiche.locator("summary", has_text="Notes").click()
+    fiche.locator("textarea").fill("Saisie du téléphone")
+    telephone.go_back()
+    db.maj_champs(offre_id, notes="Note <b>du poste</b>")
+    fiche = _ouvrir_notes(telephone, offre_id)
+    expect(fiche.locator("textarea")).to_have_value("Saisie du téléphone")
+    expect(fiche.locator(".avis-brouillon")).to_contain_text("a changé depuis")
+    expect(fiche.locator(".texte-enregistre")).to_have_text("Note <b>du poste</b>")
+
+
+def test_dans_le_detail_la_reference_suit_l_enregistrement(telephone, parcours):  # noqa: F811
+    """« A », « B » enregistrée, puis « A » retapée : cette dernière est bien une saisie à garder."""
+    from veille import db
+
+    (offre_id,) = _inventer(["Offre inventée au détail"], "detail", "interessante", SOURCE)
+    db.maj_champs(offre_id, notes="A")
+    _ouvrir(telephone, parcours["url"])
+    fiche = _ouvrir_notes(telephone, offre_id)
+    fiche.locator("summary", has_text="Autres actions").click()
+    fiche.get_by_role("button", name="Texte, exigences").click()
+    telephone.fill("#notes", "B")
+    telephone.click("#enregistrer-notes")
+    expect(telephone.locator(".message", has_text="Notes enregistrées.")).to_be_visible()
+    assert telephone.evaluate(BROUILLONS) == []
+    telephone.fill("#notes", "A")
+    assert telephone.evaluate(BROUILLONS) == [f"veille:brouillon:notes:{offre_id}"]
+    telephone.fill("#notes", "B")
+    assert telephone.evaluate(BROUILLONS) == []
+
+
+def test_un_texte_colle_survit_a_une_session_expiree(  # noqa: F811
+        telephone, parcours, console_attendue):
+    """La session tombe pendant « Préparer avec ce texte » : reconnecté, on retrouve le texte."""
+    from veille import auth, db
+
+    console_attendue.append("401")
+    (offre_id,) = _inventer(["Offre inventée au texte collé"], "colle", "interessante", SOURCE)
+    texte = "Texte inventé de l'annonce, collé à la main. " * 20
+    etape = {"etape": "texte", "message": "Raison inventée.", "url": "", "avertissements": []}
+    telephone.route(f"**/api/offres/{offre_id}/preparer", lambda route: route.fulfill(
+        json=etape) if "texte" not in route.request.post_data else route.fallback())
+    _ouvrir(telephone, parcours["url"])
+    fiche = _ouvrir_notes(telephone, offre_id)
+    fiche.locator('[data-action="preparer"]').click()
+    telephone.fill("#texte-etape", texte)
+    telephone.context.clear_cookies()
+    telephone.click("#btn-preparer-texte")
+    telephone.wait_for_url("**/connexion")
+    assert db.lire_offre(offre_id)["description"] != texte
+
+    telephone.context.add_cookies([{"name": auth.nom_cookie(), "url": parcours["url"],
+                                    "value": auth.ouvrir_session("Téléphone")}])
+    _ouvrir(telephone, parcours["url"])
+    fiche = _ouvrir_notes(telephone, offre_id)
+    fiche.locator('[data-action="preparer"]').click()
+    expect(telephone.locator("#texte-etape")).to_have_value(texte)
+
+    # Enregistré avec l'offre, il n'est plus un brouillon.
+    telephone.unroute(f"**/api/offres/{offre_id}/preparer")
+    telephone.route(f"**/api/offres/{offre_id}/preparer", lambda route: route.fulfill(
+        json={**etape, "etape": "echec"}))
+    telephone.click("#btn-preparer-texte")
+    expect(telephone.locator("#fenetre h2")).to_have_text("La génération a échoué")
+    assert telephone.evaluate(BROUILLONS) == []
+
+
+def test_se_deconnecter_efface_les_brouillons(telephone, parcours):  # noqa: F811
+    _ouvrir(telephone, parcours["url"])
+    telephone.evaluate("""() => { localStorage.setItem('veille:brouillon:notes:1', 'note inventée');
+        localStorage.setItem('veille-lettre-1', '["lettre inventée"]'); }""")
+    telephone.click('.onglet[data-vue="plus"]')
+    telephone.click('.lien-plus[data-vue="reglages"]')
+    telephone.get_by_role("button", name="Quitter").click()
+    telephone.wait_for_url("**/connexion")
+    assert telephone.evaluate("Object.keys(localStorage).filter(c => c.startsWith('veille'))") == []
