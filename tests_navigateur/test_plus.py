@@ -415,6 +415,19 @@ def test_le_filtre_d_etat_part_au_serveur(telephone, serveur, plus):
     assert {e.strip() for e in etats_lus} == {"Close"}
 
 
+def test_une_ligne_dit_l_employeur_et_le_lieu(telephone, serveur, toutes):
+    """Sans le lieu, le même poste dans deux villes donne deux lignes identiques."""
+    from veille import db
+
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET lieu = 'Mulhouse' WHERE id = ?", (toutes["longue"],))
+    offre = db.lire_offre(toutes["longue"])
+    _ouvrir_toutes(telephone, serveur)
+    _chercher(telephone, offre["titre"])
+    expect(_ligne_toutes(telephone, offre["id"]).locator(".menu")).to_have_text(
+        f"{offre['employeur']} · Mulhouse")
+
+
 def test_une_ligne_porte_titre_employeur_score_et_etat_et_ouvre_la_fiche(telephone, serveur,
                                                                          toutes):
     from veille import db

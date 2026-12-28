@@ -76,6 +76,18 @@ def _app_js() -> str:
     return (STATIQUE / "app.js").read_text(encoding="utf-8")
 
 
+def _fonctions_en_double(code: str) -> set[str]:
+    noms = re.findall(r"^(?:async )?function (\w+)", code, re.M)
+    return {n for n in noms if noms.count(n) > 1}
+
+
+def test_app_js_n_a_pas_deux_fonctions_du_meme_nom():
+    """La seconde remplacerait la première sans rien dire : deux PR qui en ajoutent chacune une
+    se fusionnent sans conflit (`veille-emploi#83`)."""
+    assert _fonctions_en_double("function f() {}\nasync function f() {}\n") == {"f"}
+    assert _fonctions_en_double(_app_js()) == set()
+
+
 def test_un_ecartement_ne_sannonce_pas_comme_une_hausse():
     source = _app_js()
     debut = source.index("function afficherRapportTexte")

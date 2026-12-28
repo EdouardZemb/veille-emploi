@@ -20,7 +20,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from . import suivi
 from .config import CHEMIN_DB, plier
-from .models import Contribution, Offre, meme_lieu
+from .models import Contribution, Offre, meme_lieu, precise_le_lieu
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS offres (
@@ -291,9 +291,19 @@ def enregistrer_offre(offre: Offre) -> tuple[int | None, bool]:
             candidates = cx.execute(
                 "SELECT id, lieu FROM offres WHERE empreinte_titre = ? ORDER BY id", (cle_titre,)
             ).fetchall()
-            jumelle = next(
-                (c for c in candidates if meme_lieu(c["lieu"] or "", offre.lieu or "")), None)
+            jumelles = [c for c in candidates if meme_lieu(c["lieu"] or "", offre.lieu or "")]
+            # Celle qui dit deja la ville passe avant celle qui ne la dit pas.
+            jumelle = min(
+                jumelles, key=lambda c: precise_le_lieu(c["lieu"] or "", offre.lieu or ""),
+                default=None)
             if jumelle:
+                # Sans ce lieu, une offre qui n'en a pas avalerait ensuite toutes les villes. Le
+                # score le lit, et le moteur peut revenir sur un choix fait sans lui.
+                if precise_le_lieu(jumelle["lieu"] or "", offre.lieu or ""):
+                    cx.execute(
+                        "UPDATE offres SET lieu = ? WHERE id = ?", (offre.lieu, jumelle["id"]))
+                    _rescorer_ligne(cx, cx.execute(
+                        "SELECT * FROM offres WHERE id = ?", (jumelle["id"],)).fetchone())
                 cx.execute(
                     "INSERT INTO evenements (offre_id, type, detail, horodatage) VALUES (?,?,?,?)",
                     (
@@ -1203,6 +1213,82 @@ def rescorer_offre(offre_id: int) -> None:
         )
 
 
+def _rescorer_ligne(cx: sqlite3.Connection, r: sqlite3.Row) -> str:
+    """Recalcule une offre et refait les choix du moteur, jamais ceux d'Edouard. Rend ce qui a
+    change pour elle : « ecartee », « remise » dans le flux, « differee », ou rien."""
+    from .scoring import scorer
+
+    o = offre_depuis_ligne(r)
+    scorer(o)
+    cx.execute(
+        """UPDATE offres SET score=?, famille=?, zone=?, atouts=?, explication=?,
+                  rejete_auto=?, motif_rejet_auto=? WHERE id=?""",
+        (
+            o.score,
+            o.famille,
+            o.zone,
+            ",".join(o.atouts),
+            json.dumps([c.as_dict() for c in o.explication], ensure_ascii=False),
+            int(o.rejete_auto),
+            o.motif_rejet_auto,
+            r["id"],
+        ),
+    )
+
+    statut = r["statut"]
+    motif = r["motif_ecartement"] or ""
+    ecartee_automatiquement = statut == "ecartee" and motif.startswith(PREFIXE_AUTOMATIQUE)
+    differee_automatiquement = statut == "differee" and motif.startswith(PREFIXE_AUTOMATIQUE)
+
+    # LA MISE EN ATTENTE N'ETAIT PAS APPLIQUEE ICI. Defaut trouve le
+    # 02/10/2026 en rejouant l'historique : `rescorer_tout` ne faisait
+    # circuler les offres qu'entre « nouveau » et « ecartee ». Le
+    # reglage `mise_en_attente`, documente depuis le debut comme
+    # « repasse a true et lance veille rescorer », ne produisait donc
+    # AUCUN effet par cette commande — seulement a la collecte, ou
+    # offre par offre. La promesse de la documentation n'etait pas
+    # tenue par le code.
+    if o.differee and statut == "nouveau":
+        cx.execute(
+            "UPDATE offres SET statut='differee', motif_ecartement=? WHERE id=?",
+            (PREFIXE_AUTOMATIQUE + o.motif_differe, r["id"]),
+        )
+        return "differee"
+    if o.differee and differee_automatiquement:
+        cx.execute(
+            "UPDATE offres SET motif_ecartement=? WHERE id=?",
+            (PREFIXE_AUTOMATIQUE + o.motif_differe, r["id"]),
+        )
+        return ""
+    if not o.differee and differee_automatiquement:
+        # Le reglage a ete leve : elles reviennent toutes d'un coup.
+        cx.execute(
+            "UPDATE offres SET statut='nouveau', motif_ecartement=NULL WHERE id=?",
+            (r["id"],),
+        )
+        return "remise"
+
+    if o.rejete_auto and statut == "nouveau":
+        cx.execute(
+            "UPDATE offres SET statut='ecartee', motif_ecartement=? WHERE id=?",
+            (PREFIXE_AUTOMATIQUE + o.motif_rejet_auto, r["id"]),
+        )
+        return "ecartee"
+    elif o.rejete_auto and ecartee_automatiquement:
+        # Deja au rebut, mais le motif a pu changer.
+        cx.execute(
+            "UPDATE offres SET motif_ecartement=? WHERE id=?",
+            (PREFIXE_AUTOMATIQUE + o.motif_rejet_auto, r["id"]),
+        )
+    elif not o.rejete_auto and ecartee_automatiquement:
+        cx.execute(
+            "UPDATE offres SET statut='nouveau', motif_ecartement=NULL WHERE id=?",
+            (r["id"],),
+        )
+        return "remise"
+    return ""
+
+
 def rescorer_tout() -> tuple[int, int, int]:
     """Recalcule tout apres modification des criteres.
 
@@ -1225,7 +1311,6 @@ def rescorer_tout() -> tuple[int, int, int]:
     produit en ajoutant la regle geographique.
     """
     from .config import recharger
-    from .scoring import scorer
 
     recharger()
     nouvellement_ecartees = remises = nouvellement_differees = 0
@@ -1236,76 +1321,10 @@ def rescorer_tout() -> tuple[int, int, int]:
     with connexion() as cx:
         rows = cx.execute("SELECT * FROM offres").fetchall()
         for r in rows:
-            o = offre_depuis_ligne(r)
-            scorer(o)
-            cx.execute(
-                """UPDATE offres SET score=?, famille=?, zone=?, atouts=?, explication=?,
-                          rejete_auto=?, motif_rejet_auto=? WHERE id=?""",
-                (
-                    o.score,
-                    o.famille,
-                    o.zone,
-                    ",".join(o.atouts),
-                    json.dumps([c.as_dict() for c in o.explication], ensure_ascii=False),
-                    int(o.rejete_auto),
-                    o.motif_rejet_auto,
-                    r["id"],
-                ),
-            )
-
-            statut = r["statut"]
-            motif = r["motif_ecartement"] or ""
-            ecartee_automatiquement = statut == "ecartee" and motif.startswith(PREFIXE_AUTOMATIQUE)
-            differee_automatiquement = statut == "differee" and motif.startswith(PREFIXE_AUTOMATIQUE)
-
-            # LA MISE EN ATTENTE N'ETAIT PAS APPLIQUEE ICI. Defaut trouve le
-            # 02/10/2026 en rejouant l'historique : `rescorer_tout` ne faisait
-            # circuler les offres qu'entre « nouveau » et « ecartee ». Le
-            # reglage `mise_en_attente`, documente depuis le debut comme
-            # « repasse a true et lance veille rescorer », ne produisait donc
-            # AUCUN effet par cette commande — seulement a la collecte, ou
-            # offre par offre. La promesse de la documentation n'etait pas
-            # tenue par le code.
-            if o.differee and statut == "nouveau":
-                cx.execute(
-                    "UPDATE offres SET statut='differee', motif_ecartement=? WHERE id=?",
-                    (PREFIXE_AUTOMATIQUE + o.motif_differe, r["id"]),
-                )
-                nouvellement_differees += 1
-                continue
-            if o.differee and differee_automatiquement:
-                cx.execute(
-                    "UPDATE offres SET motif_ecartement=? WHERE id=?",
-                    (PREFIXE_AUTOMATIQUE + o.motif_differe, r["id"]),
-                )
-                continue
-            if not o.differee and differee_automatiquement:
-                # Le reglage a ete leve : elles reviennent toutes d'un coup.
-                cx.execute(
-                    "UPDATE offres SET statut='nouveau', motif_ecartement=NULL WHERE id=?",
-                    (r["id"],),
-                )
-                remises += 1
-                continue
-
-            if o.rejete_auto and statut == "nouveau":
-                cx.execute(
-                    "UPDATE offres SET statut='ecartee', motif_ecartement=? WHERE id=?",
-                    (PREFIXE_AUTOMATIQUE + o.motif_rejet_auto, r["id"]),
-                )
-                nouvellement_ecartees += 1
-            elif o.rejete_auto and ecartee_automatiquement:
-                # Deja au rebut, mais le motif a pu changer.
-                cx.execute(
-                    "UPDATE offres SET motif_ecartement=? WHERE id=?",
-                    (PREFIXE_AUTOMATIQUE + o.motif_rejet_auto, r["id"]),
-                )
-            elif not o.rejete_auto and ecartee_automatiquement:
-                cx.execute(
-                    "UPDATE offres SET statut='nouveau', motif_ecartement=NULL WHERE id=?",
-                    (r["id"],),
-                )
-                remises += 1
+            change = _rescorer_ligne(cx, r)
+            nouvellement_ecartees += change == "ecartee"
+            remises += change == "remise"
+            nouvellement_differees += change == "differee"
 
         return (len(rows), nouvellement_ecartees, remises,
                 nouvellement_differees)

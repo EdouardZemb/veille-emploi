@@ -435,6 +435,16 @@ def test_sans_cle_rien_ne_part_et_l_ecran_le_dit(client, pret, monkeypatch):
     assert r["possible"] is False and r["etat"] == "" and not (base / lettre.NOM_REDACTION).exists()
 
 
+def test_une_lettre_d_avant_ne_se_redige_pas_dans_une_langue_a_choisir(client, pret, monkeypatch):
+    """Le dossier garde la lettre française quand le texte complet se révèle allemand : la rédiger
+    la remettrait dans le paquet, et le choix de la langue disparaîtrait."""
+    offre_id, base = pret
+    monkeypatch.setattr(dossier, "detecter_langue", lambda _: "de")
+    r = client.post(f"/api/offres/{offre_id}/redaction").json()
+    assert r["message"] == "Régénère le dossier, puis choisis la langue de ta candidature."
+    assert redaction.appeler.demandes == [] and _texte(base) == LETTRE
+
+
 def test_une_redaction_en_cours_n_est_pas_doublee(client, pret):
     offre_id, base = pret
     redaction._ecrire_etat(base, redaction.EN_COURS, jeton="autre")
