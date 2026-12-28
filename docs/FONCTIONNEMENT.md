@@ -211,6 +211,10 @@ le refait s'il est perdu ou fait avec une autre clé VAPID, sans jamais
 demander la permission ; le service worker écoute aussi
 `pushsubscriptionchange`.
 
+Une notification n'en remplace une autre que si elle ouvre le même écran : deux
+offres annoncées seules restent toutes les deux dans le volet, et un résumé
+remplace le résumé d'avant.
+
 La réparation a une limite : un essai à 0 pour une autre cause qu'un 404 ou un
 410 laisse l'ancien abonnement en base à côté du nouveau, une ligne de plus par
 essai tant que la cause dure, et le `WARNING` `abonnement push retire` qui suit
