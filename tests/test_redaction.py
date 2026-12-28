@@ -441,7 +441,7 @@ def test_une_lettre_d_avant_ne_se_redige_pas_dans_une_langue_a_choisir(client, p
     offre_id, base = pret
     monkeypatch.setattr(dossier, "detecter_langue", lambda _: "de")
     r = client.post(f"/api/offres/{offre_id}/redaction").json()
-    assert r["message"] == "Choisis d'abord la langue de ta candidature."
+    assert r["message"] == "Régénère le dossier, puis choisis la langue de ta candidature."
     assert redaction.appeler.demandes == [] and _texte(base) == LETTRE
 
 

@@ -641,7 +641,7 @@ def lancer(offre_id: int, reserver: Reservation = nullcontext) -> dict[str, Any]
     # Le dossier garde la lettre d'avant quand la langue de l'annonce a changé depuis : la rédiger
     # la remettrait dans le paquet, dans la mauvaise langue.
     if dossier.detecter_langue(offre) not in dossier.LANGUES_SERVIES:
-        return {"etat": ECHEC, "message": "Choisis d'abord la langue de ta candidature."}
+        return {"etat": ECHEC, "message": "Régénère le dossier, puis choisis la langue de ta candidature."}
     acces = disponible()
     if not acces.possible:
         return {"etat": ECHEC, "message": acces.raison}

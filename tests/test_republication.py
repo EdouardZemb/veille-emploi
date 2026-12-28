@@ -160,6 +160,11 @@ def test_une_offre_sans_adresse_d_avant_ce_changement_se_retrouve():
     # Deux villes du même nom, que le pays ou le canton sépare.
     ("Rheinfelden, Suisse", "Rheinfelden, Allemagne", False),
     ("Buchs ZH", "Buchs AG", False),
+    ("93 - ST DENIS", "Saint-Denis (974)", False),
+    ("93 - ST DENIS", "97400 Saint-Denis", False),
+    ("68 - MULHOUSE", "68100 Mulhouse", True),
+    ("Paris 15", "75 - Paris", True),
+    ("8000 Zurich", "Zurich 5051", True),
     ("Basel BS", "CH-4000 Basel", True),
     ("67 - VILLE", "68 - MULHOUSE", False),
     # Un nom contenu dans un autre n'est pas la même ville.
@@ -169,8 +174,10 @@ def test_une_offre_sans_adresse_d_avant_ce_changement_se_retrouve():
     ("Greater Zurich Area, Switzerland", "Zurich", True),
     # Un poste à distance n'est pas un poste sur place, et garde son pays.
     ("France (À distance)", "Suisse (À distance)", False),
-    ("Suisse (Présentiel)", "Suisse (À distance)", True),
-    ("France (À distance)", "France", True),
+    ("Suisse (Présentiel)", "Suisse (À distance)", False),
+    ("France (À distance)", "France", False),
+    ("Suisse", "Remote", False),
+    ("", "Remote", True),
     ("Remote", "Mulhouse", False),
     ("Remote", "France (Télétravail)", True),
     ("Mulhouse (À distance)", "Mulhouse", True),

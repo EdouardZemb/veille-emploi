@@ -133,12 +133,20 @@ def _ville(lieu: str) -> frozenset[str]:
     return frozenset()
 
 
+# « 68 - MULHOUSE », « Saint-Louis (68) », « 68100 Mulhouse » ; « 974 » outre-mer.
+_DEPARTEMENT = re.compile(r"^\s*(\d{2,3})\s*-|\((\d{2,3})\)|\b(97\d)\d\d\b|\b(\d\d)\d{3}\b")
+
+
+def _reperes(lieu: str) -> tuple[set[str], ...]:
+    """Le pays, le canton et le departement que dit un lieu, chacun vide s'il n'est pas dit."""
+    mots = _mots_du_lieu(lieu)
+    departements = {next(filter(None, d)) for d in _DEPARTEMENT.findall(lieu)}
+    return {_PAYS[m] for m in mots & _PAYS.keys()}, set(mots & _CANTONS), departements
+
+
 def _se_contredisent(un: str, autre: str) -> bool:
-    """Vrai si les deux lieux disent un pays, ou un canton, et pas le meme."""
-    a, b = _mots_du_lieu(un), _mots_du_lieu(autre)
-    pays, autre_pays = ({_PAYS[m] for m in mots & _PAYS.keys()} for mots in (a, b))
-    return any(x and y and not x & y
-               for x, y in ((pays, autre_pays), (a & _CANTONS, b & _CANTONS)))
+    """Vrai si les deux lieux disent un pays, un canton ou un departement, et pas le meme."""
+    return any(x and y and not x & y for x, y in zip(_reperes(un), _reperes(autre)))
 
 
 def precise_le_lieu(connu: str, nouveau: str) -> bool:
@@ -162,9 +170,13 @@ def meme_lieu(un: str, autre: str) -> bool:
     if _se_contredisent(un, autre):
         return False
     a, b = _ville(un), _ville(autre)
-    if bool(a) == bool(b):
+    if a and b:
         return a == b
-    return not _mots_du_lieu(autre if a else un) & (_PAYS.keys() | _A_DISTANCE)
+    # Ce que dit, sans ville, un lieu qui n'est pas absent : un pays, ou « à distance ».
+    dit, autre_dit = (_mots_du_lieu(x) & (_PAYS.keys() | _A_DISTANCE) for x in (un, autre))
+    if a or b:
+        return not (autre_dit if a else dit)
+    return not dit or not autre_dit or bool(dit & _A_DISTANCE) == bool(autre_dit & _A_DISTANCE)
 
 
 def empreinte_titre(titre: str, employeur: str) -> str:
