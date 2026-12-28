@@ -6,6 +6,7 @@ la page au téléphone.
 
 from __future__ import annotations
 
+import pytest
 from playwright.sync_api import expect
 
 from .test_cibles_tactiles import DOIGT
@@ -23,6 +24,19 @@ SOURCE = "gestes"
 # L'élément que rencontre un doigt posé au milieu du message : lui, ou ce qui le couvre.
 TOUCHE = """m => { const b = m.getBoundingClientRect();
     return m.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }"""
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _rendre_la_file(parcours):  # noqa: F811
+    """Les offres de ce fichier s'en vont avec lui : la file, qui montre ses cartes par lots,
+    repousserait celles des fichiers suivants."""
+    yield
+    from veille import db
+
+    with db.connexion() as cx:
+        cx.execute("DELETE FROM evenements WHERE offre_id IN (SELECT id FROM offres WHERE source = ?)",
+                   (SOURCE,))
+        cx.execute("DELETE FROM offres WHERE source = ?", (SOURCE,))
 
 
 def test_un_message_se_lit_par_dessus_la_fenetre(telephone, parcours):  # noqa: F811
@@ -209,14 +223,20 @@ def test_un_brouillon_se_rejette(telephone, parcours):  # noqa: F811
     assert telephone.evaluate(BROUILLONS) == []
 
 
+def _retenir_l_enregistrement(page, offre_id: int) -> list:
+    """Le réseau est lent : chaque écriture sur l'offre attend, dans la liste, son `fallback`."""
+    attente: list = []
+    page.route(f"**/api/offres/{offre_id}", lambda route: attente.append(route)
+               if route.request.method == "POST" else route.fallback())
+    return attente
+
+
 def test_ce_qui_se_tape_pendant_l_envoi_reste(telephone, parcours):  # noqa: F811
     """Le réseau est lent, la frappe continue : la suite n'est ni effacée, ni donnée pour partie."""
     from veille import db
 
     (offre_id,) = _inventer(["Offre inventée au réseau lent"], "lent", "interessante", SOURCE)
-    attente = []
-    telephone.route(f"**/api/offres/{offre_id}", lambda route: attente.append(route)
-                    if route.request.method == "POST" else route.fallback())
+    attente = _retenir_l_enregistrement(telephone, offre_id)
     _ouvrir(telephone, parcours["url"])
     fiche = _ouvrir_notes(telephone, offre_id)
     fiche.locator("summary", has_text="Notes").click()
@@ -233,6 +253,28 @@ def test_ce_qui_se_tape_pendant_l_envoi_reste(telephone, parcours):  # noqa: F81
     expect(fiche.locator("textarea")).to_have_value("Début inventé, et la suite")
     # Le texte enregistré est celui dont la saisie est partie : rien n'a changé ailleurs.
     expect(fiche.locator(".avis-brouillon")).not_to_contain_text("a changé")
+
+
+def test_revenir_au_texte_d_avant_pendant_l_envoi_reste_une_saisie(telephone, parcours):  # noqa: F811
+    """« B » part, « A », la note d'avant, est retapée : enregistrée, « B » ne la remplace pas."""
+    from veille import db
+
+    (offre_id,) = _inventer(["Offre inventée au repentir"], "repentir", "interessante", SOURCE)
+    db.maj_champs(offre_id, notes="A")
+    attente = _retenir_l_enregistrement(telephone, offre_id)
+    _ouvrir(telephone, parcours["url"])
+    fiche = _ouvrir_notes(telephone, offre_id)
+    fiche.locator("summary", has_text="Notes").click()
+    fiche.locator("textarea").fill("B")
+    with telephone.expect_request(f"**/api/offres/{offre_id}"):
+        fiche.locator('[data-action="notes"]').click()
+    fiche.locator("textarea").fill("A")
+    attente[0].fallback()
+    expect(telephone.locator(".message", has_text="Notes enregistrées.")).to_be_visible()
+    telephone.go_back()
+    fiche = _ouvrir_notes(telephone, offre_id)
+    expect(fiche.locator("textarea")).to_have_value("A")
+    assert db.lire_offre(offre_id)["notes"] == "B"
 
 
 def test_une_note_changee_ailleurs_se_voit_avant_d_etre_remplacee(  # noqa: F811
@@ -261,7 +303,7 @@ def test_dans_le_detail_la_reference_suit_l_enregistrement(telephone, parcours):
     _ouvrir(telephone, parcours["url"])
     fiche = _ouvrir_notes(telephone, offre_id)
     fiche.locator("summary", has_text="Autres actions").click()
-    fiche.locator('[data-action="detail"]').click()
+    fiche.get_by_role("button", name="Texte, exigences").click()
     telephone.fill("#notes", "B")
     telephone.click("#enregistrer-notes")
     expect(telephone.locator(".message", has_text="Notes enregistrées.")).to_be_visible()
@@ -310,9 +352,10 @@ def test_un_texte_colle_survit_a_une_session_expiree(  # noqa: F811
 
 def test_se_deconnecter_efface_les_brouillons(telephone, parcours):  # noqa: F811
     _ouvrir(telephone, parcours["url"])
-    telephone.evaluate("localStorage.setItem('veille:brouillon:notes:1', 'note inventée')")
+    telephone.evaluate("""() => { localStorage.setItem('veille:brouillon:notes:1', 'note inventée');
+        localStorage.setItem('veille-lettre-1', '["lettre inventée"]'); }""")
     telephone.click('.onglet[data-vue="plus"]')
     telephone.click('.lien-plus[data-vue="reglages"]')
     telephone.get_by_role("button", name="Quitter").click()
     telephone.wait_for_url("**/connexion")
-    assert telephone.evaluate(BROUILLONS) == []
+    assert telephone.evaluate("Object.keys(localStorage).filter(c => c.startsWith('veille'))") == []

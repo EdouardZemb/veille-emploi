@@ -292,12 +292,12 @@ def _etat(offre_id: int) -> dict:
 def _changer(client, offre_id: int, **corps) -> dict:
     r = client.post(f"/api/offres/{offre_id}/statut", json=corps)
     assert r.status_code == 200
-    return r.json()["avant"]
+    corps = r.json()
+    return {"avant": corps["avant"], "apres": corps["apres"]}
 
 
-def _annuler(client, offre_id: int, statut: str, avant: dict):
-    return client.post(
-        f"/api/offres/{offre_id}/statut/annuler", json={"statut": statut, "avant": avant})
+def _annuler(client, offre_id: int, geste: dict):
+    return client.post(f"/api/offres/{offre_id}/statut/annuler", json=geste)
 
 
 @pytest.mark.parametrize("geste", [
@@ -314,29 +314,38 @@ def test_annuler_rend_l_etat_d_avant(connecte, geste):
                    " date_relance_due = '2026-01-12' WHERE id = ?", (offre_id,))
     etat = _etat(offre_id)
     assert all(etat.values())
-    avant = _changer(connecte, offre_id, **geste)
-    assert avant == etat != _etat(offre_id)
-    assert _annuler(connecte, offre_id, geste["statut"], avant).status_code == 200
+    fait = _changer(connecte, offre_id, **geste)
+    assert fait == {"avant": etat, "apres": _etat(offre_id)}
+    assert etat != _etat(offre_id)
+    assert _annuler(connecte, offre_id, fait).status_code == 200
     assert _etat(offre_id) == etat
     dernier = db.lire_offre(offre_id)["evenements"][-1]
     assert (dernier["type"], dernier["detail"]) == ("statut:ecartee", "geste annulé")
 
 
-def test_annuler_n_ecrase_pas_un_geste_plus_recent(connecte):
+@pytest.mark.parametrize(("chemin", "corps"), [
+    ("/statut", {"statut": "a_traiter"}),
+    # Le statut reste celui du geste : la date ou le canal, corrigés ailleurs, ne se perdent pas.
+    ("", {"date_relance_due": "2030-01-15"}),
+    ("", {"canal_candidature": "cooptation"}),
+])
+def test_annuler_n_ecrase_pas_un_geste_plus_recent(connecte, chemin, corps):
     offre_id = _offre()
-    avant = _changer(connecte, offre_id, statut="a_traiter")
-    _changer(connecte, offre_id, statut="candidature_envoyee")
+    fait = _changer(connecte, offre_id, statut="candidature_envoyee", canal="mail direct")
+    assert connecte.post(f"/api/offres/{offre_id}{chemin}", json=corps).status_code == 200
     etat = _etat(offre_id)
-    assert _annuler(connecte, offre_id, "a_traiter", avant).status_code == 409
+    assert etat != fait["apres"]
+    assert _annuler(connecte, offre_id, fait).status_code == 409
     assert _etat(offre_id) == etat
 
 
 @pytest.mark.parametrize("defaut", [{"statut": "inventé"}, {"titre": "un champ de trop"}, None])
 def test_un_etat_d_avant_illisible_est_refuse(connecte, defaut):
     offre_id = _offre()
-    avant = _changer(connecte, offre_id, statut="a_traiter")
-    faux = {**avant, **defaut} if defaut else {"statut": "nouveau"}
-    assert _annuler(connecte, offre_id, "a_traiter", faux).status_code == 400
+    fait = _changer(connecte, offre_id, statut="a_traiter")
+    faux = {**fait["avant"], **defaut} if defaut else {"statut": "nouveau"}
+    assert _annuler(connecte, offre_id, {**fait, "avant": faux}).status_code == 400
+    assert _annuler(connecte, offre_id, {**fait, "apres": {}}).status_code == 400
     assert _etat(offre_id)["statut"] == "a_traiter"
 
 

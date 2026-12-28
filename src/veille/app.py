@@ -743,21 +743,25 @@ def api_statut(offre_id: int, corps: ChangementStatut):
     if not db.lire_offre(offre_id):
         raise HTTPException(404, "offre inconnue")
     avant = db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal)
-    return {"ok": True, "offre": db.lire_offre(offre_id), "avant": avant}
+    offre = db.lire_offre(offre_id)
+    # `avant` et `apres` reviennent tels quels si le geste s'annule.
+    return {"ok": True, "offre": offre, "avant": avant,
+            "apres": {cle: offre[cle] for cle in db.CHAMPS_DU_STATUT}}
 
 
 class AnnulationStatut(BaseModel):
-    # Le statut que le geste avait écrit, et l'état d'avant, tel que `api_statut` l'a rendu.
-    statut: str
+    # L'état que le geste a laissé, et celui d'avant, tels que `api_statut` les a rendus.
+    apres: dict[str, str | None]
     avant: dict[str, str | None]
 
 
 @app.post("/api/offres/{offre_id}/statut/annuler", dependencies=[Depends(auth.exiger_session)])
 def api_annuler_statut(offre_id: int, corps: AnnulationStatut):
     """« Annuler », dans le message qui suit un geste."""
-    if set(corps.avant) != set(db.CHAMPS_DU_STATUT) or corps.avant["statut"] not in STATUTS:
+    champs = set(db.CHAMPS_DU_STATUT)
+    if set(corps.avant) != champs or set(corps.apres) != champs or corps.avant["statut"] not in STATUTS:
         raise HTTPException(400, "l'état d'avant est illisible")
-    if not db.annuler_statut(offre_id, corps.statut, corps.avant):
+    if not db.annuler_statut(offre_id, corps.apres, corps.avant):
         raise HTTPException(409, "Cette offre a changé depuis : rien n'est annulé.")
     return {"ok": True}
 

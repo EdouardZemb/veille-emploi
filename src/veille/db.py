@@ -397,14 +397,17 @@ def changer_statut(
     return dict(avant) if avant else {}
 
 
-def annuler_statut(offre_id: int, statut: str, avant: dict[str, Any]) -> bool:
-    """Remet l'etat d'avant un changement vers `statut`. Faux, sans rien ecrire, si l'offre a
-    change de statut depuis : ce serait ecraser un geste plus recent."""
+def annuler_statut(offre_id: int, apres: dict[str, Any], avant: dict[str, Any]) -> bool:
+    """Remet les `CHAMPS_DU_STATUT` d'avant un geste, qui les avait laisses `apres`. Faux, sans
+    rien ecrire, si l'un d'eux a change depuis, meme a statut egal (une date de relance corrigee
+    sur un autre appareil) : ce serait ecraser un geste plus recent."""
     sets = ", ".join(f"{k} = ?" for k in CHAMPS_DU_STATUT)
+    inchanges = " AND ".join(f"{k} IS ?" for k in CHAMPS_DU_STATUT)
     with connexion() as cx:
         remis = cx.execute(
-            f"UPDATE offres SET {sets} WHERE id = ? AND statut = ?",
-            (*(avant[k] for k in CHAMPS_DU_STATUT), offre_id, statut),
+            f"UPDATE offres SET {sets} WHERE id = ? AND {inchanges}",
+            (*(avant[k] for k in CHAMPS_DU_STATUT), offre_id,
+             *(apres[k] for k in CHAMPS_DU_STATUT)),
         ).rowcount
     if remis:
         journaliser(offre_id, f"statut:{avant['statut']}", "geste annulé")
