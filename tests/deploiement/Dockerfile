@@ -3,7 +3,7 @@
 # sur le poste et en CI.
 
 # debian:bookworm-slim, résolue le 2026-10-15 ; empreinte de l'index multi-architecture.
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
