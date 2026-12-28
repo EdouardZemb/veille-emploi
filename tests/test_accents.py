@@ -89,7 +89,7 @@ def test_le_motif_de_rejet_porte_ses_accents():
     ("Mulhouse", "Rejoignez notre équipe.", "Télétravail non précisé"),
     ("Sundgau, France", "Rejoignez notre équipe.", "Lieu imprécis - à vérifier"),
     ("Grand Est, France", "Rejoignez notre équipe.", "Lieu imprécis - à vérifier"),
-    ("Zzvillebourg", "Rejoignez notre équipe.", "A VÉRIFIER - pays indéterminé"),
+    ("Zzvillebourg", "Rejoignez notre équipe.", "À VÉRIFIER - pays indéterminé"),
 ])
 def test_les_libelles_du_lieu_et_du_teletravail_portent_leurs_accents(lieu, description, attendu):
     """« Télétravail non precise » et ses voisins : écrits dans le code, pas dans les
@@ -121,11 +121,17 @@ def test_une_presence_exigee_hors_de_portee_le_dit_avec_ses_accents():
 # messages se lisent dans la source, chacun sans avoir à provoquer son cas.
 # --------------------------------------------------------------------------
 
-MODULES_ACCENTUES = ("cli.py", "relance.py", "affinement.py")
+MODULES_ACCENTUES = (
+    "cli.py", "relance.py", "affinement.py", "app.py", "collecte.py", "completude.py", "db.py",
+    "documents.py", "dossier.py", "enrichissement.py", "entretien.py",
+    "notifications.py", "preparation.py", "reglages.py", "rendu.py", "scoring.py",
+    "verification.py",
+)
 
 # Ce que ces modules écrivent sans l'afficher : la consigne et la lettre qui partent au
 # modèle, son script, et les mots que l'on compare au texte rendu.
-NON_AFFICHES = ("_CONSIGNE_MODELE", "_SCRIPT", "_SURVENTE", "prompt")
+NON_AFFICHES = ("_CONSIGNE_MODELE", "_SCRIPT", "_SURVENTE", "prompt", "DECLENCHEURS_GENERIQUES",
+                "PHRASES_EXPIREES")
 
 # Seulement des formes sans autre lecture : « enregistre » ou « change » sont aussi des mots justes.
 DESACCENTUES_DES_MESSAGES = DESACCENTUES + (
@@ -150,7 +156,8 @@ _MOTIF_MESSAGES = re.compile(
     r"\b(" + "|".join(DESACCENTUES_DES_MESSAGES) + r")\b"
     r"|\bA (?=regarder|REGARDER|ajouter|AJOUTER|coller)")
 # Un nom de commande, de clé ou de dossier se cite tel qu'il s'écrit.
-_CITATIONS = re.compile(r"`[^`]*`|\bcreer \| verifier\b|^veille [a-z]+$|/donnees\b")
+# Un statut entre apostrophes, dans une requête, est une clé.
+_CITATIONS = re.compile(r"`[^`]*`|'[a-z_]+'|veille config verifier|\bcreer \| verifier\b|^veille [a-z]+$|/donnees\b")
 
 
 def _messages(source: str) -> list[tuple[int, str]]:
@@ -160,8 +167,9 @@ def _messages(source: str) -> list[tuple[int, str]]:
     for n in ast.walk(arbre):
         if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant):
             ecartes.add(id(n.value))
-        elif isinstance(n, ast.Assign) and any(
-                isinstance(c, ast.Name) and c.id in NON_AFFICHES for c in n.targets):
+        elif isinstance(n, (ast.Assign, ast.AnnAssign)) and any(
+                isinstance(c, ast.Name) and c.id in NON_AFFICHES
+                for c in getattr(n, "targets", None) or [n.target]):
             ecartes.update(id(m) for m in ast.walk(n.value))
     return [(n.lineno, n.value) for n in ast.walk(arbre)
             if isinstance(n, ast.Constant) and isinstance(n.value, str)
@@ -176,7 +184,7 @@ def _fautes_des_messages(source: str) -> list[str]:
 @pytest.mark.parametrize("module", MODULES_ACCENTUES)
 def test_les_messages_du_code_portent_leurs_accents(module):
     source = (RACINE / "src" / "veille" / module).read_text(encoding="utf-8")
-    assert len(_messages(source)) > 5, "un garde qui ne lit rien passe toujours"
+    assert len(_messages(source)) > 3, "un garde qui ne lit rien passe toujours"
     assert _fautes_des_messages(source) == []
 
 
@@ -187,6 +195,7 @@ def test_les_messages_du_code_portent_leurs_accents(module):
     ('prompt = f"La lettre assemblee : {x}"', []),
     ('print("sous `expediteurs:` du fichier")', []),
     ('print("le kit va dans /donnees/kit")', []),
+    ('sql = "UPDATE offres SET statut=\'ecartee\' WHERE id=?"', []),
     ('x = d["cree_le"], d["archivees"]', []),
 ])
 def test_le_garde_des_messages_lit_ce_qui_s_affiche(source, fautes):

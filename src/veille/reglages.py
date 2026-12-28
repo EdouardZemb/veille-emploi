@@ -110,7 +110,7 @@ def lire_frequence() -> dict[str, Any]:
     prochain = prochain_passage(cle, datetime.now(timezone.utc))
     return {
         "cle": cle,
-        "prochain_passage": prochain.strftime("%Y-%m-%d %H:%M"),
+        "prochain_passage": prochain.strftime("%d/%m/%Y à %H:%M"),
         "actif": environnement() == "prod",
         "choix": _choix(),
     }
@@ -127,6 +127,20 @@ def ecrire_frequence(cle: str) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 # Etat des sources, en lecture seule
 # --------------------------------------------------------------------------
+
+
+# Le nom d'une source, d'après sa clé en base ; « mail:… » et « rss:… » disent ensuite le site.
+_SOURCES = {"france_travail": "France Travail", "arbeitnow": "Arbeitnow", "mail": "Alertes mail",
+            "rss": "Flux RSS", "inconnue": "Inconnue"}
+
+
+def source_lisible(cle: str) -> str:
+    """« Alertes mail (linkedin) » pour `mail:linkedin` ; une clé inconnue reste telle quelle."""
+    genre, _, site = cle.partition(":")
+    nom = _SOURCES.get(genre)
+    if nom is None:
+        return cle
+    return f"{nom} ({site})" if site else nom
 
 
 def etat_sources() -> list[dict[str, Any]]:
@@ -160,7 +174,7 @@ def etat_sources() -> list[dict[str, Any]]:
             "cle": "france_travail",
             "libelle": "France Travail (API officielle)",
             "pret": ft_pret,
-            "manque": "" if ft_pret else "FT_CLIENT_ID et FT_CLIENT_SECRET à créer sur francetravail.io",
+            "manque": "" if ft_pret else "identifiants à créer sur francetravail.io",
             "detail": f"{len((sources.get('france_travail') or {}).get('recherches', []))} recherches configurées",
             **passage("france_travail"),
         },

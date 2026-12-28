@@ -184,7 +184,7 @@ def lettre_en_pdf(markdown: str, destination: Path) -> Rendu:
     try:
         HTML(string=page).write_pdf(str(destination))
     except Exception as exc:  # pragma: no cover
-        return Rendu(None, False, f"Rendu PDF echoue : {exc}")
+        return Rendu(None, False, f"Rendu PDF échoué : {exc}")
     return Rendu(destination, True, marqueurs_restants=restants)
 
 

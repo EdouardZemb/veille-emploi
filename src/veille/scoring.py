@@ -171,7 +171,7 @@ def _regle_famille(offre: Offre, c: Criteres, pd: float, contribs: list[Contribu
     cle, points, detail = _meilleur_groupe(offre, c.familles, pd)
     if not cle:
         contribs.append(
-            Contribution("Aucune famille de métier reconnue", 0, "l'intitule ne correspond a aucun de tes metiers cibles")
+            Contribution("Aucune famille de métier reconnue", 0, "l'intitulé ne correspond à aucun de tes métiers cibles")
         )
         return ""
     libelle = c.familles[cle].get("libelle", cle)
@@ -268,11 +268,11 @@ def detecter_teletravail(offre: Offre, c: Criteres) -> tuple[str, str]:
     # ecartait Strasbourg a tort.
     partielle = next((m for m in geo.get("presence_partielle_motifs", []) if contient(texte, m)), "")
     if partielle:
-        return "partiel", f'"{partielle}" : presence reguliere sur site'
+        return "partiel", f'"{partielle}" : présence régulière sur site'
 
     totale = next((m for m in geo.get("presence_totale_motifs", []) if contient(texte, m)), "")
     if totale:
-        return "presentiel", f'"{totale}" : presence a temps plein exigee'
+        return "presentiel", f'"{totale}" : présence à temps plein exigée'
 
     ferme = next((m for m in geo.get("teletravail_complet_motifs", []) if contient(texte, m)), "")
     if ferme:
@@ -283,7 +283,7 @@ def detecter_teletravail(offre: Offre, c: Criteres) -> tuple[str, str]:
         mot in ("remote", "anywhere", "teletravail", "distance", "a", "-", "home")
         for mot in lieu.split()
     ):
-        return "complet", f"lieu annonce : {offre.lieu}"
+        return "complet", f"lieu annoncé : {offre.lieu}"
 
     return "inconnu", ""
 
@@ -303,7 +303,7 @@ def _zone_du_lieu(offre: Offre, c: Criteres) -> tuple[str, float, str, str]:
                 return (
                     cle,
                     float(groupe.get("poids", 0)),
-                    f'"{motif}" dans le lieu annonce',
+                    f'"{motif}" dans le lieu annoncé',
                     groupe.get("acces", ""),
                 )
     return "", 0.0, "", ""
@@ -395,10 +395,10 @@ def _regle_geographie(offre: Offre, c: Criteres, contribs: list[Contribution]) -
         if lointain:
             contribs.append(
                 Contribution(
-                    "A VÉRIFIER - employeur hors de France",
+                    "À VÉRIFIER - employeur hors de France",
                     0,
                     f'"{lointain}" : un télétravail complet annoncé là-bas suppose souvent '
-                    "d'y resider. Verifie qu'il existe une entite pouvant t'employer depuis la France.",
+                    "d'y résider. Vérifie qu'il existe une entité pouvant t'employer depuis la France.",
                 )
             )
 
@@ -411,7 +411,7 @@ def _regle_geographie(offre: Offre, c: Criteres, contribs: list[Contribution]) -
             if politique == "signaler":
                 contribs.append(
                     Contribution(
-                        "A VÉRIFIER - employeur suisse en télétravail complet",
+                        "À VÉRIFIER - employeur suisse en télétravail complet",
                         0,
                         "au-delà de 40% de télétravail depuis la France, ton statut fiscal et "
                         "social de frontalier est remis en cause : a negocier des le premier contact",
@@ -661,10 +661,10 @@ def _regle_langue_annonce(offre: Offre, c: Criteres,
     trouve = next((m for m in exception.get("motifs", []) if contient(texte, m)), "")
     if trouve:
         contribs.append(Contribution(
-            "A VÉRIFIER - " + exception.get("libelle", "langue de travail annoncée"),
+            "À VÉRIFIER - " + exception.get("libelle", "langue de travail annoncée"),
             0,
             f'annonce en {langue}, mais "{trouve}" : le poste se tient '
-            f"peut-etre en anglais. Lis-la avant de l'ecarter.",
+            f"peut-être en anglais. Lis-la avant de l'écarter.",
         ))
         return None
 
@@ -708,7 +708,7 @@ def _regle_langues(
             if groupe.get("eliminatoire"):
                 motif_rejet = libelle
             elif groupe.get("mise_en_attente"):
-                motif_differe = f"{libelle} - a revoir quand ton allemand aura progresse"
+                motif_differe = f"{libelle} - à revoir quand ton allemand aura progressé"
             continue
 
         trouve = next((m for m in groupe.get("motifs", []) if contient(texte, m)), None)
@@ -719,13 +719,13 @@ def _regle_langues(
         if groupe.get("eliminatoire"):
             motif_rejet = libelle
         elif groupe.get("mise_en_attente"):
-            motif_differe = f"{libelle} - a revoir quand ton allemand aura progresse"
+            motif_differe = f"{libelle} - à revoir quand ton allemand aura progressé"
             contribs.append(
                 Contribution(
                     "Mise en attente",
                     0,
-                    "recevable plus tard : elle reviendra dans le flux des que tu passeras "
-                    "`mise_en_attente: false` dans le criteres.yaml de ta configuration (VEILLE_CONFIG)",
+                    "recevable plus tard : elle reviendra dans le flux dès que tu passeras "
+                    "cette langue en recevable dans tes critères",
                 )
             )
     return motif_rejet, motif_differe
@@ -780,9 +780,9 @@ def _regle_eliminatoires(offre: Offre, c: Criteres, contribs: list[Contribution]
                 continue
 
         libelle = groupe.get("libelle", cle)
-        ou_dit = "l'intitule" if groupe.get("champs") == ["titre"] else "le texte"
+        ou_dit = "l'intitulé" if groupe.get("champs") == ["titre"] else "le texte"
         contribs.append(
-            Contribution(f"ÉLIMINATOIRE - {libelle}", 0, f'"{motif}" repere dans {ou_dit}')
+            Contribution(f"ÉLIMINATOIRE - {libelle}", 0, f'"{motif}" repéré dans {ou_dit}')
         )
         trouves.append(libelle)
     return " ; ".join(trouves) if trouves else None
@@ -854,7 +854,7 @@ def _regle_contrat(offre: Offre, c: Criteres, pays: str, contribs: list[Contribu
             Contribution(
                 "Intérim suisse, durée non précisée",
                 -5,
-                f"A VÉRIFIER AVANT TOUT CONTACT : une mission sous le minimum de {mini} mois "
+                f"À VÉRIFIER AVANT TOUT CONTACT : une mission sous le minimum de {mini} mois "
                 f"de tes critères est écartée",
             )
         )
@@ -893,7 +893,7 @@ def scorer(offre: Offre, criteres: Criteres | None = None) -> Offre:
         # offres etait silencieusement traitee comme francaise alors qu'elles
         # sont a Hambourg, Londres ou Varsovie.
         contribs.append(Contribution(
-            "A VÉRIFIER - pays " + (pays or "indéterminé"), 0,
+            "À VÉRIFIER - pays " + (pays or "indéterminé"), 0,
             f"le lieu « {(offre.lieu or '?')[:40]} » ne correspond ni à la France "
             f"ni à la Suisse : barème salarial français appliqué par défaut"))
 
@@ -921,7 +921,7 @@ def scorer(offre: Offre, criteres: Criteres | None = None) -> Offre:
             Contribution(
                 "Données partielles",
                 float(c.scoring.get("malus_donnees_partielles", -5)),
-                "le mail ne contenait qu'un extrait : ce score ne porte que sur l'intitule et le lieu, "
+                "le mail ne contenait qu'un extrait : ce score ne porte que sur l'intitulé et le lieu, "
                 "pas sur le contenu de l'annonce",
             )
         )

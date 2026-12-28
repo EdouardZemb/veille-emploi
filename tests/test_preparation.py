@@ -301,7 +301,7 @@ def test_un_extrait_d_une_source_autorisee_est_lu_puis_pret(voisins):
     assert voisins.ordre == ["politique", "verifier_cadence", "recuperer", "evaluer", "generer"]
     offre = db.lire_offre(offre_id)
     assert offre["description"] == TEXTE_LU
-    assert offre["enrichi_par"] == f"recupere sur {DOMAINE}"
+    assert offre["enrichi_par"] == f"récupéré sur {DOMAINE}"
     assert offre["donnees_partielles"] is False
     # La complétude juge le texte lu : l'offre est relue après la lecture.
     assert voisins.appels["evaluer"][0]["description"] == TEXTE_LU
@@ -331,7 +331,7 @@ def test_un_texte_colle_court_n_est_plus_un_extrait(voisins, bilan, etape):
     assert "politique" not in voisins.ordre
     assert voisins.ordre[0] == "evaluer"
     assert voisins.appels["evaluer"][0]["description"] == court
-    assert db.lire_offre(offre_id)["enrichi_par"] == "colle a la main"
+    assert db.lire_offre(offre_id)["enrichi_par"] == "collé à la main"
 
 
 def test_un_texte_colle_un_autre_jour_n_est_pas_relu(voisins):
@@ -340,7 +340,7 @@ def test_un_texte_colle_un_autre_jour_n_est_pas_relu(voisins):
     with db.connexion() as cx:
         cx.execute(
             "UPDATE offres SET enrichi_le = ?, enrichi_par = ? WHERE id = ?",
-            ("2026-11-12T08:30:00", "colle a la main", offre_id),
+            ("2026-11-12T08:30:00", "collé à la main", offre_id),
         )
     assert preparation.preparer(offre_id).etape == "pret"
     assert voisins.ordre == ["evaluer", "generer"]
@@ -429,7 +429,7 @@ def test_un_texte_fourni_est_enregistre_avant_la_generation(voisins):
     _verifier_etape(e, etape="echec", message="panne inventée", url=db.lire_offre(offre_id)["url"])
     offre = db.lire_offre(offre_id)
     assert offre["description"] == TEXTE_400
-    assert offre["enrichi_par"] == "colle a la main"
+    assert offre["enrichi_par"] == "collé à la main"
     assert offre["statut"] == "interessante"
     assert offre["dossier_chemin"] is None
     assert voisins.ordre == ["evaluer", "generer"]
@@ -515,7 +515,7 @@ def test_forcer_saute_aussi_l_etape_texte(voisins):
 def _alerte(voisins) -> str:
     """L'alerte du seul texte enregistré par le passage, telle que le `Rapport` la dit."""
     [rapport] = voisins.rapports
-    assert rapport.alerte_eliminatoire.startswith("Cette offre etait au-dessus de ton seuil")
+    assert rapport.alerte_eliminatoire.startswith("Cette offre était au-dessus de ton seuil")
     return rapport.alerte_eliminatoire
 
 

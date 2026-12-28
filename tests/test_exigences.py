@@ -43,7 +43,7 @@ def test_aucun_attribut_ne_porte_de_points():
 
 def test_lexigence_rendue_na_que_trois_champs():
     e = exigences.Exigence("allemand", "courant", "Deutsch")
-    assert set(e.as_dict()) == {"attribut", "valeur", "citation", "libelle",
+    assert set(e.as_dict()) == {"attribut", "valeur", "citation", "libelle", "valeur_lisible",
                                 "agit_sur_le_score"}
     assert "points" not in e.as_dict()
 
