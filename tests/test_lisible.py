@@ -22,10 +22,10 @@ def client():
         yield c
 
 
-def _offre(cle: str, source: str = "test", **champs) -> int:
+def _offre(cle: str, **champs) -> int:
     offre_id, _ = db.enregistrer_offre(Offre(
         titre=f"Testeur lisible {cle}", employeur=f"Lisible {cle}", lieu="Lieu inventé",
-        url=f"https://annonces.example.invalid/lisible/{cle}", source=source))
+        url=f"https://annonces.example.invalid/lisible/{cle}", source="test"))
     if champs:
         with db.connexion() as cx:
             cx.execute(f"UPDATE offres SET {', '.join(f'{c} = ?' for c in champs)} WHERE id = ?",
@@ -33,28 +33,15 @@ def _offre(cle: str, source: str = "test", **champs) -> int:
     return offre_id
 
 
-@pytest.mark.parametrize("cle, nom", [
-    ("france_travail", "France Travail"),
-    ("arbeitnow", "Arbeitnow"),
-    ("mail:site_invente", "Alertes mail (site_invente)"),
-    ("rss:site_invente", "Flux RSS (site_invente)"),
-    ("inconnue", "Inconnue"),
-    ("source_inventee", "source_inventee"),
-])
-def test_une_source_se_lit_par_son_nom(cle, nom):
-    assert reglages.source_lisible(cle) == nom
-
-
-def test_le_bilan_nomme_les_familles_et_les_sources(client):
+def test_le_bilan_nomme_les_familles(client):
     cle, famille = next(iter(charger_criteres().familles.items()))
     _offre("famille", famille=cle, date_candidature="2026-12-01", statut="candidature_envoyee")
-    _offre("sans-famille", source="mail:site_invente", famille="",
+    _offre("sans-famille", famille="",
            date_candidature="2026-12-01", statut="candidature_envoyee")
     e = client.get("/api/entonnoir").json()
     familles = {ligne["famille"] for ligne in e["par_famille"]}
     assert {famille["libelle"], "Sans famille"} <= familles
     assert not familles & (set(charger_criteres().familles) | {"inconnue"})
-    assert "Alertes mail (site_invente)" in {ligne["source"] for ligne in e["par_source"]}
 
 
 def test_le_bilan_separe_ses_non_des_rejets_du_score(client):

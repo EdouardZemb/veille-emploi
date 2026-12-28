@@ -576,10 +576,13 @@ def test_une_recherche_avec_un_etat_reste_dans_cet_etat(telephone, serveur, tout
 
 
 def test_une_liste_plafonnee_le_dit_dans_le_resume(telephone, serveur, toutes):
-    _servir(telephone, TOUTES, _offres("a_voir", [toutes["ligne"], toutes["a_jour"]], total=250))
+    _servir(telephone, TOUTES, {
+        **_offres("a_voir", [toutes["ligne"], toutes["a_jour"]], total=250),
+        "au_dessus_du_seuil": 230, "seuil": 47})
     _ouvrir_toutes(telephone, serveur)
     resume = telephone.locator("#resume-offres")
-    expect(resume).to_contain_text("250 offre(s), dont 2 au-dessus du seuil de")
+    # Le compte du serveur, sur toutes les offres, pas celui des deux lignes rendues.
+    expect(resume).to_contain_text("250 offre(s), dont 230 au-dessus du seuil de 47.")
     expect(resume).to_contain_text("Les 2 premières, par score.")
 
 

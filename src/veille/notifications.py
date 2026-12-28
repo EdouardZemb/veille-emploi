@@ -269,8 +269,10 @@ def prevenir_nouvelles_offres(nouvelles: list[dict[str, Any]], base_url: str = "
         titre = f"{len(dignes)} nouvelles offres"
         corps = f"La mieux placée : {meilleure['titre']} ({meilleure['score']:g} pts)"
 
-    ok, ko = envoyer_push(titre, corps, url="/?filtre=nouveau")
-    log.info("push : %d envoye(s), %d échec(s)", ok, ko)
+    # Une seule offre : sa fiche. Plusieurs : la file, qui les montre toutes.
+    seule = dignes[0].get("id") if len(dignes) == 1 else None
+    ok, ko = envoyer_push(titre, corps, url=f"/?offre={seule}" if seule else "/?filtre=nouveau")
+    log.info("push : %d envoyé(s), %d échec(s)", ok, ko)
 
     # Repli mail : seulement si aucun push n'est parti. Couvre l'appareil hors
     # ligne, les permissions de notification revoquees sans y penser, et le

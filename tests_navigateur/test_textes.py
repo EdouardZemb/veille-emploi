@@ -80,3 +80,14 @@ def test_un_outil_absent_dit_sa_raison_et_replie_le_reste(telephone):
     }""")
     expect(telephone.get_by_text("Affinement indisponible : raison inventée.")).to_be_visible()
     expect(telephone.get_by_text("VARIABLE_INVENTEE à poser")).to_be_hidden()
+
+
+def test_le_bilan_nomme_les_sources(telephone):
+    """Le nom est celui des cartes : la clé `france_travail` ne se montre pas."""
+    telephone.route("**/api/entonnoir", lambda route: route.fulfill(json={
+        **route.fetch().json(),
+        "par_source": [{"source": "france_travail", "collectees": 5, "retenues": 3, "candidatures": 2}],
+    }))
+    telephone.evaluate("afficherVue('bilan')")
+    expect(telephone.locator("#contenu-bilan")).to_contain_text("France Travail")
+    expect(telephone.locator("#contenu-bilan")).not_to_contain_text("france_travail")

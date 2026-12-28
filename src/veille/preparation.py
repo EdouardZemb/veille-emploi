@@ -30,7 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import completude, db, dossier, enrichissement, etats, lettre, rendu
+from . import completude, db, dossier, enrichissement, etats, lettre, porte, rendu
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,11 @@ ECART_DESTINATAIRE = (
 DOSSIER_INACHEVE = (
     "Dossier inachevé : la dernière génération n'est pas allée au bout, et la lettre et le zip "
     "peuvent ne pas se correspondre. Touche « Régénérer le dossier » avant d'envoyer."
+)
+# La lettre a été retouchée, et son PDF n'a pas pu être refait : celui du zip est d'avant.
+PDF_A_REFAIRE = (
+    "Le PDF et le zip n'ont pas encore ta dernière lettre : le PDF n'a pas pu être refait. Ton texte "
+    "est gardé. Touche « Modifier la lettre », puis « Enregistrer », avant d'envoyer."
 )
 AUCUNE_LETTRE = "Aucune lettre dans le paquet d'envoi : à vérifier avant envoi."
 # Un CV que `rendu.nom_pour_envoi` ne nomme pas « -CV » : « Camille-Exemple-CV.pdf ».
@@ -140,7 +145,7 @@ def preparer(
     # Ni lecture ni complétude ne retiennent « Générer avec l'extrait », « Générer quand même »,
     # ni une régénération : le dossier a déjà été accepté une fois.
     passer = forcer or regenerer
-    if not passer and _est_un_extrait(offre):
+    if not passer and est_un_extrait(offre):
         # Un extrait n'a aucun texte enregistré : un refus de la lecture ne suit aucune alerte.
         refus = _lire_l_annonce(offre_id, offre, alertes)
         if refus is not None:
@@ -205,7 +210,7 @@ def _emporter_l_historique(ancien: Path | None, nouveau: Path) -> None:
         shutil.copytree(source, cible)
 
 
-def _est_un_extrait(offre: Mapping[str, Any]) -> bool:
+def est_un_extrait(offre: Mapping[str, Any]) -> bool:
     """Une description plus courte que `LONGUEUR_EXTRAIT`, ou marquée partielle, que la source a
     donnée : un texte complet déjà enregistré (`enrichi_le`, que `appliquer_texte` pose et que
     `db.annuler_texte_complet` retire) n'en est plus un, quelle que soit sa longueur. Court, la
@@ -250,7 +255,11 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     au même nom d'envoi n'arriveraient pas toutes les deux : un avertissement les nomme.
 
     Les avertissements se lisent sur le dossier, à chaque ouverture : une génération qui n'est
-    pas allée au bout, d'abord, puis ce qui manque au paquet (`_manques_du_paquet`).
+    pas allée au bout, d'abord, un PDF en retard sur la lettre, puis ce qui manque au paquet
+    (`_manques_du_paquet`) et ce que dit le texte (`porte.alertes_du_texte`).
+
+    `lettre` dit s'il y a une lettre à modifier ; `retouchee`, si Edouard l'a reprise dans la
+    console (`retouche`) : régénérer remplacerait alors son travail.
 
     `destinataire` est celui de la base, que « Modifier le destinataire » préremplit ;
     `destinataire_lettre`, celui que porte la lettre, d'après la note que chaque génération
@@ -283,6 +292,8 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     avertissements = []
     if (repertoire / lettre.NOM_GENERATION).exists():
         avertissements.append(DOSSIER_INACHEVE)
+    if (repertoire / lettre.NOM_PDF_A_REFAIRE).exists():
+        avertissements.append(PDF_A_REFAIRE)
     if archive:
         avertissements += _manques_du_paquet(repertoire, pieces)
     avertissements += [
@@ -291,6 +302,7 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
         for nom, memes in par_nom.items()
         if len(memes) > 1
     ]
+    avertissements += porte.alertes_du_texte(repertoire)
     enregistre = {cle: offre.get(cle) or "" for cle in CHAMPS_DESTINATAIRE}
     note = dossier.lire_note_destinataire(repertoire)
     if note is not None and note != enregistre:
@@ -303,6 +315,7 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
         "destinataire_lettre": note,
         "destinataire_en_rouge": dossier.destinataire_en_rouge(repertoire),
         "lettre": dossier.lire_lettre(repertoire) is not None,
+        "retouchee": lettre.est_retouchee(repertoire),
         "avertissements": avertissements,
     }
 

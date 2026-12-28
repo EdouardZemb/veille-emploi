@@ -39,6 +39,8 @@ log = logging.getLogger(__name__)
 
 # Extensions considerees comme des pieces a joindre telles quelles.
 PIECES = (".pdf", ".docx", ".odt", ".png", ".jpg")
+# Celles qui partent au recruteur : une image du kit reste dans le dossier complet.
+PIECES_ENVOI = (".pdf", ".docx", ".odt")
 
 # À qui la lettre est adressée, sous les clés de l'offre (la route `api_maj` les enregistre,
 # `_valeurs` les met dans la lettre, et la note du destinataire les garde).
@@ -681,13 +683,18 @@ def _inserer_paragraphe(gabarit: str, paragraphe: str) -> str:
 
 
 def regenerer_pdf(repertoire) -> dict[str, Any]:
-    """Refait le PDF et le paquet d'envoi apres un changement de lettre."""
+    """Refait le PDF et les deux paquets apres un changement de lettre.
+
+    Tant que ce n'est pas fait jusqu'au bout, un fichier du dossier le dit : le
+    PDF d'avant, reste en place, partirait sinon a la place du texte corrige."""
     import zipfile as _zip
     from pathlib import Path as _P
 
     from . import rendu
 
     base = _P(repertoire)
+    a_refaire = base / lettre.NOM_PDF_A_REFAIRE
+    a_refaire.touch()
     r = rendu.lettre_en_pdf((base / "lettre-de-motivation.md").read_text(encoding="utf-8"),
                             base / f"{rendu.prefixe()}-Lettre-de-motivation.pdf")
     if not r.ok:
@@ -695,12 +702,22 @@ def regenerer_pdf(repertoire) -> dict[str, Any]:
     pieces = sorted(f.name for f in base.iterdir()
                     if f.suffix.lower() in (".pdf",) and f.name.startswith(rendu.prefixe()))
     pieces += sorted(f.name for f in base.iterdir()
-                     if f.suffix.lower() in PIECES and not f.name.startswith(rendu.prefixe()))
+                     if f.suffix.lower() in PIECES_ENVOI and not f.name.startswith(rendu.prefixe()))
     envoi = base / f"{rendu.prefixe()}-candidature.zip"
     envoi.unlink(missing_ok=True)
     with _zip.ZipFile(envoi, "w", _zip.ZIP_DEFLATED) as z:
         for f in pieces:
             z.write(base / f, arcname=rendu.nom_pour_envoi(f))
+    # Le dossier complet porte la lettre lui aussi : les memes fichiers, relus.
+    complet = base / f"{base.name}-DOSSIER-COMPLET.zip"
+    if complet.exists():
+        with _zip.ZipFile(complet) as z:
+            contenus = z.namelist()
+        with _zip.ZipFile(complet, "w", _zip.ZIP_DEFLATED) as z:
+            for nom in contenus:
+                if (base / nom).is_file():
+                    z.write(base / nom, arcname=nom)
+    a_refaire.unlink(missing_ok=True)
     return {"ok": True, "marqueurs_restants": r.marqueurs_restants}
 
 
@@ -863,6 +880,8 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
         brut = _inserer_paragraphe(texte_gabarit, assemble.paragraphe)
         contenu, manquants = _remplir(brut, valeurs)
         (cible / "lettre-de-motivation.md").write_text(contenu, encoding="utf-8")
+        # La méta d'une lettre retouchée ne décrit plus celle-ci, que personne n'a encore reprise.
+        (cible / lettre.NOM_META).unlink(missing_ok=True)
         fichiers.append("lettre-de-motivation.md")
         if manquants:
             avertissements.append(
@@ -974,6 +993,7 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
         if rendu_lettre.ok:
             fichiers.append(rendu_lettre.chemin.name)
             pieces_envoi.append(rendu_lettre.chemin.name)
+            (cible / lettre.NOM_PDF_A_REFAIRE).unlink(missing_ok=True)
             if rendu_lettre.marqueurs_restants:
                 avertissements.append(
                     avertissement_marqueurs(rendu_lettre.marqueurs_restants))
@@ -988,7 +1008,7 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
     # distincts, et celui de l'envoi ne contient que des pieces nommees pour
     # etre recues.
     for f in fichiers:
-        if f.lower().endswith((".pdf", ".docx", ".odt")) and f not in pieces_envoi:
+        if f.lower().endswith(PIECES_ENVOI) and f not in pieces_envoi:
             pieces_envoi.append(f)
 
     # --- 6. La note d'entretien, taillee a CETTE offre -------------------

@@ -129,20 +129,6 @@ def ecrire_frequence(cle: str) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 
-# Le nom d'une source, d'après sa clé en base ; « mail:… » et « rss:… » disent ensuite le site.
-_SOURCES = {"france_travail": "France Travail", "arbeitnow": "Arbeitnow", "mail": "Alertes mail",
-            "rss": "Flux RSS", "inconnue": "Inconnue"}
-
-
-def source_lisible(cle: str) -> str:
-    """« Alertes mail (linkedin) » pour `mail:linkedin` ; une clé inconnue reste telle quelle."""
-    genre, _, site = cle.partition(":")
-    nom = _SOURCES.get(genre)
-    if nom is None:
-        return cle
-    return f"{nom} ({site})" if site else nom
-
-
 def etat_sources() -> list[dict[str, Any]]:
     """Ce qui est pret et ce qui attend encore une action de sa part."""
     import os

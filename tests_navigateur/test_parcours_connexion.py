@@ -28,6 +28,14 @@ def test_parcours_complet(serveur, navigateur):
     page.click("#btn-passkey")
     page.wait_for_url(f"{url}/")
 
+    # Une notification touchée sans session : la connexion garde l'offre qu'elle annonce.
+    page.context.clear_cookies()
+    page.goto(f"{url}/?offre=999999999")
+    page.wait_for_url(f"{url}/connexion?offre=999999999")
+    page.click("#btn-passkey")
+    page.wait_for_selector(".message.erreur")
+    assert page.locator(".message.erreur").inner_text() == "offre inconnue"
+
     # 3. Les Reglages montrent la passkey, puis on cree un lien pour un second appareil.
     page.click('button.onglet[data-vue="plus"]')
     page.click('button.lien-plus[data-vue="reglages"]')

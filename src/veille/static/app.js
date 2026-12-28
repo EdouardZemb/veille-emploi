@@ -144,6 +144,55 @@ function etiquetteSalaire(o) {
   return `<span class="etiquette">${s} ${echapper(o.salaire_devise || '')}</span>`;
 }
 
+// Les sources, comme on les nomme. Une clé absente d'ici se montre sans son préfixe (« rss: »)
+// ni ses tirets bas.
+const NOMS_SOURCES = {
+  france_travail: 'France Travail', arbeitnow: 'Arbeitnow', linkedin: 'LinkedIn', indeed: 'Indeed',
+  jobs_ch: 'jobs.ch', generique: 'Alerte mail',
+};
+
+function nomSource(source) {
+  const cle = String(source || '').split(':').pop();
+  const nom = NOMS_SOURCES[cle] || cle.replace(/_/g, ' ');
+  return nom.charAt(0).toUpperCase() + nom.slice(1);
+}
+
+// Passé ce nombre de jours, l'âge d'une annonce se remarque : le poste est peut-être pourvu.
+const JOURS_ANCIENNE = 30;
+
+// Les jours écoulés depuis une date de la base (« 2026-11-02 », avec ou sans heure), à minuit de
+// cet appareil ; null si elle ne se lit pas. Une date à venir compte pour aujourd'hui.
+function joursDepuis(date) {
+  const [a, m, j] = String(date || '').slice(0, 10).split('-').map(Number);
+  const jour = new Date(a, m - 1, j);
+  if (Number.isNaN(jour.getTime())) return null;
+  // Arrondi : un changement d'heure donne une journée de 23 ou 25 heures.
+  return Math.max(0, Math.round((new Date().setHours(0, 0, 0, 0) - jour.getTime()) / 86400000));
+}
+
+// L'âge d'une annonce, et d'où il vient : sa publication, le mail qui l'a apportée, ou, sans date,
+// la collecte. Une date de collecte ne passe jamais pour une date de publication.
+function etiquetteAge(o) {
+  const publiee = joursDepuis(o.date_publication);
+  const jours = publiee ?? joursDepuis(o.date_collecte);
+  if (jours === null) return '';
+  let verbe = 'collectée';
+  if (publiee !== null) verbe = String(o.source || '').startsWith('mail:') ? 'reçue par mail' : 'publiée';
+  let quand = `il y a ${jours} jours`;
+  if (jours === 0) quand = "aujourd'hui";
+  else if (jours === 1) quand = 'hier';
+  else if (jours > 60) quand = `il y a ${Math.floor(jours / 30)} mois`;
+  return `<span class="etiquette${jours > JOURS_ANCIENNE ? ' alerte' : ''}">${verbe} ${quand}</span>`;
+}
+
+// De quoi situer une offre, sur sa carte et dans sa fiche : le salaire, le contrat, la source et
+// l'âge. Ce que la source n'a pas dit ne se montre pas, sauf le salaire, dont l'absence compte.
+function etiquettesOffre(o) {
+  const contrat = [o.type_contrat, o.duree_mois ? `${Number(o.duree_mois)} mois` : ''].filter(Boolean).join(', ');
+  return `<div class="etiquettes">${etiquetteSalaire(o)}${[contrat, nomSource(o.source)].filter(Boolean)
+    .map(t => `<span class="etiquette">${echapper(t)}</span>`).join('')}${etiquetteAge(o)}</div>`;
+}
+
 // Les lignes de « Pourquoi ce score » : une par contribution de `o.explication`.
 function listeContributions(o) {
   return (o.explication || []).map(c => {
@@ -255,8 +304,8 @@ function resumeOffres(d, actifs, p) {
       : "Aucune offre en cours. Les closes et les mises de côté se voient par le filtre d'état.";
   }
   const total = Number(d.total ?? d.offres.length);
-  const bonnes = d.offres.filter(o => o.score >= SEUIL).length;
-  let html = `${total} offre(s), dont ${bonnes} au-dessus du seuil de ${SEUIL}.`;
+  // Le serveur compte les offres au-dessus du seuil sur toutes, pas sur les lignes rendues.
+  let html = `${total} offre(s), dont ${Number(d.au_dessus_du_seuil)} au-dessus du seuil de ${Number(d.seuil)}.`;
   // Plafonnée (200 lignes, `app.py`), la liste le dit : ses lignes viennent par score.
   if (total > d.offres.length) html += ` Les ${d.offres.length} premières, par score.`;
   return html + portee + (actifs.length ? ` Avec ${nommes}.` : '') + effacer;
@@ -326,7 +375,7 @@ function blocsEntonnoir(e) {
     { libelle: 'Taux', n: 1, valeur: l => l.taux_reponse + '%' },
   ]);
   html += tableau('Rendement des sources', e.par_source, [
-    { libelle: 'Source', valeur: l => l.source },
+    { libelle: 'Source', valeur: l => nomSource(l.source) },
     { libelle: 'Collectées', n: 1, valeur: l => l.collectees },
     { libelle: 'Retenues', n: 1, valeur: l => l.retenues },
     { libelle: 'Candidatures', n: 1, valeur: l => l.candidatures },
@@ -689,6 +738,7 @@ const LIBELLES_EVENEMENT = {
   dossier_genere: 'Dossier généré',
   dossier_regenere: 'Dossier régénéré',
   lettre_affinee: 'Affinement de la lettre',
+  lettre_retouchee: 'Lettre modifiée',
   lettre_affinee_appliquee: 'Lettre affinée gardée',
   lettre_assemblee_restauree: 'Retour à la version assemblée',
   exigences_proposees: 'Exigences relevées',
@@ -768,7 +818,7 @@ function carteAVoir(o) {
       <span class="score ${n}">${echapper(o.score)}</span>
     </div>
     <div class="meta">${meta}</div>
-    <div class="etiquettes">${etiquetteSalaire(o)}</div>
+    ${etiquettesOffre(o)}
     ${contribs ? `<ul class="contribs">${contribs}</ul>` : ''}
     <div class="actions">
       <button data-action="postuler">Je postule</button>
@@ -795,59 +845,94 @@ function liensVersToutes(d) {
     `<button data-vers-toutes>${echapper(t)}</button>`).join('')}</div>`;
 }
 
+// Dix cartes tiennent en quelques écrans ; « Voir la suite » en montre dix de plus. Le nombre
+// montré vaut jusqu'au rechargement de la page : un geste sur une carte ne referme pas la suite.
+const PAS_DE_LA_FILE = 10;
+let cartesMontrees = PAS_DE_LA_FILE;
+
 async function chargerAFaire() {
   const cible = $('#contenu-a-faire');
   try {
     const d = await api('/api/a-faire');
     SEUIL = d.seuil;
-    const seuil = echapper(d.seuil);
-    // Un rechargement après un geste ne referme pas « Plus tard ».
-    const plusTardOuvert = Boolean($('details.plus-tard', cible)?.open);
-    let html;
-    if (!d.a_finir.length && !d.a_voir.length && !d.plus_tard.length) {
-      html = `<p class="resume">Rien à faire pour l'instant : aucune offre au-dessus du seuil de ${seuil}.</p>`
-        + liensVersToutes(d);
-    } else {
-      html = '';
-      if (d.a_finir.length) {
-        html += `<h2 class="titre-groupe">À finir</h2>
-          <div class="liste">${d.a_finir.map(ligneAFinir).join('')}</div>`;
-      }
-      html += '<h2 class="titre-groupe">À voir</h2>';
-      html += d.a_voir.length
-        ? `<div class="liste">${d.a_voir.map(carteAVoir).join('')}</div>`
-        : `<p class="resume">Aucune offre au-dessus du seuil de ${seuil}.</p>`;
-      html += liensVersToutes(d);
-      if (d.plus_tard.length) {
-        html += `<details class="plus-tard"${plusTardOuvert ? ' open' : ''}>
-          <summary>Plus tard (${d.plus_tard.length})</summary>
-          <div class="liste">${d.plus_tard.map(carteAVoir).join('')}</div></details>`;
-      }
-    }
-    cible.innerHTML = html;
-    // L'état « À voir », les autres filtres vidés : il ramène aussi les « Plus tard » et les
-    // offres au-dessus du seuil (décision 3 du plan du lot 3, réponse 25).
-    $$('[data-vers-toutes]', cible).forEach(b => {
-      b.onclick = () => {
-        viderFiltres();
-        $('#f-etat').value = 'a_voir';
-        afficherVue('offres');
-      };
-    });
+    dessinerAFaire(cible, d);
   } catch (e) {
     echecDuChargement(e, cible, "La file n'a pas pu se charger");
   }
 }
 
+function dessinerAFaire(cible, d) {
+  const seuil = echapper(d.seuil);
+  // Un rechargement après un geste ne referme pas « Plus tard ».
+  const plusTardOuvert = Boolean($('details.plus-tard', cible)?.open);
+  let html;
+  if (!d.a_finir.length && !d.a_voir.length && !d.plus_tard.length) {
+    html = `<p class="resume">Rien à faire pour l'instant : aucune offre au-dessus du seuil de ${seuil}.</p>`
+      + liensVersToutes(d);
+  } else {
+    html = '';
+    if (d.a_finir.length) {
+      html += `<h2 class="titre-groupe">À finir</h2>
+        <div class="liste">${d.a_finir.map(ligneAFinir).join('')}</div>`;
+    }
+    html += '<h2 class="titre-groupe">À voir</h2>';
+    html += d.a_voir.length
+      ? `<div class="liste">${d.a_voir.slice(0, cartesMontrees).map(carteAVoir).join('')}</div>`
+      : `<p class="resume">Aucune offre au-dessus du seuil de ${seuil}.</p>`;
+    html += `<div class="pied-de-la-file">${piedDeLaFile(d)}</div>`;
+    if (d.plus_tard.length) {
+      html += `<details class="plus-tard"${plusTardOuvert ? ' open' : ''}>
+        <summary>Plus tard (${d.plus_tard.length})</summary>
+        <div class="liste">${d.plus_tard.map(carteAVoir).join('')}</div></details>`;
+    }
+  }
+  cible.innerHTML = html;
+  brancherPiedDeLaFile(cible, d);
+}
+
+// « Voir la suite », ou, une fois la file entière à l'écran, les offres qu'elle ne porte pas.
+function piedDeLaFile(d) {
+  const suite = d.a_voir.length - cartesMontrees;
+  return suite > 0
+    ? `<button class="discret voir-suite">Voir la suite (${suite})</button>${liensVersToutes({ ...d, a_voir_restantes: 0 })}`
+    : liensVersToutes(d);
+}
+
+function brancherPiedDeLaFile(cible, d) {
+  // L'état « À voir », les autres filtres vidés : il ramène aussi les « Plus tard » et les
+  // offres au-dessus du seuil (décision 3 du plan du lot 3, réponse 25).
+  $$('[data-vers-toutes]', cible).forEach(b => {
+    b.onclick = () => {
+      viderFiltres();
+      $('#f-etat').value = 'a_voir';
+      afficherVue('offres');
+    };
+  });
+  const voirSuite = $('.voir-suite', cible);
+  if (voirSuite) voirSuite.onclick = () => {
+    // Les cartes neuves s'ajoutent, celles d'avant ne se redessinent pas : un geste en cours sur
+    // l'une d'elles garde son bouton éteint.
+    const neuves = d.a_voir.slice(cartesMontrees, cartesMontrees + PAS_DE_LA_FILE);
+    cartesMontrees += PAS_DE_LA_FILE;
+    const pied = $('.pied-de-la-file', cible);
+    pied.previousElementSibling.insertAdjacentHTML('beforeend', neuves.map(carteAVoir).join(''));
+    pied.innerHTML = piedDeLaFile(d);
+    brancherPiedDeLaFile(cible, d);
+    // Le bouton touché a disparu : le curseur passe à la première carte neuve, sans défiler.
+    $(`.carte-a-voir[data-id="${Number(neuves[0].id)}"] .offre-titre`, cible).focus({ preventScroll: true });
+  };
+}
+
 // « Non » : le motif reste obligatoire, c'est lui qui dit ce que le score rate. Les plus
-// fréquents se choisissent d'un toucher. Une annonce disparue s'archive, sans motif.
-// Le panneau s'ouvre tout de suite, au nom de l'offre : rien ne le lie à une autre offre
+// fréquents écartent d'un toucher ; un motif écrit attend « Écarter ». Une annonce disparue
+// s'archive, sans motif. Le panneau s'ouvre tout de suite, au nom de l'offre : rien ne le lie à une autre offre
 // touchée pendant que les motifs fréquents arrivent.
 function demanderNon(id, titre) {
   $('#fenetre-contenu').innerHTML = `
     <h2>Pourquoi non ?</h2>
     <p class="titre-panneau">${echapper(titre)}</p>
-    <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.</p>
+    <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.
+      Toucher un motif déjà donné écarte l'offre.</p>
     <div class="motifs" data-pour="${Number(id)}"></div>
     <textarea id="motif-non" aria-label="Le motif" placeholder="Ou écris-le : trop junior, stack sans rapport…"></textarea>
     <div class="actions">
@@ -857,35 +942,48 @@ function demanderNon(id, titre) {
     </div>`;
   const fenetre = $('#fenetre');
   ouvrirFenetre();
-  remplirMotifs(id);
+  // Un seul geste à la fois, quel que soit le bouton : deux touchés de suite écriraient tous les
+  // deux. Sa fin ne ferme que ce panneau : un autre a pu prendre sa place entre-temps.
+  const panneau = $('#fenetre-contenu .motifs');
+  let enCours = false;
+  const unSeul = (bouton, geste) => {
+    if (enCours) return;
+    enCours = true;
+    gesteNeuf(bouton, async () => {
+      try {
+        await geste();
+        if (panneau.isConnected) fenetre.close();
+      } finally { enCours = false; }
+    });
+  };
+  const ecarter = (bouton, motif) => unSeul(bouton, () => changerStatut(id, 'ecartee', motif));
+  remplirMotifs(id, ecarter);
   $('#btn-annuler-non').onclick = () => fenetre.close();
   $('#btn-ecarter-non').onclick = ev => {
     const motif = $('#motif-non').value.trim();
     if (!motif) { message('Un motif est nécessaire.', true); return; }
-    gesteNeuf(ev.currentTarget, async () => {
-      await changerStatut(id, 'ecartee', motif);
-      fenetre.close();
-    });
+    ecarter(ev.currentTarget, motif);
   };
-  $('#btn-plus-en-ligne').onclick = ev => gesteNeuf(ev.currentTarget, async () => {
-    await constater(id, false);
-    fenetre.close();
-  });
+  $('#btn-plus-en-ligne').onclick = ev => unSeul(ev.currentTarget, () => constater(id, false));
 }
 
 // Les motifs fréquents ne vont qu'au panneau de leur offre, s'il est encore affiché : un
-// « Non » touché entre-temps sur une autre offre a pris sa place.
-async function remplirMotifs(id) {
+// « Non » touché entre-temps sur une autre offre a pris sa place. Ils arrivent après le panneau et
+// le décalent : ils restent éteints un instant, sans quoi un toucher qui visait le champ écarterait
+// l'offre avec un motif au hasard.
+const DELAI_DES_MOTIFS_MS = 600;
+
+async function remplirMotifs(id, ecarter) {
   let motifs;
   try { motifs = (await api('/api/motifs?limite=6')).motifs || []; }
   catch (e) { return; /* sans les motifs fréquents, le champ libre suffit */ }
   const zone = $(`#fenetre-contenu .motifs[data-pour="${Number(id)}"]`);
   if (!zone || !$('#fenetre').open) return;
   zone.innerHTML = motifs.map(m =>
-    `<button class="discret" data-motif="${echapper(m)}">${echapper(m)}</button>`).join('');
-  $$('[data-motif]', zone).forEach(b => {
-    b.onclick = () => { $('#motif-non').value = b.dataset.motif; };
-  });
+    `<button class="discret" data-motif="${echapper(m)}" disabled>${echapper(m)}</button>`).join('');
+  const boutons = $$('[data-motif]', zone);
+  boutons.forEach(b => { b.onclick = () => ecarter(b, b.dataset.motif); });
+  setTimeout(() => boutons.forEach(b => { b.disabled = false; }), DELAI_DES_MOTIFS_MS);
 }
 
 // Les pastilles (décision 9 du plan du lot 3) : l'onglet « Plus » et la ligne « Mes
@@ -915,8 +1013,8 @@ async function compterPastilles() {
 // ---------------------------------------------------------------------------
 // La fiche par état (ADR-0003, § 4)
 //
-// L'offre, son état, et une seule ligne d'actions : celle de cet état. Le reste attend,
-// replié : pourquoi ce score, les notes, les autres actions. Un geste fait depuis la fiche
+// L'offre, son état, et une seule ligne d'actions : celle de cet état. Puis le texte de
+// l'annonce, coupé après quelques lignes. Le reste attend, replié : pourquoi ce score, les notes, les autres actions. Un geste fait depuis la fiche
 // la rouvre sur le nouvel état ; ceux qui ouvrent leur propre fenêtre (la préparation, le
 // canal, la relance, l'entretien, « Non ») y prennent sa place.
 // ---------------------------------------------------------------------------
@@ -973,6 +1071,39 @@ function blocArchivee(o) {
     </div>`;
 }
 
+// Le texte de l'annonce, sous les actions : c'est lui qu'on lit pour décider. Il se replie après
+// quelques lignes (style.css), et « Lire la suite » ne paraît que s'il dépasse
+// (`brancherAnnonce`). Un extrait se dit : ce qui élimine l'offre peut être dans le reste.
+function blocAnnonce(o) {
+  const texte = String(o.description || '').trim();
+  const incomplet = o.extrait || !texte;
+  const note = texte ? "Ce n'est qu'un extrait : lis l'annonce entière avant de postuler."
+    : "Aucun texte n'est enregistré pour cette offre.";
+  return `<section class="annonce">
+      <h3>L'annonce</h3>
+      ${incomplet ? `<p class="resume">${note}</p>` : ''}
+      ${texte ? `<div class="texte-annonce">${echapper(texte.replace(/\n\s*\n\s*/g, '\n\n'))}</div>
+        <button class="discret lire-suite" aria-expanded="false" hidden>Lire la suite</button>` : ''}
+      ${incomplet ? '<button class="discret" data-action="detail">Compléter le texte ›</button>' : ''}
+    </section>`;
+}
+
+// La fenêtre ouverte, et elle seule, dit si le texte dépasse. `deplie` : il l'était déjà, avant un
+// geste qui rouvre la même fiche.
+function brancherAnnonce(deplie) {
+  const texte = $('#fenetre-contenu .texte-annonce');
+  if (!texte || texte.scrollHeight <= texte.clientHeight) return;
+  const bouton = $('#fenetre-contenu .lire-suite');
+  const poser = ouvert => {
+    texte.classList.toggle('deplie', ouvert);
+    bouton.setAttribute('aria-expanded', String(ouvert));
+    bouton.textContent = ouvert ? 'Replier' : 'Lire la suite';
+  };
+  bouton.hidden = false;
+  bouton.onclick = () => poser(!texte.classList.contains('deplie'));
+  poser(deplie);
+}
+
 function contenuFiche(o) {
   const n = niveau(o.score);
   const meta = [o.employeur, o.lieu].filter(Boolean)
@@ -989,12 +1120,14 @@ function contenuFiche(o) {
       <span class="score ${n}">${echapper(o.score)}</span>
     </div>
     <div class="meta">${meta}</div>
+    ${etiquettesOffre(o)}
     <div class="etat-et-annonce">
       <span class="etat-fiche">${echapper(etat)}</span>
       ${annonce}
     </div>
     ${blocArchivee(o)}
     <div class="actions ligne-actions">${actionsDeFiche(o)}</div>
+    ${blocAnnonce(o)}
     <details class="repli" data-repli="score">
       <summary>Pourquoi ce score</summary>
       <ul class="contribs">${contribs || '<li>aucune contribution</li>'}</ul>
@@ -1014,17 +1147,22 @@ function contenuFiche(o) {
   </div>`;
 }
 
-async function ouvrirFiche(id) {
+// `siLibre` : la fiche d'une notification ne prend pas la place d'une fenêtre ouverte pendant
+// qu'elle se chargeait.
+async function ouvrirFiche(id, { siLibre = false } = {}) {
   const o = await api(`/api/offres/${id}`);
   const fenetre = $('#fenetre');
+  if (siLibre && fenetre.open) return;
   const contenu = $('#fenetre-contenu');
   // Rouverte sur la même offre, après un geste, elle garde ouverts les volets qu'on avait ouverts.
   const avant = fenetre.open ? $('.fiche', contenu) : null;
-  const ouverts = avant && Number(avant.dataset.id) === Number(o.id)
-    ? $$('details[open]', avant).map(d => d.dataset.repli) : [];
+  const meme = Boolean(avant) && Number(avant.dataset.id) === Number(o.id);
+  const ouverts = meme ? $$('details[open]', avant).map(d => d.dataset.repli) : [];
+  const annonceDepliee = meme && Boolean($('.texte-annonce.deplie', avant));
   contenu.innerHTML = contenuFiche(o);
   $$('details[data-repli]', contenu).forEach(d => { d.open = ouverts.includes(d.dataset.repli); });
   ouvrirFenetre();
+  brancherAnnonce(annonceDepliee);
 }
 
 // Le statut, puis la fiche sur le nouvel état ; `changerStatut` recharge la vue de derrière.
@@ -1204,6 +1342,10 @@ function brancherLecture(id) {
 
 const REGENERER_REMPLACE =
   "Régénérer remplace la lettre, même affinée : l'ancienne reste dans l'historique du dossier.";
+// Sur une lettre retouchée, le mot générique ne suffit pas : c'est son travail qui part.
+const REGENERER_EFFACE = "Tu as retouché cette lettre : régénérer la refait sans tes retouches. "
+  + "L'ancienne reste dans l'historique du dossier. Pour changer un nom ou une adresse, "
+  + "« Modifier la lettre » garde tout le reste.";
 
 // « Dossier prêt » : à qui la lettre est adressée, chaque pièce sous son nom d'envoi (un
 // formulaire en ligne, au téléphone, les demande une à une), le paquet en zip, l'annonce,
@@ -1244,6 +1386,7 @@ function afficherDossierPret(id, r) {
   // La référence part dans la lettre avec ou sans destinataire : elle se montre toujours.
   const reference = montre.reference_annonce
     ? `<p class="resume menu">Référence de l'annonce : ${echapper(montre.reference_annonce)}</p>` : '';
+  const remplace = d.retouchee ? REGENERER_EFFACE : REGENERER_REMPLACE;
   const pieces = (d.pieces || []).length
     ? `<ul class="fichiers">${d.pieces.map(p => `<li class="fichier">
         <a href="/api/offres/${Number(id)}/dossier/${encodeURIComponent(p.fichier)}?pour_envoi=true" download>${echapper(p.nom)}</a></li>`).join('')}</ul>`
@@ -1267,7 +1410,8 @@ function afficherDossierPret(id, r) {
     ${adressee}
     ${reference}
     ${d.lettre ? `<details class="repli" id="volet-lettre"><summary>Lire la lettre</summary>
-      <div class="lettre-lue"></div></details>` : ''}
+      <div class="lettre-lue"></div></details>
+      <div class="actions ligne-actions"><button class="discret" id="btn-modifier-lettre">Modifier la lettre</button></div>` : ''}
     ${pieces}
     <div class="actions ligne-actions">${paquet}</div>
     ${lienAnnonce(r.url, "Voir l'annonce ›")}
@@ -1282,6 +1426,8 @@ function afficherDossierPret(id, r) {
     <div id="zone-affinement"></div>`);
   brancherLecture(id);
   $('#btn-envoyee-pret').onclick = () => demanderCanal(id);
+  const modifier = $('#btn-modifier-lettre');
+  if (modifier) modifier.onclick = () => gesteNeuf(modifier, () => ouvrirEditeur(id));
   const regenerer = $('#btn-regenerer');
   if (regenerer) regenerer.onclick = () => preparerCandidature(id, regenerer, { regenerer: true });
   // Chaque bouton s'efface devant ce qu'il montre : le bloc porte son propre titre.
@@ -1291,7 +1437,7 @@ function afficherDossierPret(id, r) {
     $('#zone-regenerer').innerHTML = `<div class="bloc">
       <h3>Régénérer le dossier</h3>
       <p class="resume menu">La lettre et les pièces se refont d'après l'offre et ton kit
-        d'aujourd'hui. ${REGENERER_REMPLACE}</p>
+        d'aujourd'hui. ${remplace}</p>
       <div class="actions"><button class="discret" id="btn-regenerer-oui">Régénérer maintenant</button></div>
     </div>`;
     const oui = $('#btn-regenerer-oui');
@@ -1300,7 +1446,7 @@ function afficherDossierPret(id, r) {
   $('#btn-destinataire-pret').onclick = ev => {
     ev.currentTarget.hidden = true;
     $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et régénérer',
-      REGENERER_REMPLACE);
+      remplace);
     brancherDestinataire(id, bouton => preparerCandidature(id, bouton, { regenerer: true }));
   };
   $('#btn-affiner-pret').onclick = async ev => {
@@ -1308,6 +1454,131 @@ function afficherDossierPret(id, r) {
     $('#zone-affinement').innerHTML = await blocAffinement(id);
     brancherAffinement(id);
   };
+}
+
+// ---------------------------------------------------------------------------
+// « Modifier la lettre » : l'éditeur, au téléphone d'abord
+//
+// Une zone par paragraphe du PDF, dans l'ordre de la lettre. Une ligne vide en commence un
+// autre, une zone vidée le retire. Chaque marqueur à compléter a son bouton, qui le sélectionne
+// dans son paragraphe : on tape par-dessus, sans viser les crochets du doigt. À chaque frappe, le
+// texte se garde sur l'appareil : le retour d'Android, ou l'application tuée, ne le perd pas.
+// ---------------------------------------------------------------------------
+
+const MARQUEUR = /\[\[([^\]]+)\]\]/g;
+const cleBrouillon = id => `veille-lettre-${Number(id)}`;
+
+// Le stockage de l'appareil peut se refuser (navigation privée, place épuisée) : l'éditeur
+// marche alors sans brouillon.
+function lireBrouillon(id) {
+  try {
+    const garde = JSON.parse(localStorage.getItem(cleBrouillon(id)));
+    return Array.isArray(garde) && garde.every(p => typeof p === 'string') ? garde : null;
+  } catch { return null; }
+}
+
+function garderBrouillon(id, paragraphes) {
+  try {
+    if (paragraphes) localStorage.setItem(cleBrouillon(id), JSON.stringify(paragraphes));
+    else localStorage.removeItem(cleBrouillon(id));
+  } catch { /* sans brouillon */ }
+}
+
+async function ouvrirEditeur(id) {
+  const enregistree = (await api(`/api/offres/${Number(id)}/lettre`)).paragraphes;
+  const brouillon = lireBrouillon(id);
+  const repris = Boolean(brouillon) && JSON.stringify(brouillon) !== JSON.stringify(enregistree);
+  afficherEditeur(id, enregistree, repris ? brouillon : enregistree, repris);
+}
+
+function afficherEditeur(id, enregistree, paragraphes, repris) {
+  // Une lettre vide garde une zone où écrire.
+  const textes = paragraphes.length ? paragraphes : [''];
+  montrerEtape(`<h2>Modifier la lettre</h2>
+    ${repris ? `<p class="avert">Ton texte pas encore enregistré est repris ici.</p>
+      <div class="actions ligne-actions"><button class="discret" id="btn-oublier-brouillon">Repartir de la lettre enregistrée</button></div>` : ''}
+    <div id="marqueurs-lettre"></div>
+    <div class="paragraphes-lettre">${textes.map((_, i) =>
+      `<textarea aria-label="Paragraphe ${i + 1}" rows="1"></textarea>`).join('')}</div>
+    <p class="menu">Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.
+      Entre deux paires d'étoiles, **comme ici**, le texte est en gras.</p>
+    <div class="actions ligne-actions barre-lettre">
+      <button id="btn-enregistrer-lettre">Enregistrer et refaire le PDF</button>
+    </div>
+    <div class="actions ligne-actions">
+      <button class="discret" id="btn-quitter-lettre">Revenir au dossier</button>
+    </div>`);
+  const zones = $$('.paragraphes-lettre textarea');
+  const lire = () => zones.map(z => z.value);
+  zones.forEach((zone, i) => {
+    zone.value = textes[i];
+    ajusterHauteur(zone);
+    zone.oninput = () => {
+      ajusterHauteur(zone);
+      montrerMarqueurs(zones);
+      garderBrouillon(id, lire());
+    };
+  });
+  montrerMarqueurs(zones);
+  const oublier = $('#btn-oublier-brouillon');
+  if (oublier) oublier.onclick = () => {
+    garderBrouillon(id, null);
+    afficherEditeur(id, enregistree, enregistree, false);
+  };
+  $('#btn-enregistrer-lettre').onclick = ev => enregistrerLettre(id, ev.currentTarget, lire());
+  // Le brouillon reste : revenir au dossier n'est pas renoncer à son texte.
+  $('#btn-quitter-lettre').onclick = ev => preparerCandidature(id, ev.currentTarget);
+}
+
+// La zone suit son texte. La fenêtre défile pour son compte : sa position est reprise, sinon
+// la hauteur remise à zéro la ferait sauter à chaque frappe.
+function ajusterHauteur(zone) {
+  const fenetre = $('#fenetre');
+  const position = fenetre.scrollTop;
+  zone.style.height = 'auto';
+  zone.style.height = `${zone.scrollHeight + zone.offsetHeight - zone.clientHeight}px`;
+  fenetre.scrollTop = position;
+}
+
+function montrerMarqueurs(zones) {
+  const cible = $('#marqueurs-lettre');
+  const trouves = zones.flatMap(zone => [...zone.value.matchAll(MARQUEUR)].map(m => ({ zone, m })));
+  cible.innerHTML = trouves.length
+    ? `<p class="resume">À compléter : touche un passage, puis tape par-dessus.</p>
+      <div class="actions">${trouves.map(({ m }) => `<button class="discret marqueur-lettre">${
+        echapper(m[1].replace(/\s*-\s*A COMPLETER\s*$/i, ''))}</button>`).join('')}</div>`
+    : '';
+  $$('button', cible).forEach((bouton, i) => {
+    bouton.onclick = () => {
+      const { zone, m } = trouves[i];
+      zone.focus({ preventScroll: true });
+      zone.setSelectionRange(m.index, m.index + m[0].length);
+      zone.scrollIntoView({ block: 'center' });
+    };
+  });
+}
+
+// En échec, l'écran et le brouillon gardent le texte : on réessaie du même bouton.
+// Le temps de la requête, l'éditeur est inerte : une frappe de plus partirait avec le brouillon.
+async function enregistrerLettre(id, bouton, paragraphes) {
+  const editeur = bouton.closest('.etape');
+  const libelle = bouton.textContent;
+  editeur.inert = true;
+  bouton.disabled = true;
+  bouton.textContent = 'Enregistrement…';
+  try {
+    const r = await api(`/api/offres/${Number(id)}/lettre`, {
+      method: 'POST', body: JSON.stringify({ texte: paragraphes.join('\n\n') }),
+    });
+    garderBrouillon(id, null);
+    afficherEtape(id, r, {});
+    message('Lettre enregistrée.');
+  } catch (e) {
+    message(e.message, true);
+    editeur.inert = false;
+    bouton.disabled = false;
+    bouton.textContent = libelle;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -2793,8 +3064,9 @@ synchroniserPush();
 // L'entrée dans la console (décision 15). Une entrée qui porte déjà sa vue, celle d'une page
 // rechargée, la montre, sans fenêtre ; si elle porte aussi la fenêtre, un retour retire cette
 // entrée morte, et son `popstate`, sur la même vue, ne la recharge pas. Sinon, « À faire » est la
-// première entrée, à l'adresse `/`. La notification ouvre `/?filtre=nouveau` : la file, qu'elle
-// annonce. Un ancien lien d'entrée ouvre « Toutes les offres », posée au-dessus d'« À faire »
+// première entrée, à l'adresse `/`. La notification de plusieurs offres ouvre `/?filtre=nouveau` :
+// la file, qu'elle annonce. Celle d'une seule ouvre `/?offre=<id>` : sa fiche, sur « À faire », que
+// le retour referme. Un ancien lien d'entrée ouvre « Toutes les offres », posée au-dessus d'« À faire »
 // (décision 3 du plan du lot 3) : `?filtre=<statut>`, que le serveur traduit en état
 // (`data-etat-demande`, le JS ne traduit aucun statut), ou `?atout=`.
 //
@@ -2810,9 +3082,14 @@ if (entreeChargee && entreeChargee.vue) {
   if (entreeChargee.fenetre) reculer(1);
 } else {
   const etatDemande = document.body.dataset.etatDemande || '';
-  const atoutDemande = new URLSearchParams(location.search).get('atout') || '';
+  const demande = new URLSearchParams(location.search);
+  const atoutDemande = demande.get('atout') || '';
+  const offreDemandee = Number(demande.get('offre'));
   history.replaceState({ vue: 'a-faire', precedente: null, profondeur: 0 }, '', '/');
   if (etatDemande) $('#f-etat').value = etatDemande;
   atoutFiltre = atoutDemande;
   afficherVue(etatDemande || atoutDemande ? 'offres' : 'a-faire');
+  if (Number.isInteger(offreDemandee) && offreDemandee > 0) {
+    ouvrirFiche(offreDemandee, { siLibre: true }).catch(e => message(e.message, true));
+  }
 }
