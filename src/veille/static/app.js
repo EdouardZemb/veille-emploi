@@ -2302,6 +2302,31 @@ async function chargerCriteres() {
 // et qui marque. Le marquage manuel reste.
 // ---------------------------------------------------------------------------
 
+// Le choix de la langue, quand l'annonce ne la dit pas : les boutons, puis ce qui suit
+// l'enregistrement. Le choix est gardé sur l'offre (`langue_choisie`) : sa lettre, ses pièces et
+// sa relance le suivent.
+const LANGUES_AU_CHOIX = [['fr', 'Français'], ['en', 'Anglais']];
+
+function boutonsLangue(sauf = '') {
+  return `<div class="actions choix-langue">${LANGUES_AU_CHOIX.filter(([code]) => code !== sauf)
+    .map(([code, nom]) => `<button class="discret" data-langue="${code}">${nom}</button>`).join('')}</div>`;
+}
+
+function brancherLangue(id, apres) {
+  $$('.choix-langue [data-langue]').forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api(`/api/offres/${Number(id)}`, {
+          method: 'POST', body: JSON.stringify({ langue_choisie: b.dataset.langue }),
+        });
+        await apres(b);
+      } catch (e) { message(e.message, true); }
+      finally { b.disabled = false; }
+    };
+  });
+}
+
 async function ouvrirRelance(id) {
   try {
     const r = await api(`/api/offres/${id}/relance`);
@@ -2310,8 +2335,10 @@ async function ouvrirRelance(id) {
       html += `<p class="avert">${r.avertissements.map(echapper).join('<br>')}</p>`;
     }
     if (!r.texte) {
+      if (r.langue_a_choisir) html += boutonsLangue();
       $('#fenetre-contenu').innerHTML = html;
       ouvrirFenetre();
+      brancherLangue(id, () => ouvrirRelance(id));
       return;
     }
     html += `<p class="resume">Assemblé depuis <b>${echapper(r.gabarit)}</b> et
@@ -2324,10 +2351,13 @@ async function ouvrirRelance(id) {
       <div class="actions">
         <button id="btn-copier-relance">Copier</button>
         <button class="discret" id="btn-relance-envoyee">Je l'ai envoyée</button>
-      </div>`;
+      </div>
+      ${r.langue_choisie ? `<p class="menu">Tu as choisi la langue de cette offre. La changer
+        réécrit ce mot :</p>${boutonsLangue(r.langue_choisie)}` : ''}`;
     $('#fenetre-contenu').innerHTML = html;
     ouvrirFenetre();
 
+    brancherLangue(id, () => ouvrirRelance(id));
     $('#btn-copier-relance').onclick = async () => {
       try {
         await navigator.clipboard.writeText($('#texte-relance').value);

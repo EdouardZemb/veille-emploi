@@ -128,7 +128,8 @@ dossier autorisé, liens symboliques résolus.
 | `*.pdf` `*.docx` `*.odt` `*.png` `*.jpg` | Pièces jointes (voir ci-dessous) |
 
 **Choix de la lettre**, dans l'ordre : atout → famille → langue → défaut. La
-langue est détectée sur le texte de l'annonce. Les clés de famille et d'atout
+langue est détectée sur le texte de l'annonce, sauf si tu l'as choisie pour cette
+offre (voir « Le mot de relance »). Les clés de famille et d'atout
 sont celles du `criteres.yaml` de ta configuration ; dans l'exemple, les
 familles `automatisation_tests`, `test_fonctionnel`, `test_performance`,
 `qualification_logicielle`, `pilotage_tests`, `recette_donnees` et
@@ -225,6 +226,10 @@ pour une offre française puis pour une offre suisse anglophone.
 | `{{date}}` / `{{date_iso}}` | Date du jour |
 | `{{score}}` | Score de l'offre |
 
+Un « de » que ton gabarit écrit juste avant un marqueur s'accorde avec sa valeur :
+« au poste de {{titre}} » donne « au poste d'Ingénieur tests ». C'est le seul mot
+de ton gabarit que la console retouche, dans la lettre et dans la relance.
+
 Un marqueur inconnu ou vide **reste visible** dans le fichier généré :
 
 ```
@@ -253,6 +258,18 @@ Quand l'employeur répond, la fiche propose :
 - **« Refus »** ou **« Acceptée »**.
 
 Les délais par défaut sont dans `src/veille/suivi.py`.
+
+### Le mot de relance
+
+« Mot de relance », dans la fiche d'une offre envoyée, remplit ton gabarit
+(`relance.md`, ou `relance_en.md` pour une annonce en anglais). La console n'envoie
+rien : tu relis, tu copies, tu envoies.
+
+Quand la langue de l'annonce n'est pas reconnue, ou n'est ni le français ni
+l'anglais, l'écran propose « Français » et « Anglais », puis rédige depuis le gabarit
+de la langue choisie. Le choix est gardé sur l'offre, et vaut aussi pour sa lettre et
+ses pièces à la prochaine génération. L'écran propose ensuite l'autre langue, pour
+corriger une erreur.
 
 ---
 

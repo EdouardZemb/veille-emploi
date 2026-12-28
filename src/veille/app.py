@@ -18,7 +18,7 @@ import threading
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -764,6 +764,8 @@ class MiseAJour(DatesDuSuivi):
     contact_civilite: str | None = None
     adresse_entreprise: str | None = None
     reference_annonce: str | None = None
+    # La langue de ses écrits pour cette offre ; vide, elle se relit dans l'annonce.
+    langue_choisie: Literal["", "fr", "en"] | None = None
 
 
 @app.post("/api/offres/{offre_id}", dependencies=[Depends(auth.exiger_session)])

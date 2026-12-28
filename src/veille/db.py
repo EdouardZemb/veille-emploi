@@ -240,7 +240,8 @@ def _migrer(cx: sqlite3.Connection) -> None:
                             ("famille_validee_le", "TEXT"),
                             ("reference_annonce", "TEXT"),
                             ("date_entretien", "TEXT"),
-                            ("date_reprise", "TEXT")):
+                            ("date_reprise", "TEXT"),
+                            ("langue_choisie", "TEXT")):
         if nom not in colonnes:
             cx.execute(f"ALTER TABLE offres ADD COLUMN {nom} {definition}")
     cx.execute("CREATE INDEX IF NOT EXISTS idx_offres_titre ON offres(empreinte_titre)")
@@ -385,7 +386,10 @@ def maj_champs(offre_id: int, **champs: Any) -> None:
                  # Reference de l'annonce : memorisee comme le contact, et
                  # jamais obligatoire. Le gabarit fait disparaitre le segment
                  # entier quand elle est vide.
-                 "reference_annonce"}
+                 "reference_annonce",
+                 # La langue qu'il choisit quand l'annonce ne la dit pas
+                 # (`dossier.detecter_langue` la rend avant toute mesure).
+                 "langue_choisie"}
     champs = {k: v for k, v in champs.items() if k in autorises}
     if not champs:
         return

@@ -1345,3 +1345,23 @@ def test_un_nom_seul_reste_sous_chemin_dossiers(monkeypatch, tmp_path):
 @pytest.mark.parametrize("valeur", [None, "", ".", "..", "/", "dossiers/..", "\\"])
 def test_une_valeur_qui_ne_nomme_pas_de_dossier_ne_donne_rien(valeur):
     assert dossier.chemin_du_dossier({"dossier_chemin": valeur}) is None
+
+
+# --------------------------------------------------------------------------
+# La langue choisie passe avant toute mesure
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("langue", ["fr", "en"])
+def test_la_langue_choisie_passe_avant_l_annonce(langue):
+    from veille import dossier
+
+    for annonce in (ANNONCE_FR, ANNONCE_EN, ANNONCE_DE, {"titre": "", "description": ""}):
+        assert dossier.detecter_langue({**annonce, "langue_choisie": langue}) == langue
+
+
+@pytest.mark.parametrize("langue", [None, "", "de", "inconnue"])
+def test_une_langue_non_servie_ne_se_choisit_pas(langue):
+    from veille import dossier
+
+    assert dossier.detecter_langue({**ANNONCE_FR, "langue_choisie": langue}) == "fr"

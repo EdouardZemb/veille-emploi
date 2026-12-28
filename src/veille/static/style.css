@@ -96,6 +96,7 @@ button:disabled{opacity:.5;cursor:default}
 
 .actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}
 .actions button{padding:7px 11px;font-size:.86rem}
+.choix-langue button{min-height:44px}
 
 details.explication{margin-top:9px}
 /* La zone tapable grandit de 10 px en haut et en bas sans déplacer la carte : la marge

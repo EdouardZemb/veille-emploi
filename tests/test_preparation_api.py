@@ -447,3 +447,23 @@ def test_une_copie_d_avant_regeneration_ne_dit_pas_ce_qu_est_la_lettre(connecte)
     _affiner(connecte, offre_id, AFFINEE_1)
     _revenir(connecte, offre_id)
     assert _lire_lettre(offre_id) == courante
+
+
+# --------------------------------------------------------------------------
+# La langue choisie, enregistrée sur l'offre
+# --------------------------------------------------------------------------
+
+
+def test_la_langue_choisie_s_enregistre_et_s_efface(connecte):
+    offre_id = _offre()
+    for langue in ("en", "fr", ""):
+        r = connecte.post(f"/api/offres/{offre_id}", json={"langue_choisie": langue})
+        assert r.status_code == 200
+        assert db.lire_offre(offre_id)["langue_choisie"] == langue
+
+
+def test_une_langue_non_servie_est_refusee(connecte):
+    offre_id = _offre()
+    r = connecte.post(f"/api/offres/{offre_id}", json={"langue_choisie": "de"})
+    assert r.status_code == 422
+    assert db.lire_offre(offre_id)["langue_choisie"] is None

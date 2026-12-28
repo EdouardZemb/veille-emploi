@@ -31,7 +31,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from . import lettre
+from . import accord, lettre
 from .config import CHEMIN_DOSSIERS, CHEMIN_GABARITS, CHEMIN_KIT, normaliser
 
 log = logging.getLogger(__name__)
@@ -253,7 +253,9 @@ def _remplir(gabarit: str, valeurs: dict[str, str]) -> tuple[str, list[str]]:
     def traiter(morceau: str) -> str:
         # Les sections d'abord : ce qu'elles retirent ne doit pas etre
         # comptabilise comme un marqueur a completer.
-        return _RE_MARQUEUR.sub(remplacer, _RE_SECTION.sub(section, morceau))
+        # Puis « de », accorde avec la valeur qui le suit.
+        return _RE_MARQUEUR.sub(
+            remplacer, accord.accorder(_RE_SECTION.sub(section, morceau), valeurs))
 
     # LES COMMENTAIRES NE SONT PAS TOUCHES. Ce sont ses notes a lui ; elles ne
     # partent jamais au recruteur. Y substituer les marqueurs produisait deux
@@ -355,6 +357,9 @@ def compter_langues(offre: dict[str, Any]) -> dict[str, int]:
 def detecter_langue(offre: dict[str, Any]) -> str:
     """'fr', 'en', 'de' — ou '' quand l'annonce ne dit rien.
 
+    La langue qu'Edouard a choisie pour cette offre (`langue_choisie`) passe
+    avant toute mesure : la lettre, les pieces et la relance la suivent.
+
     LA CHAINE VIDE EST UN RESULTAT, PAS UN ECHEC. L'ancienne version rendait
     `"en" if marqueurs_en > marqueurs_fr else "fr"` : a egalite — y compris
     zero partout — elle rendait « fr » en silence. Une annonce allemande n'a
@@ -368,6 +373,8 @@ def detecter_langue(offre: dict[str, Any]) -> str:
     qu'une absence d'indice etait presentee comme une certitude. On rend
     desormais une chaine vide, et l'appelant doit la traiter.
     """
+    if offre.get("langue_choisie") in LANGUES_SERVIES:
+        return offre["langue_choisie"]
     compte = compter_langues(offre)
     gagnante = max(compte, key=lambda lg: compte[lg])
     meilleur = compte[gagnante]

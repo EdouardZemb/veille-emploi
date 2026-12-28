@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import pytest
+
 from veille import relance
 
 
@@ -138,3 +140,36 @@ def test_une_relance_apres_une_attente_se_voit_dans_l_historique():
     r = relance.preparer(_offre(statut="reponse_recue",
                                 evenements=[{"type": "relance_envoyee"}]))
     assert any("déjà relancé" in a for a in r.avertissements)
+
+
+# --------------------------------------------------------------------------
+# La langue, choisie quand l'annonce ne la dit pas
+# --------------------------------------------------------------------------
+
+SANS_LANGUE = {"titre": "Testeur logiciel", "description": "<p>1</p>"}
+EN_ALLEMAND = {"titre": "Softwaretester",
+               "description": "Wir suchen eine Person und bieten ein Team mit der Aufgabe"}
+
+
+@pytest.mark.parametrize("annonce", [SANS_LANGUE, EN_ALLEMAND])
+def test_sans_langue_servie_la_relance_la_fait_choisir(annonce):
+    r = relance.preparer(_offre(**annonce))
+    assert r.texte == ""
+    assert r.as_dict()["langue_a_choisir"] is True
+    assert r.as_dict()["langue_choisie"] == ""
+    assert any("Choisis la langue" in a for a in r.avertissements)
+
+
+@pytest.mark.parametrize("annonce", [SANS_LANGUE, EN_ALLEMAND])
+@pytest.mark.parametrize(("langue", "gabarit"), [("fr", "relance.md"), ("en", "relance_en.md")])
+def test_la_langue_choisie_redige_la_relance(annonce, langue, gabarit):
+    r = relance.preparer(_offre(**annonce, langue_choisie=langue))
+    assert r.gabarit == gabarit
+    assert r.texte
+    assert r.as_dict()["langue_a_choisir"] is False
+    assert r.as_dict()["langue_choisie"] == langue
+
+
+def test_une_langue_reconnue_ne_demande_rien():
+    d = relance.preparer(_offre()).as_dict()
+    assert (d["langue_a_choisir"], d["langue_choisie"]) == (False, "")

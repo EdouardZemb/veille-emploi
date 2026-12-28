@@ -1543,3 +1543,40 @@ def test_un_ecran_regenere_s_ouvre_en_haut(telephone, parcours, fiches):
     # L'écran régénéré défile encore : sans retour en haut, il resterait défilé.
     assert fenetre.evaluate("f => f.scrollHeight > f.clientHeight")
     assert fenetre.evaluate("f => f.scrollTop") == 0
+
+
+def test_la_relance_fait_choisir_la_langue_puis_se_redige(telephone, parcours, fiches):
+    """La route est simulée (la console des tests refuse l'exemple) ; le choix, lui, s'enregistre
+    vraiment, et la seconde lecture rend la relance de la langue enregistrée."""
+    from veille import db
+    from veille.relance import Relance
+
+    offre_id = fiches["envoyee"]
+
+    def servir(route):
+        langue = db.lire_offre(offre_id)["langue_choisie"] or ""
+        corps = Relance(langue_choisie=langue, texte=f"Relance inventée ({langue}).") if langue \
+            else Relance(langue_a_choisir=True, avertissements=["Choisis la langue."])
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps(corps.as_dict(), ensure_ascii=False))
+
+    telephone.route(re.compile(rf"/api/offres/{offre_id}/relance$"), servir)
+    _ouvrir_candidatures(telephone, parcours["url"])
+    _ligne_candidature(telephone, "envoyee", offre_id).click()
+    _fiche(telephone, offre_id).locator('[data-action="relance"]').click()
+    fenetre = telephone.locator("#fenetre-contenu")
+    boutons = fenetre.locator(".choix-langue button")
+    expect(boutons).to_have_text(["Français", "Anglais"])
+    for bouton in boutons.all():
+        assert bouton.bounding_box()["height"] >= 44
+    expect(fenetre.locator("#texte-relance")).to_have_count(0)
+
+    boutons.nth(1).click()
+    expect(fenetre.locator("#texte-relance")).to_have_value("Relance inventée (en).")
+    assert db.lire_offre(offre_id)["langue_choisie"] == "en"
+
+    # Un choix se corrige : seule l'autre langue est proposée.
+    expect(boutons).to_have_text(["Français"])
+    boutons.click()
+    expect(fenetre.locator("#texte-relance")).to_have_value("Relance inventée (fr).")
+    expect(boutons).to_have_text(["Anglais"])
