@@ -25,6 +25,12 @@
   <button class="onglet" data-vue="candidatures">Candidatures</button>
   <button class="onglet" data-vue="plus">Plus <span id="pastille-plus" class="pastille"></span></button>
 </nav>
+<!-- La console n'est pas joignable (`noterLecture`, app.js) : une seule fois, sous les onglets,
+     tant qu'une lecture est en panne. -->
+<div id="panne" class="avert bandeau" role="alert" hidden>
+  <span>La console n'a pas pu être jointe.</span>
+  <button data-reprendre>Réessayer</button>
+</div>
 </div>
 
 {% if sert_l_exemple %}

@@ -140,7 +140,7 @@ def test_annuler_se_retente_quand_le_reseau_manque(  # noqa: F811
     telephone.route(annulation, lambda route: route.abort("internetdisconnected"))
     telephone.locator(".message.action button").click()
     geste = telephone.locator(".message.action")
-    expect(geste).to_contain_text("Rien n'est annulé")
+    expect(geste).to_contain_text("La console n'a pas pu être jointe")
     telephone.unroute(annulation)
     geste.get_by_role("button", name="Annuler").click()
     expect(_carte(telephone, offre_id)).to_be_visible()

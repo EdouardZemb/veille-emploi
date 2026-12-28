@@ -60,6 +60,17 @@ qui décharge l'application en arrière-plan, rouvre la vue sans eux, et un lien
 d'entrée (`/?filtre=…`) ne vaut qu'au premier chargement, l'adresse redevenant
 `/`.
 
+### Quand la console n'est pas joignable
+
+Sans réseau, ou quand le serveur ne répond pas, un bandeau le dit sous les
+onglets, avec « Réessayer ». Ce que l'écran montrait y reste ; un écran resté
+vide dit ce qui n'a pas pu se charger. Tout se recharge seul au retour du
+réseau, ou quand l'application revient au premier plan. Une lecture sans
+réponse au bout de 20 secondes compte pour une panne. Un geste (« Plus tard »,
+« Je postule ») qui n'est pas parti le dit dans un message, et son bouton
+revient : il se touche de nouveau. Il n'y a aucun cache hors ligne : la console
+ne montre pas d'offres périmées à son ouverture (`sw.js`).
+
 ### Les cinq états d'une offre
 
 L'état n'est qu'une lecture des onze statuts enregistrés : la base ne change

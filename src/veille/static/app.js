@@ -19,6 +19,8 @@ function echapper(t) {
 // `action`, facultative : `{ libelle, geste }`, un bouton au bout du message, qui reste alors plus
 // longtemps. Un seul à la fois : deux « Annuler » empilés ne diraient plus lequel annule quoi.
 function message(texte, erreur = false, action = null) {
+  // La même erreur, redite : elle remplace la précédente, au lieu de s'empiler.
+  if (erreur) $$('#messages .message.erreur').filter(m => m.textContent === texte).forEach(m => m.remove());
   const d = document.createElement('div');
   d.className = 'message' + (erreur ? ' erreur' : '');
   d.textContent = texte;
@@ -32,9 +34,8 @@ function message(texte, erreur = false, action = null) {
     bouton.onclick = () => {
       d.remove();
       // Un refus du serveur est définitif ; un réseau absent, lui, laisse le geste à retenter.
-      action.geste().catch(e => (e instanceof TypeError
-        ? message("Rien n'est annulé : la console ne répond pas.", true, action)
-        : message(e.message, true)));
+      action.geste().catch(e =>
+        message(e.message, true, e instanceof ConsoleInjoignable ? action : null));
     };
     d.append(bouton);
   }
@@ -59,21 +60,77 @@ const ERREURS_API = {
   preparation_en_cours: "La préparation de cette offre tourne déjà : attends qu'elle finisse.",
 };
 
-async function api(url, options = {}) {
-  const rep = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
-  if (rep.status === 401) { location.href = '/connexion'; throw new Error('session expiree'); }
-  if (!rep.ok) {
-    let detail = rep.statusText;
-    try {
-      const corps = await rep.json();
-      detail = corps.detail || ERREURS_API[corps.erreur] || corps.erreur || detail;
-    } catch (_) {}
-    throw new Error(detail);
+// La console n'est pas joignable : pas de réseau, ou un serveur qui ne répond pas.
+class ConsoleInjoignable extends Error {}
+
+const SANS_RESEAU = "La console n'a pas pu être jointe. Vérifie ta connexion, puis réessaie.";
+const SANS_REPONSE = 'La console ne répond pas : elle redémarre peut-être. Réessaie dans une minute.';
+// Une lecture sans réponse passé ce délai est une panne : sur un réseau faible, elle attendrait
+// sans fin. Un geste n'a pas de délai : la préparation et l'affinement durent, et il a pu aboutir.
+const DELAI_LECTURE_MS = 20000;
+
+// Les lectures en panne, par adresse entière : le Bilan lit deux fois `/api/offres`, et la réussite
+// de l'une ne dit rien de l'autre. Tant qu'il en reste une, le bandeau `#panne` le dit.
+const lecturesEnPanne = new Set();
+
+function noterLecture(url, enPanne) {
+  if (enPanne) lecturesEnPanne.add(url);
+  else lecturesEnPanne.delete(url);
+  $('#panne').hidden = !lecturesEnPanne.size;
+}
+
+// Le refus d'une réponse en erreur, en français. Sans corps de l'API, la réponse vient du tunnel
+// (502, 503, 504, ou 520 à 530 chez Cloudflare) ou d'une erreur du serveur. Une validation refusée
+// (422) répond une liste, en anglais.
+async function refusDe(rep) {
+  const corps = await rep.json().catch(() => null);
+  if (typeof corps?.detail === 'string' && corps.detail) return new Error(corps.detail);
+  if (corps?.erreur) return new Error(ERREURS_API[corps.erreur] || corps.erreur);
+  if (rep.status === 422) return new Error('Le serveur a refusé une valeur.');
+  if ([502, 503, 504].includes(rep.status) || rep.status >= 520) return new ConsoleInjoignable(SANS_REPONSE);
+  return new Error(`Le serveur a rencontré une erreur (${rep.status}).`);
+}
+
+async function demander(url, options) {
+  const lecture = !options.method;
+  let rep;
+  try {
+    rep = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      ...(lecture ? { signal: AbortSignal.timeout(DELAI_LECTURE_MS) } : {}),
+      ...options,
+    });
+  } catch (_) {
+    throw new ConsoleInjoignable(SANS_RESEAU);
   }
-  return rep.status === 204 ? null : rep.json();
+  if (rep.status === 401) { location.href = '/connexion'; throw new Error('session expiree'); }
+  if (!rep.ok) throw await refusDe(rep);
+  if (rep.status === 204) return null;
+  // Le réseau peut tomber au milieu du corps.
+  try { return await rep.json(); } catch (_) { throw new ConsoleInjoignable(SANS_RESEAU); }
+}
+
+async function api(url, options = {}) {
+  try {
+    const corps = await demander(url, options);
+    if (!options.method) noterLecture(url, false);
+    return corps;
+  } catch (e) {
+    if (!options.method) noterLecture(url, e instanceof ConsoleInjoignable);
+    throw e;
+  }
+}
+
+// Un écran n'a pas pu se charger. Sans réseau, le bandeau `#panne` le dit déjà, et porte
+// « Réessayer » ; un refus du serveur se dit en message. Ce que l'écran montrait y reste ; vide,
+// il dit ce qui manque, plutôt que rien.
+function echecDuChargement(e, cible, quoi) {
+  const panne = e instanceof ConsoleInjoignable;
+  if (!panne) message(e.message, true);
+  if (cible.children.length) return;
+  cible.innerHTML = panne ? `<p class="avert">${echapper(quoi)}.</p>`
+    : `<p class="avert">${echapper(quoi)} : ${echapper(causeDe(e))}.</p>
+      <div class="actions"><button data-reprendre>Réessayer</button></div>`;
 }
 
 const niveau = s => (s >= SEUIL ? 'bonne' : s >= SEUIL / 2 ? 'moyenne' : 'faible');
@@ -231,6 +288,9 @@ async function chargerOffres() {
   const p = parametresOffres();
   const actifs = filtresActifs();
   marquerBascule();
+  // Une demande aux filtres d'avant ne se refera pas : sa panne ne compte plus.
+  [...lecturesEnPanne].filter(url => url.startsWith('/api/offres?'))
+    .forEach(url => lecturesEnPanne.delete(url));
   try {
     const d = await api('/api/offres?' + p);
     // Une demande plus récente est partie : c'est sa réponse qui dira la liste.
@@ -239,7 +299,9 @@ async function chargerOffres() {
     $('#liste-offres').innerHTML = d.offres.map(o => ligneOffre(o)).join('');
     $('#resume-offres').innerHTML = resumeOffres(d, actifs, p);
   } catch (e) {
-    if (numero === numeroOffres) message(e.message, true);
+    if (numero === numeroOffres) {
+      echecDuChargement(e, $('#liste-offres'), "Les offres n'ont pas pu se charger");
+    }
   }
 }
 
@@ -347,10 +409,17 @@ async function chargerDocuments() {
         const statut = d.statut ? `<span class="etiquette">${echapper(d.statut.replace(/_/g, ' '))}</span>` : '';
         html += `<h3 class="sous-titre">${echapper(d.titre)}
           ${d.employeur ? '— ' + echapper(d.employeur) : ''} ${statut}
-          <span class="menu">${echapper(d.cree_le)}</span></h3><ul class="fichiers">`;
-        html += d.fichiers.map(f =>
-          ligneFichier(`/api/documents/dossiers/${encodeURIComponent(d.dossier)}/${encodeURIComponent(f.nom)}`, f)).join('');
-        html += '</ul>';
+          <span class="menu">${echapper(d.cree_le)}</span></h3>`;
+        // Le paquet du recruteur d'abord ; le reste du dossier attend replié.
+        const lignes = fichiers => `<ul class="fichiers">${fichiers.map(f =>
+          ligneFichier(`/api/documents/dossiers/${encodeURIComponent(d.dossier)}/${encodeURIComponent(f.nom)}`, f)).join('')}</ul>`;
+        const envoi = d.fichiers.filter(f => f.envoi);
+        const reste = d.fichiers.filter(f => !f.envoi);
+        if (envoi.length) html += lignes(envoi);
+        if (reste.length) {
+          html += `<details class="repli"><summary>${envoi.length ? 'Le reste du dossier' : 'Les fichiers du dossier'} (${reste.length})</summary>
+            ${lignes(reste)}</details>`;
+        }
       }
       html += '</div>';
     } else {
@@ -360,7 +429,7 @@ async function chargerDocuments() {
     }
 
     cible.innerHTML = html;
-  } catch (e) { message(e.message, true); }
+  } catch (e) { echecDuChargement(e, cible, "Les documents n'ont pas pu se charger"); }
 }
 
 // ---------------------------------------------------------------------------
@@ -481,7 +550,7 @@ async function chargerReglages() {
 
     chargerAppareils();
     $('#btn-ajouter-appareil').onclick = ajouterAppareil;
-  } catch (e) { message(e.message, true); }
+  } catch (e) { echecDuChargement(e, cible, "Les réglages n'ont pas pu se charger"); }
 }
 
 // Appareils : les sessions ouvertes, un lien pour en ajouter un, et les
@@ -520,7 +589,7 @@ async function chargerAppareils() {
         } catch (e) { message(e.message, true); b.disabled = false; }
       };
     });
-  } catch (e) { message(e.message, true); }
+  } catch (e) { echecDuChargement(e, cible, "Les appareils n'ont pas pu se charger"); }
 }
 
 async function ajouterAppareil(ev) {
@@ -835,10 +904,7 @@ async function chargerAFaire() {
       };
     });
   } catch (e) {
-    message(e.message, true);
-    if (!cible.children.length) {
-      cible.innerHTML = `<p class="avert">La file n'a pas pu se charger : ${echapper(e.message)}</p>`;
-    }
+    echecDuChargement(e, cible, "La file n'a pas pu se charger");
   }
 }
 
@@ -1040,7 +1106,7 @@ async function changerStatutPuisFiche(id, statut) {
     await ouvrirFiche(id);
   } catch (e) {
     $('#fenetre').close();
-    message(`Statut enregistré, mais la fiche n'a pas pu se recharger : ${e.message}`, true);
+    message(`Statut enregistré, mais la fiche n'a pas pu se recharger : ${causeDe(e)}.`, true);
   }
 }
 
@@ -1196,6 +1262,23 @@ function afficherEtapeEchec(id, r, options = {}) {
   $('#btn-reessayer').onclick = ev => preparerCandidature(id, ev.currentTarget, options);
 }
 
+// La lettre, telle que le PDF la met en page : la route rend le même HTML, déjà échappé, à ne pas
+// échapper une seconde fois. Relue à chaque ouverture du volet : un affinement a pu la changer.
+function brancherLecture(id) {
+  const volet = $('#volet-lettre');
+  if (!volet) return;
+  volet.ontoggle = async () => {
+    if (!volet.open) return;
+    const zone = $('.lettre-lue', volet);
+    try {
+      const r = await api(`/api/offres/${Number(id)}/lettre/lecture`);
+      zone.innerHTML = r.html;
+    } catch (e) {
+      zone.textContent = `La lettre ne s'est pas chargée : ${e.message}`;
+    }
+  };
+}
+
 const REGENERER_REMPLACE =
   "Régénérer remplace la lettre, même affinée : l'ancienne reste dans l'historique du dossier.";
 
@@ -1227,7 +1310,10 @@ function afficherDossierPret(id, r) {
   if (qui.length) {
     adressee = `<p class="resume">${lettre ? 'Adressée à' : 'Destinataire enregistré :'} <b>${echapper(qui[0])}</b>${qui.slice(1).map(l => `<br>${echapper(l)}`).join('')}</p>`;
   } else if (lettre) {
-    adressee = `<p class="resume">La lettre n'a pas de destinataire : elle le laisse en rouge dans le PDF, à compléter.</p>`;
+    // Un gabarit qui dit « Madame, Monsieur, » ne laisse rien en rouge : ne l'annoncer que s'il y est.
+    adressee = `<p class="resume">${d.destinataire_en_rouge
+      ? "La lettre n'a pas de destinataire : elle le laisse en rouge dans le PDF, à compléter."
+      : 'La lettre ne nomme aucun destinataire.'}</p>`;
   } else {
     // Sans note, la lettre peut porter un destinataire d'avant : n'en rien affirmer.
     adressee = `<p class="resume">Aucun destinataire n'est enregistré.</p>`;
@@ -1257,6 +1343,8 @@ function afficherDossierPret(id, r) {
     ${provisoire}
     ${adressee}
     ${reference}
+    ${d.lettre ? `<details class="repli" id="volet-lettre"><summary>Lire la lettre</summary>
+      <div class="lettre-lue"></div></details>` : ''}
     ${pieces}
     <div class="actions ligne-actions">${paquet}</div>
     ${lienAnnonce(r.url, "Voir l'annonce ›")}
@@ -1269,6 +1357,7 @@ function afficherDossierPret(id, r) {
     <div id="zone-regenerer"></div>
     <div id="zone-destinataire"></div>
     <div id="zone-affinement"></div>`);
+  brancherLecture(id);
   $('#btn-envoyee-pret').onclick = () => demanderCanal(id);
   const regenerer = $('#btn-regenerer');
   if (regenerer) regenerer.onclick = () => preparerCandidature(id, regenerer, { regenerer: true });
@@ -1328,10 +1417,7 @@ async function chargerCandidatures() {
           <div class="liste" data-groupe="${cle}">${d[cle].map(o => ligneCandidature(o, cle)).join('')}</div>`).join('')
       : '<p class="resume">Aucune candidature en cours.</p>';
   } catch (e) {
-    message(e.message, true);
-    if (!cible.children.length) {
-      cible.innerHTML = `<p class="avert">Les candidatures n'ont pas pu se charger : ${echapper(e.message)}</p>`;
-    }
+    echecDuChargement(e, cible, "Les candidatures n'ont pas pu se charger");
   }
 }
 
@@ -1839,10 +1925,7 @@ async function chargerBilan() {
       compterPastilles();
     });
   } catch (err) {
-    message(err.message, true);
-    if (!cible.children.length) {
-      cible.innerHTML = `<p class="avert">Le Bilan n'a pas pu se charger : ${echapper(err.message)}</p>`;
-    }
+    echecDuChargement(err, cible, "Le Bilan n'a pas pu se charger");
   }
 }
 
@@ -1858,7 +1941,7 @@ async function remettreDansLeFlux(id, dansFiche = false) {
   } catch (e) {
     // Le geste est fait : la fiche d'avant, périmée, se ferme.
     $('#fenetre').close();
-    message(`Remise dans le flux, mais la fiche n'a pas pu se recharger : ${e.message}`, true);
+    message(`Remise dans le flux, mais la fiche n'a pas pu se recharger : ${causeDe(e)}.`, true);
   }
 }
 
@@ -2227,10 +2310,7 @@ async function chargerCriteres() {
       finally { recalculer.disabled = false; }
     };
   } catch (e) {
-    message(e.message, true);
-    if (!cible.children.length) {
-      cible.innerHTML = `<p class="avert">Mes critères n'ont pas pu se charger : ${echapper(e.message)}</p>`;
-    }
+    echecDuChargement(e, cible, "Mes critères n'ont pas pu se charger");
   }
 }
 
@@ -2329,9 +2409,26 @@ const CHARGEURS = {
 };
 
 function rafraichir() {
-  compterPastilles();
-  (CHARGEURS[vueCourante] || chargerOffres)();
+  // Les lectures d'un écran quitté ne se referont pas : seules celles-ci disent la panne.
+  lecturesEnPanne.clear();
+  return Promise.all([compterPastilles(), (CHARGEURS[vueCourante] || chargerOffres)()]);
 }
+
+// « Réessayer », dans le bandeau de la panne ou dans un écran resté vide. Éteint pendant l'essai.
+document.addEventListener('click', async ev => {
+  const bouton = ev.target.closest('[data-reprendre]');
+  if (!bouton) return;
+  bouton.disabled = true;
+  try { await rafraichir(); } finally { bouton.disabled = false; }
+});
+
+// Le réseau revenu, ou la console rouverte après une panne : l'écran se recharge seul. Sans
+// panne, rien ne bouge.
+function reprendreApresPanne() {
+  if (lecturesEnPanne.size && !document.hidden) rafraichir();
+}
+window.addEventListener('online', reprendreApresPanne);
+document.addEventListener('visibilitychange', reprendreApresPanne);
 
 // Les écrans de « Plus » gardent son onglet allumé.
 const ONGLET_DE_VUE = {
@@ -2554,7 +2651,8 @@ const ECHEC_RESEAU = /failed to fetch|networkerror|load failed/i;
 // La cause d'un échec, en français et sans point final : la phrase « en erreur » met le sien.
 // L'échec d'un `fetch` se traduit ; une erreur sans message est une cause inconnue.
 function causeDe(erreur) {
-  if (erreur instanceof TypeError && ECHEC_RESEAU.test(erreur.message)) {
+  if (erreur instanceof ConsoleInjoignable
+      || (erreur instanceof TypeError && ECHEC_RESEAU.test(erreur.message))) {
     return "la console n'a pas pu être jointe";
   }
   const texte = erreur && typeof erreur === 'object' ? erreur.message : erreur;
