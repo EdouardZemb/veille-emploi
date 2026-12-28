@@ -245,13 +245,13 @@ def politique(url: str) -> Politique:
 
     cfg = _config()
     if not cfg.get("actif", True):
-        return Politique(False, d, "enrichissement desactive dans sources.yaml")
+        return Politique(False, d, "la lecture automatique des annonces est désactivée")
 
     for interdit in cfg.get("domaines_interdits", []) or []:
         if d == interdit or d.endswith("." + interdit):
             return Politique(
                 False, d,
-                f"{interdit} interdit la lecture automatisee",
+                f"{interdit} interdit la lecture automatisée",
                 "Ouvre l'annonce dans ton navigateur, puis colle le texte ci-dessous.",
             )
 
@@ -259,23 +259,22 @@ def politique(url: str) -> Politique:
     if autorises and not any(d == a or d.endswith("." + a) for a in autorises):
         return Politique(
             False, d,
-            "domaine absent de la liste blanche",
-            "Ajoute-le dans sources.yaml, bloc enrichissement, apres avoir verifie "
-            "son robots.txt — ou colle le texte a la main.",
+            "ce site n'est pas de ceux que la console sait lire",
+            "Ouvre l'annonce dans ton navigateur, puis colle le texte ci-dessous.",
         )
 
     analyseur = _robots(d)
     if analyseur is None:
         return Politique(
             False, d, "robots.txt illisible : dans le doute, on s'abstient",
-            "Colle le texte a la main.",
+            "Colle le texte à la main.",
         )
     if not analyseur.can_fetch(AGENT, url):
         return Politique(
             False, d, f"le robots.txt de {d} interdit cette page",
             "Ouvre l'annonce dans ton navigateur, puis colle le texte ci-dessous.",
         )
-    return Politique(True, d, f"autorise par le robots.txt de {d}")
+    return Politique(True, d, f"autorisé par le robots.txt de {d}")
 
 
 # --------------------------------------------------------------------------
@@ -306,12 +305,12 @@ def verifier_cadence() -> tuple[bool, str]:
     etat = _cadence()
     plafond = int(cfg.get("plafond_quotidien", 30))
     if etat["compte"] >= plafond:
-        return False, f"plafond quotidien atteint ({plafond} pages). Colle le texte a la main."
+        return False, f"plafond quotidien atteint ({plafond} pages). Colle le texte à la main."
 
     delai = float(cfg.get("delai_entre_requetes_s", 20))
     reste = delai - (time.time() - float(etat.get("dernier", 0)))
     if reste > 0:
-        return False, f"attends {reste:.0f} s — une page a la fois, {delai:.0f} s entre deux."
+        return False, f"attends {reste:.0f} s — une page à la fois, {delai:.0f} s entre deux."
     return True, ""
 
 
@@ -340,7 +339,17 @@ LONGUEUR_MIN = 150
 #
 # On coupe donc au premier repere, et on lui DIT ce qu'on a coupe : une
 # troncature silencieuse serait pire que le bruit qu'elle enleve.
+#
+# Ceux d'un site dont on a lu une page sont SURS : la phrase entiere n'existe pas
+# dans une annonce, et sur une page lue ils coupent ou qu'ils soient.
+MARQUEURS_SURS = [
+    # France Travail
+    "d autres offres peuvent vous interesser",
+    # jobs.ch, pages en anglais
+    "others have also looked at",
+]
 MARQUEURS_FIN = [
+    *MARQUEURS_SURS,
     # LinkedIn
     "offres similaires", "emplois similaires", "similar jobs",
     "personnes egalement consultees", "people also viewed",
@@ -363,8 +372,13 @@ MARQUEURS_FIN = [
 # ne laisserait rien.
 MINIMUM_AVANT_COUPE = 400
 
+# Une page LUE dont il reste moins que cela avant les offres voisines n'a montre
+# que son en-tete (intitule repete, boutons). Mesure sur deux pages France
+# Travail : 530 a 570 caracteres d'en-tete, et le texte de l'annonce absent.
+MINIMUM_AVANT_OFFRES_VOISINES = 1000
 
-def couper_sections_annexes(texte: str) -> tuple[str, str, int]:
+
+def couper_sections_annexes(texte: str, page_lue: bool = False) -> tuple[str, str, int]:
     """Coupe au debut des rubriques qui parlent d'AUTRES offres.
 
     Rend (texte, repere_trouve, caracteres_retires).
@@ -383,7 +397,8 @@ def couper_sections_annexes(texte: str) -> tuple[str, str, int]:
         for marqueur in MARQUEURS_FIN:
             m = normaliser(marqueur).strip()
             if aplatie == m or aplatie.startswith(m + " "):
-                if MINIMUM_AVANT_COUPE <= position < meilleur:
+                minimum = 0 if page_lue and marqueur in MARQUEURS_SURS else MINIMUM_AVANT_COUPE
+                if minimum <= position < meilleur:
                     meilleur, repere = position, ligne.strip()[:60]
                 break
         position += len(ligne) + 1
@@ -392,14 +407,14 @@ def couper_sections_annexes(texte: str) -> tuple[str, str, int]:
     return texte[:meilleur].rstrip(), repere, len(texte) - meilleur
 
 
-def nettoyer_texte_detaille(brut: str) -> tuple[str, str, int]:
+def nettoyer_texte_detaille(brut: str, page_lue: bool = False) -> tuple[str, str, int]:
     """Rend un texte lisible a partir d'un collage brut ou d'une page.
 
     Accepte le HTML comme le texte : il colle depuis un site, avec la mise en
     forme, et ne doit rien avoir a nettoyer lui-meme.
     """
     if not brut:
-        return ""
+        return "", "", 0
     texte = brut
     if "<" in texte and ">" in texte:
         try:
@@ -415,7 +430,7 @@ def nettoyer_texte_detaille(brut: str) -> tuple[str, str, int]:
     # On garde les sauts de ligne : ils portent la structure de l'annonce.
     texte = re.sub(r"[ \t ]+", " ", texte)
     texte = re.sub(r"\n{3,}", "\n\n", texte)
-    texte, _repere, _retires = couper_sections_annexes(texte.strip())
+    texte, _repere, _retires = couper_sections_annexes(texte.strip(), page_lue)
     return texte[:LONGUEUR_MAX], _repere, _retires
 
 
@@ -450,19 +465,26 @@ def recuperer(url: str) -> tuple[str, str]:
         return "", f"page injoignable : {type(exc).__name__}"
 
     if rep.status_code == 410:
-        return "", "l'annonce a ete retiree par le site (HTTP 410)"
+        return "", "l'annonce a été retirée par le site (HTTP 410)"
     if rep.status_code == 404:
         return "", "l'annonce n'existe plus (HTTP 404)"
     if rep.status_code != 200:
-        return "", f"le site a repondu HTTP {rep.status_code}"
+        return "", f"le site a répondu HTTP {rep.status_code}"
 
-    texte = nettoyer_texte(rep.text)
+    texte, voisines, _ = nettoyer_texte_detaille(rep.text, page_lue=True)
+    if voisines and len(texte) < MINIMUM_AVANT_OFFRES_VOISINES:
+        # Sans ce refus, les offres des AUTRES passaient pour le texte de
+        # l'annonce : elles entraient dans le score et dans la lettre.
+        return "", (
+            "la page lue ne porte pas le texte de l'annonce, seulement son en-tête "
+            "et d'autres offres. Ouvre l'annonce, puis colle son texte."
+        )
     if len(texte) < 400:
         # Beaucoup d'annonces sont rendues en JavaScript : la page arrive vide.
         # On le DIT, plutot que de laisser croire que l'annonce est pauvre.
         return "", (
-            f"la page n'a rendu que {len(texte)} caracteres — probablement "
-            "construite en JavaScript. Colle le texte a la main."
+            f"la page n'a rendu que {len(texte)} caractères — probablement "
+            "construite en JavaScript. Colle le texte à la main."
         )
     return texte, ""
 
@@ -495,8 +517,8 @@ def appliquer_texte(offre_id: int, texte: str, origine: str) -> Rapport:
     if len(propre) < LONGUEUR_MIN:
         return Rapport(
             False,
-            f"Seulement {len(propre)} caracteres apres nettoyage — on dirait un "
-            f"fragment. Selectionne toute l'annonce, du titre jusqu'au bas de "
+            f"Seulement {len(propre)} caractères après nettoyage — on dirait un "
+            f"fragment. Sélectionne toute l'annonce, du titre jusqu'au bas de "
             f"la description.",
         )
 
@@ -550,23 +572,23 @@ def appliquer_texte(offre_id: int, texte: str, origine: str) -> Rapport:
     alerte = ""
     if etait_au_dessus and offre.rejete_auto:
         alerte = (
-            f"Cette offre etait au-dessus de ton seuil. Le texte complet revele : "
+            f"Cette offre était au-dessus de ton seuil. Le texte complet révèle : "
             f"{offre.motif_rejet_auto}"
         )
     elif etait_au_dessus and offre.differee:
-        alerte = f"Cette offre etait au-dessus de ton seuil. {offre.motif_differe}"
+        alerte = f"Cette offre était au-dessus de ton seuil. {offre.motif_differe}"
 
     salaire = offre.salaire_affiche if not (avant["salaire_min"] or avant["salaire_max"]) else ""
 
     db.journaliser(
         offre_id, "texte_complet",
-        f"{origine}, {len(propre)} caracteres, score {avant['score']:g} -> {offre.score:g}"
+        f"{origine}, {len(propre)} caractères, score {avant['score']:g} -> {offre.score:g}"
         + (f" | {alerte}" if alerte else ""),
     )
 
     return Rapport(
         ok=True,
-        message=f"Texte enregistre ({len(propre)} caracteres) et offre rescoree.",
+        message=f"Texte enregistré ({len(propre)} caractères) et offre rescorée.",
         origine=origine,
         caracteres=len(propre),
         score_avant=avant["score"],

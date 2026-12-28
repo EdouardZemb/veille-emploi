@@ -149,7 +149,7 @@ DECLENCHEURS_GENERIQUES: tuple[Declencheur, ...] = (
     Declencheur(
         "quel est votre preavis",
         "attaque",
-        "l'annonce parle de la date d'entree",
+        "l'annonce parle de la date d'entrée",
         ("asap", "immediately", "immediate", "start date", "disponibilite",
          "des que possible", "eintrittsdatum", "ab sofort",
          "entree en fonction"),
@@ -162,7 +162,7 @@ DECLENCHEURS_GENERIQUES: tuple[Declencheur, ...] = (
     Declencheur(
         "le salaire la question qui vaut",
         "attaque",
-        "posee dans tous les entretiens, et c'est la plus chere",
+        "posée dans tous les entretiens, et c'est la plus chère",
     ),
     Declencheur(
         "tes questions a eux",
@@ -376,8 +376,8 @@ def preparer(offre: dict[str, Any], pieces: list[str] | None = None) -> Preparat
         prep.kit_disponible = False
         prep.avertissements.append(
             "Le fichier « 17 - Préparation d'entretien » n'est pas dans le kit "
-            "du serveur. Sans lui, aucune reponse n'est disponible : la console "
-            "n'en invente pas. Depose-le dans le dossier du kit."
+            "du serveur. Sans lui, aucune réponse n'est disponible : la console "
+            "n'en invente pas. Dépose-le dans le dossier du kit."
         )
         return prep
 
@@ -426,7 +426,7 @@ def preparer(offre: dict[str, Any], pieces: list[str] | None = None) -> Preparat
         coupes = len(prep.points) - MAX_POINTS
         prep.points = prep.points[:MAX_POINTS]
         prep.avertissements.append(
-            f"{coupes} point(s) de moindre priorite non repris. Ton fichier 17 "
+            f"{coupes} point(s) de moindre priorité non repris. Ton fichier 17 "
             f"les contient : relis-le en entier la veille."
         )
 
@@ -446,7 +446,7 @@ def preparer(offre: dict[str, Any], pieces: list[str] | None = None) -> Preparat
 
     if prep.sections_absentes:
         prep.avertissements.append(
-            "Sections introuvables dans ton fichier 17 (titre renomme ?) : "
+            "Sections introuvables dans ton fichier 17 (titre renommé ?) : "
             + ", ".join(prep.sections_absentes)
         )
     return prep
@@ -486,11 +486,11 @@ def rendre_markdown(prep: Preparation, offre: dict[str, Any]) -> str:
         f"# Préparation d'entretien — {offre.get('titre') or ''}\n\n"
         f"**{offre.get('employeur') or 'employeur non précisé'}** · "
         f"{offre.get('lieu') or 'lieu non précisé'}\n\n"
-        "Chaque point ci-dessous est retenu pour une raison verifiable, et "
-        "elle est ecrite. Les reponses sont celles de ton fichier `17` : "
-        "elles ne sont ni reecrites ni resumees.\n"
+        "Chaque point ci-dessous est retenu pour une raison vérifiable, et "
+        "elle est écrite. Les réponses sont celles de ton fichier `17` : "
+        "elles ne sont ni réécrites ni résumées.\n"
     ]
-    etiquette = {"attaque": "⚠ On t'attendra la-dessus",
+    etiquette = {"attaque": "⚠ On t'attendra là-dessus",
                  "appui": "Ce que tu peux sortir",
                  "rituel": "Rituel"}
     for p in prep.points:

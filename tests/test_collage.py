@@ -86,7 +86,7 @@ def _offre(titre: str) -> int:
 def test_la_phrase_qui_a_declenche_la_detection_est_citee():
     """Lui dire « astreinte détectée » ne vaut rien s'il ne peut pas vérifier."""
     oid = _offre("Test Manager")
-    r = enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "colle a la main")
+    r = enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "collé à la main")
     assert r.ok
 
     astreinte = next(
@@ -118,7 +118,7 @@ def test_une_offre_au_dessus_du_seuil_qui_tombe_est_signalee():
     avant = db.lire_offre(oid)
     assert avant["score"] >= 45
 
-    r = enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "colle a la main")
+    r = enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "collé à la main")
     assert r.alerte_eliminatoire
     assert "astreinte" in r.alerte_eliminatoire.lower()
     assert "week-end" in r.alerte_eliminatoire.lower()
@@ -128,7 +128,7 @@ def test_une_offre_au_dessus_du_seuil_qui_tombe_est_signalee():
 
 def test_le_salaire_cache_dans_le_corps_est_retrouve():
     oid = _offre("Test Manager")
-    r = enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "colle a la main")
+    r = enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "collé à la main")
     assert "46" in r.salaire_trouve
     assert db.lire_offre(oid)["salaire_min"] == 46000
 
@@ -143,7 +143,7 @@ def test_un_texte_complet_peut_faire_monter_une_offre():
     mobile que l'extrait ne laissait pas voir."""
     oid = _offre("Ingenieur Qualite")
     avant = db.lire_offre(oid)["score"]
-    r = enrichissement.appliquer_texte(oid, ANNONCE_QUI_REVELE_MIEUX, "colle a la main")
+    r = enrichissement.appliquer_texte(oid, ANNONCE_QUI_REVELE_MIEUX, "collé à la main")
     assert r.ok
     assert r.score_apres > avant, "le texte revele de l'automatisation et de l'accessibilite"
     assert not r.alerte_eliminatoire
@@ -161,7 +161,7 @@ def test_lextrait_dorigine_est_conserve():
     """L'extrait vient de la source, le collage vient de lui : on garde les deux."""
     oid = _offre("Test Manager")
     extrait = db.lire_offre(oid)["description"]
-    enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "colle a la main")
+    enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "collé à la main")
     with db.connexion() as cx:
         ligne = cx.execute("SELECT extrait_source FROM offres WHERE id=?", (oid,)).fetchone()
     assert ligne["extrait_source"] == extrait
@@ -170,8 +170,8 @@ def test_lextrait_dorigine_est_conserve():
 def test_un_second_collage_necrase_pas_loriginal():
     oid = _offre("Test Manager")
     extrait = db.lire_offre(oid)["description"]
-    enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "colle a la main")
-    enrichissement.appliquer_texte(oid, ANNONCE_QUI_REVELE_MIEUX, "colle a la main")
+    enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "collé à la main")
+    enrichissement.appliquer_texte(oid, ANNONCE_QUI_REVELE_MIEUX, "collé à la main")
     with db.connexion() as cx:
         ligne = cx.execute("SELECT extrait_source FROM offres WHERE id=?", (oid,)).fetchone()
     assert ligne["extrait_source"] == extrait
@@ -180,7 +180,7 @@ def test_un_second_collage_necrase_pas_loriginal():
 def test_on_peut_revenir_a_lextrait_apres_un_collage_rate(client):
     oid = _offre("Test Manager")
     extrait = db.lire_offre(oid)["description"]
-    enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "colle a la main")
+    enrichissement.appliquer_texte(oid, ANNONCE_AVEC_PIEGE, "collé à la main")
     assert db.lire_offre(oid)["description"] != extrait
 
     r = client.post(f"/api/offres/{oid}/texte/annuler")
@@ -208,12 +208,12 @@ def test_la_fiabilite_du_score_est_exposee_dans_la_liste(client):
     assert avant["donnees_partielles"] is True
     assert not avant.get("enrichi_le")
 
-    enrichissement.appliquer_texte(oid, ANNONCE_QUI_REVELE_MIEUX, "colle a la main")
+    enrichissement.appliquer_texte(oid, ANNONCE_QUI_REVELE_MIEUX, "collé à la main")
     apres = next(o for o in client.get("/api/offres?inclure_ecartees=true").json()["offres"]
                  if o["id"] == oid)
     assert apres["donnees_partielles"] is False
     assert apres["enrichi_le"]
-    assert apres["enrichi_par"] == "colle a la main"
+    assert apres["enrichi_par"] == "collé à la main"
 
 
 # --------------------------------------------------------------------------
@@ -312,7 +312,7 @@ def test_revenir_a_lextrait_remet_aussi_le_salaire():
         "Poste de recette a Mulhouse. Remuneration entre 48000 et 58000 euros "
         "selon profil. Equipe de dix personnes, projets varies, environnement "
         "stimulant. Le poste est a pourvoir des que possible, en CDI.",
-        "colle a la main",
+        "collé à la main",
     )
     assert db.lire_offre(oid)["salaire_min"] == 48000
 

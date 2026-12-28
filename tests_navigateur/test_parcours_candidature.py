@@ -420,7 +420,7 @@ def test_la_carte_et_la_fiche_situent_l_offre(telephone, parcours, situee, champ
     _ouvrir(telephone, parcours["url"])
     carte = _carte(telephone, situee)
     if "salaire_min" not in champs:
-        attendues = ["salaire non publie", *attendues]
+        attendues = ["salaire non publié", *attendues]
     expect(carte.locator(".etiquette")).to_have_text(attendues)
     expect(carte.locator(".etiquette", has_text=re.compile("il y a|aujourd|hier"))).to_have_class(
         "etiquette alerte" if ancienne else "etiquette")

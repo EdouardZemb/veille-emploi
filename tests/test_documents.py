@@ -88,7 +88,8 @@ def test_kit_absent_explique_quoi_faire(tmp_path, monkeypatch):
     monkeypatch.setattr(documents, "CHEMIN_KIT", tmp_path / "nulle-part")
     resultat = documents.lister_kit()
     assert resultat["present"] is False
-    assert "VEILLE_KIT" in resultat["message"]
+    assert "se copie" in resultat["message"]
+    assert "VEILLE_" not in resultat["message"], "une variable ne dit rien au téléphone"
 
 
 # --------------------------------------------------------------------------

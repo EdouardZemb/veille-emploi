@@ -53,7 +53,7 @@ async def cycle_de_vie(_: FastAPI):
     else:
         if db.compter_passkeys() == 0:
             log.warning(
-                "AUCUNE PASSKEY - lance : veille lien, puis ouvre le lien sur ton telephone"
+                "AUCUNE PASSKEY - lance : veille lien, puis ouvre le lien sur ton téléphone"
             )
     # Les cles des notifications naissent ici, dans tous les modes, mode local compris ;
     # presentes, elles restent intactes.
@@ -324,7 +324,7 @@ def api_lien(request: Request, corps: ReponseCeremonie):
     except passkeys.CeremonieInvalide:
         return _erreur(400, "lien_invalide")
     if not auth.consommer_lien(inscription.lien_id):
-        log.warning("passkeys, inscription refusee : lien deja consomme")
+        log.warning("passkeys, inscription refusée : lien déjà consommé")
         return _erreur(400, "lien_invalide")
     appareil = _appareil(request)
     try:
@@ -338,7 +338,7 @@ def api_lien(request: Request, corps: ReponseCeremonie):
         )
     except sqlite3.IntegrityError:
         # Le meme identifiant deja en base : un refus, jamais une 500.
-        log.warning("passkeys, inscription refusee : passkey deja enregistree")
+        log.warning("passkeys, inscription refusée : passkey déjà enregistrée")
         return _erreur(400, "lien_invalide")
     return _session_ouverte(appareil)
 
@@ -534,7 +534,8 @@ def api_affinement_etat():
     from . import affinement
 
     d = affinement.disponible()
-    return {"possible": d.possible, "raison": d.raison, "ce_qui_part": d.ce_qui_part}
+    return {"possible": d.possible, "raison": d.raison, "remede": d.remede,
+            "ce_qui_part": d.ce_qui_part}
 
 
 @app.post("/api/offres/{offre_id}/affiner", dependencies=[Depends(auth.exiger_session)])
@@ -555,7 +556,7 @@ def api_affiner(offre_id: int):
         raise HTTPException(404, "offre inconnue")
     base = dossier.chemin_du_dossier(offre)
     if base is None:
-        raise HTTPException(400, "genere d'abord le dossier")
+        raise HTTPException(400, "génère d'abord le dossier")
     source = base / "lettre-de-motivation.md"
     if not source.exists():
         raise HTTPException(404, "lettre introuvable")
@@ -564,7 +565,7 @@ def api_affiner(offre_id: int):
                            offre.get("description") or "")
     if r.ok:
         (base / "lettre-affinee.md").write_text(r.texte, encoding="utf-8")
-        db.journaliser(offre_id, "lettre_affinee", "proposition enregistree")
+        db.journaliser(offre_id, "lettre_affinee", "proposition enregistrée")
     return r.as_dict()
 
 
@@ -582,7 +583,7 @@ def api_appliquer_affinement(offre_id: int):
         raise HTTPException(404, "aucun dossier")
     proposition = base / "lettre-affinee.md"
     if not proposition.exists():
-        raise HTTPException(404, "aucune proposition a appliquer")
+        raise HTTPException(404, "aucune proposition à appliquer")
     from . import lettre as _lettre
 
     # L'ETAT COURANT ENTRE DANS L'HISTORIQUE AVANT D'ETRE REMPLACE. Le nom du
@@ -637,7 +638,7 @@ def api_annuler_affinement(offre_id: int):
     else:
         assemblee = base / "lettre-assemblee.md"
         if not assemblee.exists():
-            raise HTTPException(404, "aucune version assemblee conservee")
+            raise HTTPException(404, "aucune version assemblée conservée")
         contenu = assemblee.read_text(encoding="utf-8")
         origine = "lettre-assemblee.md"
 
@@ -757,7 +758,7 @@ def api_statut(offre_id: int, corps: ChangementStatut):
     if corps.statut == "ecartee" and not (corps.motif or "").strip():
         # Les motifs d'ecartement sont la donnee qui dira ce que le scoring
         # rate : on refuse d'ecarter sans motif.
-        raise HTTPException(400, "un motif est obligatoire pour ecarter une offre")
+        raise HTTPException(400, "un motif est obligatoire pour écarter une offre")
     offre = db.lire_offre(offre_id)
     if not offre:
         raise HTTPException(404, "offre inconnue")
@@ -991,7 +992,7 @@ def api_archive(offre_id: int, complet: bool = False):
     offre = db.lire_offre(offre_id)
     repertoire = dossier.chemin_du_dossier(offre) if offre else None
     if repertoire is None:
-        raise HTTPException(404, "aucun dossier genere pour cette offre")
+        raise HTTPException(404, "aucun dossier généré pour cette offre")
     # Par defaut on sert le paquet D'ENVOI : celui qui ne contient que les
     # pieces destinees au recruteur, sous les noms qu'il verra. Le dossier
     # complet — avec sa note de preparation — se demande explicitement.
@@ -1013,7 +1014,7 @@ def api_fichier_dossier(offre_id: int, nom_fichier: str, pour_envoi: bool = Fals
     offre = db.lire_offre(offre_id)
     chemin = dossier.chemin_du_dossier(offre) if offre else None
     if chemin is None:
-        raise HTTPException(404, "aucun dossier genere")
+        raise HTTPException(404, "aucun dossier généré")
     base = chemin.resolve()
     cible = (base / nom_fichier).resolve()
     # Barriere anti-traversee : le fichier demande doit rester dans le dossier.
@@ -1069,7 +1070,7 @@ def api_enrichir(offre_id: int):
     texte, message = enrichissement.recuperer(url)
     if not texte:
         return {"ok": False, "message": message, "politique": p.as_dict()}
-    return enrichissement.appliquer_texte(offre_id, texte, f"recupere sur {p.domaine}").as_dict()
+    return enrichissement.appliquer_texte(offre_id, texte, f"récupéré sur {p.domaine}").as_dict()
 
 
 class TexteAnnonce(BaseModel):
@@ -1084,7 +1085,7 @@ def api_coller_texte(offre_id: int, corps: TexteAnnonce):
         return refus
     if not db.lire_offre(offre_id):
         raise HTTPException(404, "offre inconnue")
-    rapport = enrichissement.appliquer_texte(offre_id, corps.texte, "colle a la main")
+    rapport = enrichissement.appliquer_texte(offre_id, corps.texte, "collé à la main")
     if not rapport.ok:
         raise HTTPException(400, rapport.message)
     return rapport.as_dict()
@@ -1103,10 +1104,10 @@ def api_annuler_texte(offre_id: int):
     if not db.lire_offre(offre_id):
         raise HTTPException(404, "offre inconnue")
     if not db.annuler_texte_complet(offre_id):
-        raise HTTPException(400, "aucun texte complet a annuler pour cette offre")
+        raise HTTPException(400, "aucun texte complet à annuler pour cette offre")
     # On rescore sur l'extrait retrouve.
     db.rescorer_offre(offre_id)
-    return {"ok": True, "message": "Extrait d'origine retabli, offre rescoree."}
+    return {"ok": True, "message": "Extrait d'origine rétabli, offre rescorée."}
 
 
 # --------------------------------------------------------------------------
@@ -1127,7 +1128,7 @@ def api_exigences_etat():
     from . import exigences
 
     d = exigences.disponible()
-    return {"possible": d.possible, "raison": d.raison,
+    return {"possible": d.possible, "raison": d.raison, "remede": d.remede,
             "ce_qui_part": exigences.ce_qui_part(),
             "attributs": {k: {"libelle": v["libelle"], "valeurs": list(v["valeurs"]),
                               "agit_sur_le_score": v["agit_sur_le_score"]}
@@ -1138,7 +1139,13 @@ def api_exigences_etat():
 def api_exigences_de(offre_id: int):
     if not db.lire_offre(offre_id):
         raise HTTPException(404, "offre inconnue")
-    toutes = db.exigences_de(offre_id, validees_seulement=False)
+    from . import exigences
+
+    # Le libellé et l'effet sur le score viennent du code : la base ne garde que les clés.
+    toutes = [
+        {**e, **exigences.Exigence(e["attribut"], e["valeur"], e["citation"]).as_dict()}
+        for e in db.exigences_de(offre_id, validees_seulement=False)
+    ]
     return {
         "validees": [e for e in toutes if e["validee_le"]],
         "propositions": [e for e in toutes if not e["validee_le"]],
@@ -1183,7 +1190,8 @@ def api_valider_exigences(offre_id: int, corps: ValidationExigences):
         raise HTTPException(400, f"attribut inconnu : {', '.join(inconnus)}")
 
     n = db.valider_exigences(offre_id, corps.attributs)
-    db.journaliser(offre_id, "exigences_validees", ", ".join(corps.attributs))
+    db.journaliser(offre_id, "exigences_validees", ", ".join(
+        exigences.Exigence(a, "", "").libelle for a in corps.attributs))
     offre = db.lire_offre(offre_id)
     return {"ok": True, "validees": n, "score": offre["score"],
             "explication": offre.get("explication") or []}
@@ -1406,7 +1414,21 @@ def api_collecter_maintenant():
 
 @app.get("/api/entonnoir", dependencies=[Depends(auth.exiger_session)])
 def api_entonnoir():
-    return db.entonnoir()
+    """L'entonnoir, à lire : les familles par leur nom, et les rejets du score à part des
+    motifs qu'Edouard a donnés."""
+    e = db.entonnoir()
+    familles = charger_criteres().familles
+    for ligne in e["par_famille"]:
+        cle = ligne["famille"]
+        ligne["famille"] = ("Sans famille" if cle == "inconnue"
+                            else (familles.get(cle) or {}).get("libelle", cle))
+    motifs = e["motifs_ecartement"]
+    e["motifs_ecartement"] = [
+        m for m in motifs if not m["motif"].startswith(db.PREFIXE_AUTOMATIQUE)]
+    e["rejets_automatiques"] = [
+        {**m, "motif": m["motif"].removeprefix(db.PREFIXE_AUTOMATIQUE)}
+        for m in motifs if m["motif"].startswith(db.PREFIXE_AUTOMATIQUE)]
+    return e
 
 
 @app.get("/api/a-faire", dependencies=[Depends(auth.exiger_session)])
@@ -1477,7 +1499,7 @@ def api_desabonnement(endpoint: str):
 @app.post("/api/push/test", dependencies=[Depends(auth.exiger_session)])
 def api_push_test():
     ok, ko = notifications.envoyer_push(
-        "Veille emploi", "Notification de test - le push fonctionne.", url="/?filtre=nouveau"
+        "Veille emploi", "Notification d'essai : le push fonctionne.", url="/?filtre=nouveau"
     )
     return {"envoyes": ok, "echecs": ko}
 
