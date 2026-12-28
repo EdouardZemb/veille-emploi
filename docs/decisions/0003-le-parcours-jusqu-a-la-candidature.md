@@ -5,6 +5,8 @@
   direct sur les fonctionnalités, jusqu'à une candidature », cadrée le même jour (13 questions, les
   réponses par défaut retenues) ; `docs/CANDIDATURE.md` ; `docs/FONCTIONNEMENT.md` ; ADR-0002 (la
   console en conteneur, dont l'invariant « on ajoute avant d'enlever » vaut ici pour la base)
+- **Complété par** : l'[ADR-0004](0004-les-dates-du-suivi.md), sur `reponse_recue`, qui s'écrit de
+  nouveau, et sur les dates du suivi
 
 ## Contexte
 
