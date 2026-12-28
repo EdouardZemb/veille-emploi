@@ -106,7 +106,7 @@ préparation d'entretien, stratégie, annexes et certifications. Chaque pièce
 affiche son contexte (*français*, *Suisse, anglais*), sa taille et sa date.
 
 **Les dossiers générés**, un par candidature, rattachés à leur offre avec son
-statut. Tant que l'offre est « Je postule », ses pièces d'envoi se téléchargent
+statut. Le paquet d'envoi est en tête, le reste du dossier est replié. Tant que l'offre est « Je postule », ses pièces d'envoi se téléchargent
 aussi depuis sa fiche, par « Dossier prêt › ».
 
 Tout est derrière ta connexion par passkey, comme le reste de la console. Aucun chemin
@@ -347,8 +347,11 @@ lettre de l'atout logistique, pas la lettre générique.
 Il porte, de haut en bas :
 
 - à qui la lettre est adressée, ou, si sa note dit qu'elle n'en a pas, qu'elle
-  le laisse en rouge dans le PDF ; puis la référence de l'annonce que porte la
+  n'en nomme aucun, ou qu'elle le laisse en rouge dans le PDF quand elle porte
+  un marqueur de destinataire ; puis la référence de l'annonce que porte la
   lettre, même sans destinataire, puisqu'elle part dans la lettre ;
+- « Lire la lettre », un volet qui la montre telle que le PDF la met en page, ce
+  qui reste à compléter en rouge, sans les notes de ton gabarit ;
 - les pièces d'envoi, une à une, chacune sous le nom qu'elle porte dans le
   zip : un formulaire en ligne, au téléphone, les demande souvent une par une,
   et doit recevoir `Camille-Exemple-CV-France.pdf`, jamais `cv.fr.pdf` ;
@@ -367,6 +370,8 @@ chaque ouverture, pas seulement au passage qui génère :
   lettre et le zip peuvent ne pas se correspondre ;
 - le paquet d'envoi est vide, ou n'a pas de CV, ou pas de lettre. Un CV se
   reconnaît au mot `cv`, ou `curriculum`, dans le nom de sa pièce (`cv.fr.pdf`) ;
+- la lettre est encore le squelette de la configuration, sans aucune de tes
+  phrases ; l'avertissement part dès que tu la retouches ou l'affines ;
 - la lettre porte encore des marqueurs à compléter, et combien ;
 - deux pièces partent sous le même nom.
 

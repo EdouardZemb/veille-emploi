@@ -173,7 +173,7 @@ def _chemin_contenu(base: Path, nom: str) -> Path:
 
 def lister_dossiers() -> list[dict[str, Any]]:
     """Les dossiers produits, du plus recent au plus ancien, avec leur offre."""
-    from . import db, dossier
+    from . import db, dossier, rendu
 
     if not CHEMIN_DOSSIERS.exists():
         return []
@@ -187,12 +187,14 @@ def lister_dossiers() -> list[dict[str, Any]]:
         if chemin is not None:
             par_chemin[chemin.name] = o
 
+    paquet_envoi = f"{rendu.prefixe()}-candidature.zip"
     resultats = []
     for repertoire in sorted(CHEMIN_DOSSIERS.iterdir(), reverse=True):
         if not repertoire.is_dir():
             continue
+        # `envoi` : le paquet du recruteur, que l'ecran montre seul, le reste replie.
         fichiers = [
-            _decrire(p).as_dict()
+            {**_decrire(p).as_dict(), "envoi": p.name == paquet_envoi}
             for p in sorted(repertoire.iterdir())
             if p.is_file() and p.suffix.lower() in EXTENSIONS
         ]

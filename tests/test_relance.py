@@ -48,6 +48,9 @@ def test_aucune_phrase_nest_ecrite_par_le_programme():
     # L'objet est retire du texte rendu : on le retire aussi du gabarit.
     gabarit = chr(10).join(l for l in gabarit.splitlines()
                            if not l.strip().lower().startswith("objet"))
+    # Le gras du gabarit ne laisse pas ses étoiles dans un courriel.
+    assert "**" in gabarit and "**" not in r.texte
+    gabarit = gabarit.replace("**", "")
     motif = "".join(
         ".*?" if morceau.startswith("{{") else re.escape(morceau)
         for morceau in re.split(r"(\{\{[a-z_]+\}\})", gabarit))

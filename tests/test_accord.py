@@ -59,4 +59,4 @@ def test_la_lettre_accorde_et_laisse_les_notes_intactes():
 def test_la_relance_accorde_son_objet_et_son_texte():
     r = relance.preparer(OFFRE)
     assert r.objet == "Candidature au poste d'Ingénieure tests — suivi"
-    assert "au poste\nd'**Ingénieure tests** à Mulhouse" in r.texte
+    assert "au poste\nd'Ingénieure tests à Mulhouse" in r.texte
