@@ -159,6 +159,8 @@ _MOTIF_MESSAGES = re.compile(
 # Un statut entre apostrophes, dans une requête, est une clé.
 _CITATIONS = re.compile(r"`[^`]*`|'[a-z_]+'|veille config verifier|\bcreer \| verifier\b|^veille [a-z]+$|/donnees\b")
 
+# Une requête, ou le morceau d'une f-string qui en porte une : ses colonnes sont des clés.
+_SQL = re.compile(r"\bSELECT |\bFROM offres\b|\bGROUP BY ")
 
 def _messages(source: str) -> list[tuple[int, str]]:
     """Les chaînes de plus d'un mot, hors docstrings et hors `NON_AFFICHES`."""
@@ -173,7 +175,7 @@ def _messages(source: str) -> list[tuple[int, str]]:
             ecartes.update(id(m) for m in ast.walk(n.value))
     return [(n.lineno, n.value) for n in ast.walk(arbre)
             if isinstance(n, ast.Constant) and isinstance(n.value, str)
-            and id(n) not in ecartes and " " in n.value.strip() and "SELECT " not in n.value]
+            and id(n) not in ecartes and " " in n.value.strip() and not _SQL.search(n.value)]
 
 
 def _fautes_des_messages(source: str) -> list[str]:
