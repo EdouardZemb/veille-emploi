@@ -133,7 +133,7 @@ def _ville(lieu: str) -> frozenset[str]:
     return frozenset()
 
 
-# « 68 - MULHOUSE », « Saint-Louis (68) », « 68100 Mulhouse » ; « 974 » outre-mer.
+# « 68 - MULHOUSE », « Saint-Louis (68) », « 75015 Paris » ; « 974 » outre-mer.
 _DEPARTEMENT = re.compile(r"^\s*(\d{2,3})\s*-|\((\d{2,3})\)|\b(97\d)\d\d\b|\b(\d\d)\d{3}\b")
 
 
