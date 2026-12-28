@@ -1732,14 +1732,17 @@ function afficherDossierPret(id, r) {
       n'est pas une panne. Copie le vrai kit dans le dossier que désigne <code>VEILLE_KIT</code>
       (<code>/donnees/kit</code> en conteneur) dès qu'il est livré (<code>docs/CANDIDATURE.md</code>,
       « Copier ton kit sur le serveur »).</p>` : '';
-  montrerEtape(`${avertissementsEtape(r)}
+  // Le PDF et le zip sont ceux de la lettre enregistrée : sans cette phrase, ils partiraient
+  // sans la retouche qu'on croit faite.
+  const enAttente = d.lettre && lireBrouillon(id);
+  montrerEtape(`${enAttente ? `<p class="avert grave">${RETOUCHE_EN_ATTENTE}</p>` : ''}${avertissementsEtape(r)}
     <h2>Dossier prêt</h2>
     ${provisoire}
     ${adressee}
     ${reference}
     ${d.lettre ? `<details class="repli" id="volet-lettre"><summary>Lire la lettre</summary>
       <div class="lettre-lue"></div></details>
-      <div class="actions ligne-actions"><button class="discret" id="btn-modifier-lettre">Modifier la lettre</button></div>` : ''}
+      <div class="actions ligne-actions"><button class="discret" id="btn-modifier-lettre">${enAttente ? 'Reprendre ma retouche' : 'Modifier la lettre'}</button></div>` : ''}
     ${pieces}
     <div class="actions ligne-actions">${paquet}</div>
     ${lienAnnonce(r.url, "Voir l'annonce ›")}
@@ -1788,28 +1791,32 @@ function afficherDossierPret(id, r) {
 // « Modifier la lettre » : l'éditeur, au téléphone d'abord
 //
 // Une zone par paragraphe du PDF, dans l'ordre de la lettre. Une ligne vide en commence un
-// autre, une zone vidée le retire. Chaque marqueur à compléter a son bouton, qui le sélectionne
-// dans son paragraphe : on tape par-dessus, sans viser les crochets du doigt. À chaque frappe, le
-// texte se garde sur l'appareil : le retour d'Android, ou l'application tuée, ne le perd pas.
+// autre, une zone vidée le retire. « À compléter », sous le pouce, sélectionne le marqueur
+// suivant dans son paragraphe : on tape par-dessus, sans viser les crochets du doigt ni remonter.
+// À chaque frappe, le texte se garde sur l'appareil : le retour d'Android, ou l'application tuée,
+// ne le perd pas, et « Dossier prêt » dit qu'il attend.
 // ---------------------------------------------------------------------------
 
 const MARQUEUR = /\[\[([^\]]+)\]\]/g;
 const cleBrouillon = id => `veille-lettre-${Number(id)}`;
 
 // Le stockage de l'appareil peut se refuser (navigation privée, place épuisée) : l'éditeur
-// marche alors sans brouillon. `depart` est l'empreinte de la lettre d'où part le texte.
+// marche alors sans brouillon. `depart` est l'empreinte de la lettre d'où part le texte ; `avant`,
+// le texte pas enregistré qu'une version reprise a remplacé.
 function lireBrouillon(id) {
   try {
     const lu = JSON.parse(localStorage.getItem(cleBrouillon(id)));
     // Un brouillon de la première version de l'éditeur est la seule liste des paragraphes.
     const garde = Array.isArray(lu) ? { paragraphes: lu } : lu;
-    return garde?.paragraphes?.every(p => typeof p === 'string') ? garde : null;
+    const estTexte = t => Array.isArray(t) && t.every(p => typeof p === 'string');
+    if (!estTexte(garde?.paragraphes)) return null;
+    return { ...garde, avant: estTexte(garde.avant) ? garde.avant : null };
   } catch { return null; }
 }
 
-function garderBrouillon(id, depart, paragraphes) {
+function garderBrouillon(id, depart, paragraphes, avant) {
   try {
-    localStorage.setItem(cleBrouillon(id), JSON.stringify({ depart, paragraphes }));
+    localStorage.setItem(cleBrouillon(id), JSON.stringify({ depart, paragraphes, avant }));
   } catch { /* sans brouillon */ }
 }
 
@@ -1817,6 +1824,7 @@ function oublierBrouillon(id) {
   try { localStorage.removeItem(cleBrouillon(id)); } catch { /* sans brouillon */ }
 }
 
+const RETOUCHE_EN_ATTENTE = "Ta retouche de la lettre n'est pas enregistrée : le PDF et le zip ne l'ont pas.";
 const BROUILLON_REPRIS = 'Ton texte pas encore enregistré est repris ici.';
 const LETTRE_CHANGEE = "La lettre du dossier a changé depuis que tu as commencé ce texte. Le tien est repris ici : si tu l'enregistres, l'autre reste dans les versions d'avant.";
 
@@ -1827,22 +1835,26 @@ async function ouvrirEditeur(id, brouillon = lireBrouillon(id)) {
     return;
   }
   afficherEditeur(id, enregistree, brouillon.paragraphes,
-    brouillon.depart === enregistree.empreinte ? BROUILLON_REPRIS : LETTRE_CHANGEE);
+    brouillon.depart === enregistree.empreinte ? BROUILLON_REPRIS : LETTRE_CHANGEE, brouillon.avant);
 }
 
-// `enregistree` est la lettre du dossier, telle que la route la rend. `avis`, quand le texte montré n'est pas la lettre enregistrée : il dit d'où il vient.
-function afficherEditeur(id, enregistree, paragraphes, avis) {
+// `enregistree` est la lettre du dossier, telle que la route la rend. `avis`, quand le texte montré
+// n'est pas la lettre enregistrée : il dit d'où il vient. `avant` est le texte pas enregistré que
+// celui-ci a remplacé : il reste à un bouton, jusqu'à l'enregistrement.
+function afficherEditeur(id, enregistree, paragraphes, avis, avant = null) {
   // Une lettre vide garde une zone où écrire.
   const textes = paragraphes.length ? paragraphes : [''];
   montrerEtape(`<h2>Modifier la lettre</h2>
     ${avis ? `<p class="avert">${echapper(avis)}</p>
       <div class="actions ligne-actions"><button class="discret" id="btn-oublier-brouillon">Repartir de la lettre enregistrée</button></div>` : ''}
-    <div id="marqueurs-lettre"></div>
+    ${avant ? `<p class="resume">Le texte que tu n'avais pas enregistré est gardé à part, jusqu'à ce que tu enregistres.</p>
+      <div class="actions ligne-actions"><button class="discret" id="btn-texte-avant">Retrouver mon texte</button></div>` : ''}
     <div class="paragraphes-lettre"></div>
-    <p class="menu">Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.
+    <p class="menu">« Enregistrer » refait aussi le PDF et le zip. Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.
       Entre deux paires d'étoiles, **comme ici**, le texte est en gras.</p>
     <div class="actions ligne-actions barre-lettre">
-      <button id="btn-enregistrer-lettre">Enregistrer et refaire le PDF</button>
+      <button class="discret" id="btn-passage"></button>
+      <button id="btn-enregistrer-lettre">Enregistrer</button>
     </div>
     <div class="actions ligne-actions">
       <button class="discret" id="btn-quitter-lettre">Revenir au dossier</button>
@@ -1852,41 +1864,71 @@ function afficherEditeur(id, enregistree, paragraphes, avis) {
   const liste = $('.paragraphes-lettre');
   // Relues dans la page : les outils en ajoutent, en retirent et en déplacent.
   const zones = () => $$('textarea', liste);
-  const lire = () => zones().map(z => z.value);
+  const lire = () => zones().map(z => (z.dataset.gras ? enGras(z.value) : z.value));
   const montrer = () => {
     zones().forEach((z, i) => z.setAttribute('aria-label', `Paragraphe ${i + 1}`));
-    montrerMarqueurs(zones());
+    const nombre = zones().reduce((n, z) => n + [...z.value.matchAll(MARQUEUR)].length, 0);
+    $('#btn-passage').hidden = !nombre;
+    $('#btn-passage').textContent = `À compléter (${nombre})`;
   };
-  const change = () => { montrer(); garderBrouillon(id, enregistree.empreinte, lire()); };
+  // Un texte ramené à la lettre enregistrée n'attend plus rien.
+  const garder = (texte, aPart) => {
+    if (memeTexte(texte, enregistree.paragraphes)) oublierBrouillon(id);
+    else garderBrouillon(id, enregistree.empreinte, texte, aPart);
+  };
+  const change = () => { montrer(); garder(lire(), avant); };
+  // Un autre texte prend la place de celui-ci, qui se garde à part s'il n'est pas enregistré. Une
+  // version reprise et pas touchée laisse sa place à ce qu'elle avait remplacé.
+  const remplacer = (texte, sonAvis) => {
+    const quitte = avant && memeTexte(lire(), ouvert) ? avant : lire();
+    const aPart = [enregistree.paragraphes, texte].some(t => memeTexte(t, quitte)) ? null : quitte;
+    garder(texte, aPart);
+    afficherEditeur(id, enregistree, texte, sonAvis, aPart);
+  };
+  let touchee = null;
   const nouvelleZone = texte => {
     const zone = document.createElement('textarea');
     zone.rows = 1;
-    zone.value = texte;
+    // Un paragraphe tout en gras, comme l'objet, se modifie sans ses étoiles.
+    const gras = texte.match(/^\*\*([^*]+)\*\*$/);
+    if (gras) zone.dataset.gras = 'oui';
+    zone.value = gras ? gras[1] : texte;
     zone.oninput = () => { ajusterHauteur(zone); change(); };
-    zone.onfocus = () => { if (outils.previousElementSibling !== zone) zone.after(outils); };
+    zone.onfocus = () => { touchee = zone; if (outils.previousElementSibling !== zone) zone.after(outils); };
     return zone;
   };
   const outils = outilsParagraphe(change, nouvelleZone);
   liste.append(...textes.map(nouvelleZone));
+  const ouvert = lire();
   zones().forEach(ajusterHauteur);
   montrer();
   const oublier = $('#btn-oublier-brouillon');
-  if (oublier) oublier.onclick = () => {
-    oublierBrouillon(id);
-    afficherEditeur(id, enregistree, enregistree.paragraphes, '');
-  };
+  if (oublier) oublier.onclick = () => remplacer(enregistree.paragraphes, '');
+  const retrouver = $('#btn-texte-avant');
+  if (retrouver) retrouver.onclick = () => remplacer(avant, BROUILLON_REPRIS);
   const versions = $('#btn-versions-lettre');
-  versions.onclick = () => gesteNeuf(versions, () => montrerVersions(id, enregistree));
+  versions.onclick = () => gesteNeuf(versions, () => montrerVersions(id, remplacer));
+  $('#btn-passage').onclick = () => passageSuivant(zones(), touchee);
   $('#btn-enregistrer-lettre').onclick = ev => enregistrerLettre(id, ev.currentTarget, enregistree.empreinte, lire());
   // Le brouillon reste : revenir au dossier n'est pas renoncer à son texte.
   $('#btn-quitter-lettre').onclick = ev => preparerCandidature(id, ev.currentTarget);
 }
 
+const memeTexte = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Chaque paragraphe reprend ses étoiles : posées autour d'une ligne vide, elles n'y seraient plus
+// du gras.
+function enGras(texte) {
+  return texte.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean).map(p => `**${p}**`).join('\n\n');
+}
+
 // Sous le paragraphe touché : le déplacer, en ajouter un, l'enlever. Un seul jeu d'outils, qui
-// suit la zone touchée. Chaque geste rend la zone où reprendre.
+// suit la zone touchée. Chaque geste rend la zone où reprendre. « Remettre » rend les paragraphes
+// enlevés, le dernier d'abord.
 function outilsParagraphe(change, nouvelleZone) {
   const outils = document.createElement('div');
   outils.className = 'actions outils-paragraphe';
+  const enleves = [];
   const gestes = {
     Monter: zone => { zone.previousElementSibling?.before(zone); return zone; },
     Descendre: zone => { outils.nextElementSibling?.after(zone); return zone; },
@@ -1894,10 +1936,18 @@ function outilsParagraphe(change, nouvelleZone) {
     Enlever: zone => {
       const voisine = zone.previousElementSibling || outils.nextElementSibling;
       // La dernière zone se vide : il en faut une où écrire.
-      if (!voisine) { zone.value = ''; return zone; }
+      if (!voisine) {
+        const texte = zone.value;
+        enleves.push(() => { zone.value = texte; return zone; });
+        zone.value = '';
+        return zone;
+      }
+      const apres = voisine === zone.previousElementSibling;
+      enleves.push(() => { voisine[apres ? 'after' : 'before'](zone); return zone; });
       zone.replaceWith();
       return voisine;
     },
+    Remettre: () => enleves.pop()(),
   };
   for (const [libelle, geste] of Object.entries(gestes)) {
     const bouton = document.createElement('button');
@@ -1910,28 +1960,29 @@ function outilsParagraphe(change, nouvelleZone) {
       zone.focus({ preventScroll: true });
       zone.scrollIntoView({ block: 'nearest' });
       change();
+      remettre.hidden = !enleves.length;
     };
     outils.append(bouton);
   }
+  const remettre = outils.lastElementChild;
+  remettre.hidden = true;
   return outils;
 }
 
 // Une version d'avant se lit ici, et se reprend dans l'éditeur : rien ne s'écrit avant
 // « Enregistrer », qui en fait une version de plus.
-async function montrerVersions(id, enregistree) {
+async function montrerVersions(id, reprendre) {
   const { versions } = await api(`/api/offres/${Number(id)}/lettre/versions`);
   const cible = $('#versions-lettre');
   cible.innerHTML = `<h3>Versions d'avant</h3>${versions.length
     ? versions.map(v => `<details class="repli"><summary>${echapper(v.date)}${v.libelle ? `, ${echapper(v.libelle)}` : ''}</summary>
-        <p class="version-lettre">${echapper(v.paragraphes.join('\n\n'))}</p>
-        <div class="actions ligne-actions"><button class="discret">Reprendre cette version</button></div></details>`).join('')
+        <div class="actions ligne-actions"><button class="discret">Reprendre cette version</button></div>
+        <p class="version-lettre">${echapper(v.paragraphes.join('\n\n'))}</p></details>`).join('')
     : '<p class="resume">Aucune autre version de cette lettre.</p>'}`;
   $$('button', cible).forEach((bouton, i) => {
     bouton.onclick = () => {
       const v = versions[i];
-      garderBrouillon(id, enregistree.empreinte, v.paragraphes);
-      afficherEditeur(id, enregistree, v.paragraphes,
-        `La version du ${v.date} est reprise ici. Enregistre-la pour qu'elle devienne ta lettre.`);
+      reprendre(v.paragraphes, `La version du ${v.date} est reprise ici. Enregistre-la pour qu'elle devienne ta lettre.`);
     };
   });
   cible.scrollIntoView({ block: 'start' });
@@ -1947,7 +1998,23 @@ function ajusterHauteur(zone) {
   fenetre.scrollTop = position;
 }
 
-function montrerMarqueurs(zones, cible = $('#marqueurs-lettre')) {
+function viserMarqueur(zone, m) {
+  zone.focus({ preventScroll: true });
+  zone.setSelectionRange(m.index, m.index + m[0].length);
+  zone.scrollIntoView({ block: 'center' });
+}
+
+// Le premier marqueur après le curseur de la zone touchée ; après le dernier, on reprend du haut.
+function passageSuivant(zones, touchee) {
+  const trouves = zones.flatMap((zone, rang) =>
+    [...zone.value.matchAll(MARQUEUR)].map(m => ({ zone, rang, m })));
+  const ici = zones.indexOf(touchee);
+  const suivant = trouves.find(({ rang, m }) =>
+    rang > ici || (rang === ici && m.index >= touchee.selectionEnd)) || trouves[0];
+  if (suivant) viserMarqueur(suivant.zone, suivant.m);
+}
+
+function montrerMarqueurs(zones, cible) {
   const trouves = zones.flatMap(zone => [...zone.value.matchAll(MARQUEUR)].map(m => ({ zone, m })));
   cible.innerHTML = trouves.length
     ? `<p class="resume">À compléter : touche un passage, puis tape par-dessus.</p>
@@ -1955,12 +2022,7 @@ function montrerMarqueurs(zones, cible = $('#marqueurs-lettre')) {
         echapper(m[1].replace(/\s*-\s*(A COMPLETER|À COMPLÉTER)\s*$/i, ''))}</button>`).join('')}</div>`
     : '';
   $$('button', cible).forEach((bouton, i) => {
-    bouton.onclick = () => {
-      const { zone, m } = trouves[i];
-      zone.focus({ preventScroll: true });
-      zone.setSelectionRange(m.index, m.index + m[0].length);
-      zone.scrollIntoView({ block: 'center' });
-    };
+    bouton.onclick = () => viserMarqueur(trouves[i].zone, trouves[i].m);
   });
 }
 
@@ -1983,7 +2045,7 @@ async function enregistrerLettre(id, bouton, depart, paragraphes) {
     message('Lettre enregistrée.');
   } catch (e) {
     if (e.code === 'lettre_changee') {
-      try { return await ouvrirEditeur(id, { depart, paragraphes }); } catch { /* dit plus bas */ }
+      try { return await ouvrirEditeur(id, { ...lireBrouillon(id), depart, paragraphes }); } catch { /* dit plus bas */ }
     }
     message(e.message, true);
     editeur.inert = false;
