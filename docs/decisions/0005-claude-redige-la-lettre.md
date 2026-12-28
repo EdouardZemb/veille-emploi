@@ -29,8 +29,10 @@ dans l'image.
 
 1. **Les faits viennent du CV, et de lui seul.** Une lettre type écrite pour convaincre dit
    volontiers un peu plus que le CV : elle donne la voix, jamais une preuve.
+   Par défaut, la lettre ne donne **aucun chiffre sur la personne** : un CV vieillit, et rien ne dit
+   que ses chiffres sont encore vrais. Le contrôle refuse un nombre que l'annonce ne porte pas.
 2. **Trois gardes, dans cet ordre.** Chaque paragraphe cite mot pour mot le passage du CV dont il est
-   tiré. Un contrôle sans modèle refuse un nombre, un sigle ou un nom absent du CV et de l'annonce,
+   tiré. Un contrôle sans modèle refuse un sigle ou un nom absent du CV et de l'annonce,
    la survente, et les `affirmations_refusees` de la configuration. Une seconde lecture par le modèle
    cherche ce que le CV ne prouve pas. Un brouillon refusé est repris une fois ; refusé encore, la
    lettre assemblée reste, et l'écran dit pourquoi.

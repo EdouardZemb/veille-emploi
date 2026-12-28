@@ -7,12 +7,12 @@ tes **documents** et ajuster tes **réglages**. Elle a trois onglets.
 | Onglet | Ce qu'on y fait |
 |--------|-----------------|
 | **À faire** | ce qui attend un geste, puis les offres à décider |
-| **Candidatures** | trois groupes : *Je postule* (« dossier prêt » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
+| **Candidatures** | trois groupes : *Je postule* (« dossier prêt », « dossier incomplet » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
 | **Plus** | six lignes : *Chercher une offre*, *Toutes les offres*, *Mes critères*, *Bilan*, *Documents* et *Réglages* (notifications, appareils connectés, seuil de notification, fréquence de collecte, état des sources) |
 
 « À faire » montre d'abord « À finir » : un entretien à venir, une relance due
 ou un contact à reprendre, un entretien sans nouvelles, un dossier prêt à
-envoyer, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
+envoyer, un dossier incomplet, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
 du seuil, dix d'abord, puis dix de plus à chaque « Voir la suite », avec des liens vers les autres et vers celles sous le seuil. Puis
 « Plus tard », replié. Une offre remise à plus tard revient sept jours après,
 en tête d'« À voir » et quel que soit son score ; « Changer la date » choisit un
@@ -72,7 +72,8 @@ d'entrée (`/?filtre=…`) ne vaut qu'au premier chargement, l'adresse redevenan
 Sans réseau, ou quand le serveur ne répond pas, un bandeau le dit sous les
 onglets, avec « Réessayer ». Ce que l'écran montrait y reste ; un écran resté
 vide dit ce qui n'a pas pu se charger. Tout se recharge seul au retour du
-réseau, ou quand l'application revient au premier plan. Une lecture sans
+réseau, ou quand l'application revient au premier plan, la fiche qu'une
+notification n'a pas pu ouvrir comprise. Une lecture sans
 réponse au bout de 20 secondes compte pour une panne. Un geste (« Plus tard »,
 « Je postule ») qui n'est pas parti le dit dans un message, et son bouton
 revient : il se touche de nouveau. Il n'y a aucun cache hors ligne : la console

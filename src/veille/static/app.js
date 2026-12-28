@@ -702,6 +702,11 @@ const GESTES = {
   a_traiter: 'Remise à plus tard.',
   ecartee: 'Offre écartée.',
   candidature_envoyee: 'Notée comme envoyée.',
+  reponse_recue: "Réponse d'attente notée.",
+  entretien: 'Entretien noté.',
+  refus: 'Refus noté.',
+  accepte: 'Acceptation notée.',
+  nouveau: 'De retour dans « À voir ».',
 };
 
 async function changerStatut(id, statut, motif, canal, dates = {}) {
@@ -759,6 +764,15 @@ function datesChangees(formulaire) {
   return dates;
 }
 
+// Un refus se dit dans le panneau, sous les champs qu'il vise, et remplace le précédent. En bas
+// de l'écran, il serait loin du champ ; si le panneau n'est plus là, il y va quand même.
+function refuserDates(formulaire, texte) {
+  if (!formulaire.isConnected || !$('#fenetre').open) return message(texte, true);
+  const refus = $('.refus', formulaire);
+  refus.textContent = texte;
+  refus.scrollIntoView({ block: 'nearest' });
+}
+
 // Un panneau de dates : ses champs, son bouton, et ce qu'il écrit. `ecrire` reçoit les dates
 // changées. Un refus laisse le panneau ouvert, avec ce qu'on y a mis ; écrit, il rend la fiche.
 // `sansDate`, s'il est donné, écrit sans rien lire.
@@ -768,16 +782,18 @@ function ouvrirPanneauDates(id, { titre, intro, champs, ecrire, sansDate = null 
     <p class="resume">${intro}</p>
     <form class="panneau-dates" novalidate>
       ${champs}
+      <p class="refus" role="alert"></p>
       <div class="actions"><button type="submit">Enregistrer</button>
         ${sansDate ? '<button type="button" class="discret" data-sans-date>Pas encore de date</button>' : ''}</div>
     </form>`;
   ouvrirFenetre();
   const formulaire = $('#fenetre-contenu .panneau-dates');
   const envoyer = (bouton, geste) => gesteNeuf(bouton, async () => {
+    $('.refus', formulaire).textContent = '';
     await geste();
     // Fermée, ou passée à autre chose pendant l'envoi, la fenêtre ne se reprend pas.
     if (formulaire.isConnected && $('#fenetre').open) await rouvrirFiche(id);
-  });
+  }, texte => refuserDates(formulaire, texte));
   formulaire.onsubmit = ev => {
     ev.preventDefault();
     envoyer($('[type="submit"]', formulaire), () => ecrire(datesChangees(formulaire)));
@@ -866,8 +882,10 @@ function demanderCanal(id) {
     <form class="panneau-dates" novalidate>
       ${champDate('date_candidature', 'Envoyée le', dansNJours(0))}
       ${champDate('date_relance_due', 'Relancer le', dansNJours(10))}
+      <p class="refus" role="alert"></p>
     </form>
-    <p class="resume">Par quel canal ? C'est ce qui permettra de savoir lesquels répondent.</p>
+    <p class="resume">Par quel canal ? <strong>Toucher un canal enregistre l'envoi</strong>, avec ces
+      dates. C'est ce qui permettra de savoir lesquels répondent.</p>
     <div class="actions">
       ${['site employeur', 'LinkedIn', 'mail direct', 'cabinet', 'cooptation', 'autre']
         .map(c => `<button class="discret" data-canal="${c}">${c}</button>`).join('')}
@@ -887,12 +905,13 @@ function demanderCanal(id) {
   canaux.forEach(b => {
     b.onclick = async () => {
       eteindre(true);
+      $('.refus', formulaire).textContent = '';
       try {
         await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal, datesChangees(formulaire));
         if (formulaire.isConnected) $('#fenetre').close();
       } catch (e) {
         eteindre(false);
-        message(e.message, true);
+        refuserDates(formulaire, e.message);
       }
     };
   });
@@ -1002,6 +1021,7 @@ const RAISONS = {
   apres_entretien: "Sans nouvelles depuis l'entretien",
   entretien_a_dater: "Date d'entretien à noter",
   a_envoyer: 'Dossier prêt à envoyer',
+  a_completer: 'Dossier incomplet',
   a_preparer: 'Dossier à préparer',
 };
 
@@ -1089,10 +1109,10 @@ function relanceAttendue(o) {
 }
 
 // Un geste neuf ne part qu'une fois : son bouton se désactive avant toute attente, et ne
-// revient qu'en cas d'échec. Un succès recharge la vue, qui remplace le bouton.
-function gesteNeuf(bouton, geste) {
+// revient qu'en cas d'échec, que dit `refuser`. Un succès recharge la vue, qui remplace le bouton.
+function gesteNeuf(bouton, geste, refuser = texte => message(texte, true)) {
   bouton.disabled = true;
-  geste().catch(e => { bouton.disabled = false; message(e.message, true); });
+  geste().catch(e => { bouton.disabled = false; refuser(e.message); });
 }
 
 // L'entretien à venir se dit avec son jour : c'est ce qu'on vient y lire.
@@ -1242,19 +1262,21 @@ function brancherPiedDeLaFile(cible, d) {
 // touchée pendant que les motifs fréquents arrivent.
 function demanderNon(id, titre) {
   $('#fenetre-contenu').innerHTML = `
-    <h2>Pourquoi non ?</h2>
+    <h2 tabindex="-1" autofocus>Pourquoi non ?</h2>
     <p class="titre-panneau">${echapper(titre)}</p>
     <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.
       Toucher un motif déjà donné écarte l'offre.</p>
-    <div class="motifs" data-pour="${Number(id)}"></div>
+    <div class="motifs"></div>
     <textarea id="motif-non" aria-label="Le motif" placeholder="Ou écris-le : trop junior, stack sans rapport…"></textarea>
     <div class="actions">
       <button id="btn-ecarter-non">Écarter</button>
       <button class="discret" id="btn-plus-en-ligne">N'est plus en ligne</button>
-      <button class="discret" id="btn-annuler-non">Annuler</button>
     </div>`;
   const fenetre = $('#fenetre');
   ouvrirFenetre();
+  // Le titre prend le curseur, ouvert depuis la file (`autofocus`) comme depuis la fiche : dans le
+  // champ, il ferait monter le clavier du téléphone alors qu'un motif touché suffit.
+  $('#fenetre-contenu h2').focus();
   // Un seul geste à la fois, quel que soit le bouton : deux touchés de suite écriraient tous les
   // deux. Sa fin ne ferme que ce panneau : un autre a pu prendre sa place entre-temps.
   const panneau = $('#fenetre-contenu .motifs');
@@ -1270,8 +1292,7 @@ function demanderNon(id, titre) {
     });
   };
   const ecarter = (bouton, motif) => unSeul(bouton, () => changerStatut(id, 'ecartee', motif));
-  remplirMotifs(id, ecarter);
-  $('#btn-annuler-non').onclick = () => fenetre.close();
+  remplirMotifs(panneau, ecarter);
   $('#btn-ecarter-non').onclick = ev => {
     const motif = $('#motif-non').value.trim();
     if (!motif) { message('Un motif est nécessaire.', true); return; }
@@ -1280,18 +1301,17 @@ function demanderNon(id, titre) {
   $('#btn-plus-en-ligne').onclick = ev => unSeul(ev.currentTarget, () => constater(id, false));
 }
 
-// Les motifs fréquents ne vont qu'au panneau de leur offre, s'il est encore affiché : un
-// « Non » touché entre-temps sur une autre offre a pris sa place. Ils arrivent après le panneau et
+// Les motifs fréquents ne vont qu'au panneau qui les a demandés, s'il est encore affiché : un
+// « Non » touché entre-temps, même sur la même offre, a pris sa place, avec son propre verrou. Ils arrivent après le panneau et
 // le décalent : ils restent éteints un instant, sans quoi un toucher qui visait le champ écarterait
 // l'offre avec un motif au hasard.
 const DELAI_DES_MOTIFS_MS = 600;
 
-async function remplirMotifs(id, ecarter) {
+async function remplirMotifs(zone, ecarter) {
   let motifs;
   try { motifs = (await api('/api/motifs?limite=6')).motifs || []; }
   catch (e) { return; /* sans les motifs fréquents, le champ libre suffit */ }
-  const zone = $(`#fenetre-contenu .motifs[data-pour="${Number(id)}"]`);
-  if (!zone || !$('#fenetre').open) return;
+  if (!zone.isConnected || !$('#fenetre').open) return;
   zone.innerHTML = motifs.map(m =>
     `<button class="discret" data-motif="${echapper(m)}" disabled>${echapper(m)}</button>`).join('');
   const boutons = $$('[data-motif]', zone);
@@ -1358,7 +1378,7 @@ function actionsDeFiche(o) {
           <button class="discret" data-action="envoyee">Je l'ai envoyée</button>`;
       }
       return `<button data-action="envoyee">Je l'ai envoyée</button>
-        <button class="discret" data-action="preparer">Dossier prêt ›</button>`;
+        <button class="discret" data-action="preparer">${o.dossier_incomplet ? 'Dossier incomplet' : 'Dossier prêt'} ›</button>`;
     case 'envoyee':
       return `<button data-action="relance">Mot de relance</button>
         ${boutonsReponse([...(o.statut === 'reponse_recue' ? [] : [['reponse_recue', "Réponse d'attente"]]),
@@ -1405,19 +1425,29 @@ function blocAnnonce(o) {
 }
 
 // La fenêtre ouverte, et elle seule, dit si le texte dépasse. `deplie` : il l'était déjà, avant un
-// geste qui rouvre la même fiche.
+// geste qui rouvre la même fiche. Tourner le téléphone recoupe le texte : il se remesure.
 function brancherAnnonce(deplie) {
   const texte = $('#fenetre-contenu .texte-annonce');
-  if (!texte || texte.scrollHeight <= texte.clientHeight) return;
+  if (!texte) return;
   const bouton = $('#fenetre-contenu .lire-suite');
   const poser = ouvert => {
     texte.classList.toggle('deplie', ouvert);
     bouton.setAttribute('aria-expanded', String(ouvert));
     bouton.textContent = ouvert ? 'Replier' : 'Lire la suite';
   };
-  bouton.hidden = false;
-  bouton.onclick = () => poser(!texte.classList.contains('deplie'));
-  poser(deplie);
+  // Déplié, le texte ne dépasse plus : le bouton reste, pour le replier.
+  const mesurer = () => {
+    if (!texte.classList.contains('deplie')) bouton.hidden = texte.scrollHeight <= texte.clientHeight;
+  };
+  bouton.onclick = () => {
+    poser(!texte.classList.contains('deplie'));
+    // Replié après une rotation, il peut tenir en entier : sa taille ne change pas, rien d'autre
+    // ne le remesurerait.
+    mesurer();
+  };
+  mesurer();
+  if (deplie && !bouton.hidden) poser(true);
+  new ResizeObserver(mesurer).observe(texte);
 }
 
 function contenuFiche(o) {
@@ -1463,12 +1493,15 @@ function contenuFiche(o) {
   </div>`;
 }
 
-// `siLibre` : la fiche d'une notification ne prend pas la place d'une fenêtre ouverte pendant
-// qu'elle se chargeait.
-async function ouvrirFiche(id, { siLibre = false } = {}) {
+// `demande` : la fiche d'une notification (`ouvrirOffreDemandee`). Elle ne s'ouvre ni si on est
+// passé à autre chose pendant qu'elle se chargeait, ni à la place d'une fenêtre ouverte.
+async function ouvrirFiche(id, { demande = null } = {}) {
   const o = await api(`/api/offres/${id}`);
   const fenetre = $('#fenetre');
-  if (siLibre && fenetre.open) return;
+  if (demande && demande !== offreEnAttente) return;
+  // Une fiche lue, quelle qu'elle soit : l'offre d'une notification n'est plus à ouvrir.
+  offreEnAttente = null;
+  if (demande && fenetre.open) return;
   const contenu = $('#fenetre-contenu');
   // Rouverte sur la même offre, après un geste, elle garde ouverts les volets qu'on avait ouverts.
   const avant = fenetre.open ? $('.fiche', contenu) : null;
@@ -1736,9 +1769,12 @@ function afficherDossierPret(id, r) {
   // sans la retouche qu'on croit faite.
   const enAttente = d.lettre && lireBrouillon(id);
   montrerEtape(`${enAttente ? `<p class="avert grave">${RETOUCHE_EN_ATTENTE}</p>` : ''}${avertissementsEtape(r)}
-    <h2>Dossier prêt</h2>
+    <h2>${d.incomplet ? 'Dossier incomplet' : 'Dossier prêt'}</h2>
     ${provisoire}
     <div id="zone-redaction" aria-live="polite"></div>
+    ${d.langue_a_choisir ? `<p class="resume">Le paquet n'a pas de lettre, et l'annonce ne dit pas
+      s'il la faut en français ou en anglais. Choisis : la lettre et les pièces se refont dans
+      cette langue. ${d.lettre ? remplace : ''}</p>${boutonsLangue()}` : ''}
     ${adressee}
     ${reference}
     ${d.lettre ? `<details class="repli" id="volet-lettre"><summary>Lire la lettre</summary>
@@ -1757,6 +1793,8 @@ function afficherDossierPret(id, r) {
     <div id="zone-destinataire"></div>
     <div id="zone-affinement"></div>`);
   brancherLecture(id);
+  const refaireEnLangue = bouton => preparerCandidature(id, bouton, { regenerer: true });
+  brancherLangue(id, refaireEnLangue);
   $('#btn-envoyee-pret').onclick = () => demanderCanal(id);
   suivreRedaction(id);
   const modifier = $('#btn-modifier-lettre');
@@ -1772,7 +1810,10 @@ function afficherDossierPret(id, r) {
       <p class="resume menu">La lettre et les pièces se refont d'après l'offre et ton kit
         d'aujourd'hui. ${remplace}</p>
       <div class="actions"><button class="discret" id="btn-regenerer-oui">Régénérer maintenant</button></div>
+      ${d.langue_choisie ? `<p class="resume menu">Tu as choisi la langue de cette offre. Régénérer
+        dans l'autre :</p>${boutonsLangue(d.langue_choisie)}` : ''}
     </div>`;
+    brancherLangue(id, refaireEnLangue);
     const oui = $('#btn-regenerer-oui');
     oui.onclick = () => preparerCandidature(id, oui, { regenerer: true });
   };
@@ -2147,8 +2188,10 @@ const GROUPES_CANDIDATURES = ['je_postule', 'envoyee', 'entretien'];
 
 function ligneCandidature(o, groupe) {
   let repere = '';
-  if (groupe === 'je_postule') repere = o.dossier ? 'dossier prêt' : 'à préparer';
-  else if (relanceAttendue(o)) repere = `relance le ${jourLisible(o.date_relance_due)}`;
+  if (groupe === 'je_postule') {
+    if (!o.dossier) repere = 'à préparer';
+    else repere = o.dossier_incomplet ? 'dossier incomplet' : 'dossier prêt';
+  } else if (relanceAttendue(o)) repere = `relance le ${jourLisible(o.date_relance_due)}`;
   else if (o.statut === 'reponse_recue') {
     repere = `réponse d'attente${o.date_reprise ? `, reprendre contact le ${jourLisible(o.date_reprise)}` : ''}`;
   } else if (groupe === 'entretien') {
@@ -2265,7 +2308,7 @@ function blocTexteComplet(id, o, enr) {
 
   return `
     <h3>Texte complet de l'annonce</h3>
-    <p class="resume">${o.donnees_partielles
+    <p class="resume">${o.extrait
       ? 'Cette offre n\'a qu\'un <b>extrait</b> : les critères éliminatoires n\'ont pas pu s\'appliquer.'
       : 'Le texte complet est disponible.'}</p>
     ${action}
@@ -2818,6 +2861,8 @@ function brancherAffinement(id) {
         $('#btn-appliquer-affine').onclick = async () => {
           await api(`/api/offres/${id}/affiner/appliquer`, { method: 'POST' });
           message('Version affinée appliquée — la version assemblée est conservée.');
+          // Une lettre qui n'était que le squelette ne l'est plus : la file le dit aussi.
+          rafraichir();
         };
         $('#btn-revenir-assemble').onclick = async () => {
           try {
@@ -3110,16 +3155,20 @@ function boutonsLangue(sauf = '') {
 }
 
 function brancherLangue(id, apres) {
-  $$('.choix-langue [data-langue]').forEach(b => {
+  const boutons = $$('.choix-langue [data-langue]');
+  // Une seule langue à la fois : l'autre, touchée pendant la génération, s'enregistrerait sans
+  // que la lettre la suive.
+  const eteindre = eteints => boutons.forEach(b => { b.disabled = eteints; });
+  boutons.forEach(b => {
     b.onclick = async () => {
-      b.disabled = true;
+      eteindre(true);
       try {
         await api(`/api/offres/${Number(id)}`, {
           method: 'POST', body: JSON.stringify({ langue_choisie: b.dataset.langue }),
         });
         await apres(b);
       } catch (e) { message(e.message, true); }
-      finally { b.disabled = false; }
+      finally { eteindre(false); }
     };
   });
 }
@@ -3195,7 +3244,30 @@ const CHARGEURS = {
 function rafraichir() {
   // Les lectures d'un écran quitté ne se referont pas : seules celles-ci disent la panne.
   lecturesEnPanne.clear();
+  offreEnAttente = null;
   return Promise.all([compterPastilles(), (CHARGEURS[vueCourante] || chargerOffres)()]);
+}
+
+// L'offre d'une notification, tant que sa fiche n'est pas lue : l'adresse ne la porte plus. Une panne
+// la laisse attendre la reprise. Elle s'oublie dès que l'écran se recharge pour autre chose, ou
+// qu'une autre fiche s'ouvre : chaque lecture a sa demande, et celle qui n'est plus la dernière,
+// réussie ou non, ne fait plus rien.
+let offreEnAttente = null;
+
+async function ouvrirOffreDemandee(id) {
+  const demande = { id };
+  offreEnAttente = demande;
+  try {
+    await ouvrirFiche(id, { demande });
+  } catch (e) {
+    if (!(e instanceof ConsoleInjoignable) && demande === offreEnAttente) offreEnAttente = null;
+    message(e.message, true);
+  }
+}
+
+function reprendre() {
+  const attendue = offreEnAttente;
+  return Promise.all([rafraichir(), attendue && ouvrirOffreDemandee(attendue.id)]);
 }
 
 // « Réessayer », dans le bandeau de la panne ou dans un écran resté vide. Éteint pendant l'essai.
@@ -3203,13 +3275,13 @@ document.addEventListener('click', async ev => {
   const bouton = ev.target.closest('[data-reprendre]');
   if (!bouton) return;
   bouton.disabled = true;
-  try { await rafraichir(); } finally { bouton.disabled = false; }
+  try { await reprendre(); } finally { bouton.disabled = false; }
 });
 
 // Le réseau revenu, ou la console rouverte après une panne : l'écran se recharge seul. Sans
 // panne, rien ne bouge.
 function reprendreApresPanne() {
-  if (lecturesEnPanne.size && !document.hidden) rafraichir();
+  if (lecturesEnPanne.size && !document.hidden) reprendre();
 }
 window.addEventListener('online', reprendreApresPanne);
 document.addEventListener('visibilitychange', reprendreApresPanne);
@@ -3668,6 +3740,6 @@ if (entreeChargee && entreeChargee.vue) {
   atoutFiltre = atoutDemande;
   afficherVue(etatDemande || atoutDemande ? 'offres' : 'a-faire');
   if (Number.isInteger(offreDemandee) && offreDemandee > 0) {
-    ouvrirFiche(offreDemandee, { siLibre: true }).catch(e => message(e.message, true));
+    ouvrirOffreDemandee(offreDemandee);
   }
 }

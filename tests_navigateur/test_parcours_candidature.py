@@ -144,7 +144,7 @@ def parcours(serveur):
 
 
 @pytest.fixture(scope="module")
-def fiches(parcours, tmp_path_factory):
+def fiches(parcours):
     """Une offre inventée par entrée de `FICHES`, créée après celles de la file. Celles de
     `AVEC_DOSSIER` ont un dossier : un dossier temporaire (décision 7 du lot 1) ; « destinataire »
     a les quatre champs du destinataire."""
@@ -176,11 +176,27 @@ def fiches(parcours, tmp_path_factory):
     for cle, statut in FICHES.items():
         db.changer_statut(ids[cle], statut, motif=MOTIF if statut == "ecartee" else None)
     for cle in AVEC_DOSSIER:
-        db.maj_champs(ids[cle], dossier_chemin=str(tmp_path_factory.mktemp(f"dossier-{cle}")))
+        db.maj_champs(ids[cle], dossier_chemin=_dossier_complet(f"dossier-{cle}"))
     db.maj_champs(ids["destinataire"], **DESTINATAIRE)
     db.maj_champs(ids["reponse"], date_relance_due=(date.today() + timedelta(days=3)).isoformat())
     db.changer_statut(ids["refus"], "refus")
     return ids
+
+
+def _dossier_complet(nom: str) -> str:
+    """Un dossier sur le disque, dont le paquet a un CV et une lettre ; rend son chemin."""
+    import zipfile
+
+    from veille import dossier, rendu
+
+    repertoire = dossier.CHEMIN_DOSSIERS / nom
+    repertoire.mkdir(parents=True, exist_ok=True)
+    prefixe = rendu.prefixe()
+    with zipfile.ZipFile(repertoire / f"{prefixe}-candidature.zip", "w") as paquet:
+        for piece in ("cv.fr.pdf", f"{prefixe}-Lettre-de-motivation.pdf"):
+            (repertoire / piece).write_bytes(b"%PDF-1.4 piece inventee")
+            paquet.writestr(rendu.nom_pour_envoi(piece), b"%PDF-1.4 piece inventee")
+    return str(repertoire)
 
 
 def _inventer(titres: list[str], chemin: str, statut: str, source: str = SOURCE) -> list[int]:
@@ -458,6 +474,40 @@ def test_la_fiche_dit_quand_l_annonce_est_incomplete(telephone, parcours, situee
     expect(telephone.locator("#texte-annonce")).to_be_visible()
 
 
+def test_l_ecran_du_texte_dit_l_extrait_comme_la_fiche(telephone, parcours, situee):
+    """Le long texte d'une alerte mail n'est pas marqué partiel en base : c'est pourtant un extrait."""
+    _dater(situee, donnees_partielles=0, source="mail:indeed", description="Une ligne inventée.\n" * 40)
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, situee).locator('[data-action="fiche"]').click()
+    annonce = telephone.locator("#fenetre .annonce")
+    expect(annonce).to_contain_text("Ce n'est qu'un extrait")
+    annonce.get_by_role("button", name="Compléter le texte ›").click()
+    expect(telephone.locator("#fenetre")).to_contain_text("Cette offre n'a qu'un extrait")
+    expect(telephone.locator("#fenetre")).not_to_contain_text("Le texte complet est disponible")
+
+
+def test_l_annonce_coupee_par_une_rotation_se_deplie(telephone, parcours, situee):
+    """Le texte tient en paysage ; en portrait il dépasse, et « Lire la suite » paraît."""
+    _dater(situee, donnees_partielles=0, source="arbeitnow",
+           description="Un texte inventé qui tient sur quelques lignes larges. " * 9)
+    telephone.set_viewport_size({"width": 915, "height": 412})
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, situee).locator('[data-action="fiche"]').click()
+    suite = telephone.locator("#fenetre .lire-suite")
+    expect(telephone.locator("#fenetre .texte-annonce")).to_be_visible()
+    expect(suite).to_be_hidden()
+    telephone.set_viewport_size({"width": 412, "height": 915})
+    expect(suite).to_be_visible()
+    suite.click()
+    expect(suite).to_have_text("Replier")
+    telephone.set_viewport_size({"width": 915, "height": 412})
+    telephone.wait_for_timeout(100)
+    # Déplié, il garde de quoi se replier ; replié, il tient de nouveau : rien à lire de plus.
+    expect(suite).to_be_visible()
+    suite.click()
+    expect(suite).to_be_hidden()
+
+
 def test_plus_tard_ne_compte_qu_une_fois(telephone, parcours):
     """Un double toucher : un seul changement de statut, une seule ligne d'historique."""
     from veille import db
@@ -555,7 +605,7 @@ def test_un_seul_geste_a_la_fois_dans_non(telephone, parcours, deux_gestes):
     fenetre.get_by_role("button", name="motif inventé deux").click()
     fenetre.get_by_role("button", name="N'est plus en ligne").click()
     _attendre(telephone, statuts)
-    fenetre.get_by_role("button", name="Annuler").click()
+    fenetre.get_by_role("button", name="Fermer").click()
     _carte(telephone, seconde).locator('[data-action="non"]').click()
     fenetre.locator("textarea").fill("motif en cours de frappe")
     assert statuts[0].request.post_data_json["motif"] == "motif inventé un"
@@ -565,6 +615,51 @@ def test_un_seul_geste_a_la_fois_dans_non(telephone, parcours, deux_gestes):
     expect(fenetre.locator("textarea")).to_have_value("motif en cours de frappe")
     expect(fenetre).to_be_visible()
     assert (len(statuts), len(constats)) == (1, 0)
+
+
+@pytest.mark.parametrize("depuis_la_fiche", [False, True], ids=["file", "fiche"])
+def test_non_n_ouvre_pas_le_clavier(telephone, parcours, situee, depuis_la_fiche):
+    """Un motif touché suffit : le curseur va au titre, pas au champ. Une seule sortie, « Fermer »."""
+    _ouvrir(telephone, parcours["url"])
+    # Le focus passé par le champ, même un instant, ferait monter le clavier.
+    telephone.evaluate("""() => { window.champs = 0; document.addEventListener('focusin',
+        ev => { if (ev.target.matches('textarea')) window.champs += 1; }, true); }""")
+    zone = _carte(telephone, situee)
+    if depuis_la_fiche:
+        zone.locator('[data-action="fiche"]').click()
+        zone = telephone.locator("#fenetre .fiche")
+    zone.locator('[data-action="non"]').click()
+    fenetre = telephone.locator("#fenetre")
+    expect(fenetre.get_by_role("heading", name="Pourquoi non ?")).to_be_focused()
+    assert telephone.evaluate("window.champs") == 0
+    expect(fenetre.get_by_role("button", name="Annuler")).to_have_count(0)
+    fenetre.get_by_role("button", name="Fermer").click()
+    expect(fenetre).to_be_hidden()
+
+
+def test_non_rouvert_sur_la_meme_offre_n_ecarte_qu_une_fois(telephone, parcours, situee):
+    """« Non », « Fermer », « Non » : les motifs demandés par le premier panneau, arrivés dans le
+    second, y poseraient le geste du premier, hors du verrou du second."""
+    motifs = _retenir(telephone, "**/api/motifs*")
+    statuts = _retenir(telephone, "**/statut")
+    _ouvrir(telephone, parcours["url"])
+    non = _carte(telephone, situee).locator('[data-action="non"]')
+    fenetre = telephone.locator("#fenetre")
+    non.click()
+    _attendre(telephone, motifs)
+    fenetre.get_by_role("button", name="Fermer").click()
+    non.click()
+    _attendre(telephone, motifs, 2)
+    with telephone.expect_response("**/api/motifs*"):
+        motifs[0].fulfill(json={"motifs": ["motif du premier panneau"]})
+    telephone.wait_for_timeout(100)
+    expect(fenetre.locator("[data-motif]")).to_have_count(0)
+    motifs[1].fulfill(json={"motifs": ["motif du second panneau", "motif inventé de trop"]})
+    fenetre.get_by_role("button", name="motif du second panneau").click()
+    fenetre.get_by_role("button", name="motif inventé de trop").click()
+    _attendre(telephone, statuts)
+    telephone.wait_for_timeout(100)
+    assert [r.request.post_data_json["motif"] for r in statuts] == ["motif du second panneau"]
 
 
 def test_les_motifs_arrives_apres_coup_n_ecartent_pas_aussitot(telephone, parcours, situee):
@@ -714,7 +809,7 @@ def test_non_nomme_l_offre_et_ecarte_la_bonne(telephone, parcours, deux_non):
 
 
 def test_le_panneau_non_se_touche_du_doigt(telephone, parcours):
-    """Les motifs fréquents, « Écarter », « N'est plus en ligne », « Annuler » et « Fermer »."""
+    """Les motifs fréquents, « Écarter », « N'est plus en ligne » et « Fermer »."""
     _ouvrir(telephone, parcours["url"])
     _carte(telephone, parcours["temoin"]).locator('[data-action="non"]').click()
     fenetre = telephone.locator("#fenetre")
@@ -723,11 +818,11 @@ def test_le_panneau_non_se_touche_du_doigt(telephone, parcours):
     mesures = fenetre.locator("button").evaluate_all(
         "bs => bs.map(b => [b.textContent.trim(), b.getBoundingClientRect().height])")
     textes = [texte for texte, _ in mesures]
-    for attendu in (MOTIF, "Écarter", "N'est plus en ligne", "Annuler", "Fermer"):
+    for attendu in (MOTIF, "Écarter", "N'est plus en ligne", "Fermer"):
         assert attendu in textes
     for texte, hauteur in mesures:
         assert hauteur >= DOIGT, (texte, hauteur)
-    fenetre.get_by_role("button", name="Annuler").click()
+    fenetre.get_by_role("button", name="Fermer").click()
     expect(fenetre).to_be_hidden()
 
 
@@ -1144,7 +1239,8 @@ _MEME = object()
 
 
 def _dossier(pieces: list[dict] = PIECES, archive: bool = True, lettre=_MEME,
-             en_rouge: bool = False, lisible: bool = False, **destinataire) -> dict:
+             en_rouge: bool = False, lisible: bool = False, incomplet: bool = False,
+             langue: bool = False, choisie: str = "", **destinataire) -> dict:
     """Le `dossier` d'une étape `pret`, tel que `preparation.dossier_pret` le rend
     (`test_le_dossier_simule_a_les_cles_du_vrai`). `destinataire` est celui de la base ;
     `lettre`, celui de la note de la lettre : par défaut le même, comme après une génération,
@@ -1156,6 +1252,7 @@ def _dossier(pieces: list[dict] = PIECES, archive: bool = True, lettre=_MEME,
             "destinataire": base,
             "destinataire_lettre": dict(base) if lettre is _MEME else lettre,
             "destinataire_en_rouge": en_rouge, "lettre": lisible, "retouchee": False,
+            "incomplet": incomplet, "langue_a_choisir": langue, "langue_choisie": choisie,
             "avertissements": []}
 
 
@@ -1206,7 +1303,7 @@ def _simuler_preparation(page, offre_id: int, reponses: list[dict]) -> list[dict
     prend, et sur `pret`, le dossier d'une offre qui n'en a pas (une régénération change son
     chemin, que l'écran ne lit pas). Un appel de trop reçoit une erreur 500, que la console du
     navigateur signale : la fixture `telephone` le refuse."""
-    from veille import db, dossier
+    from veille import db
     from veille.preparation import STATUTS_A_PRENDRE
 
     corps: list[dict] = []
@@ -1222,8 +1319,7 @@ def _simuler_preparation(page, offre_id: int, reponses: list[dict]) -> list[dict
         if offre["statut"] in STATUTS_A_PRENDRE:
             db.changer_statut(offre_id, "interessante")
         if reponse["etape"] == "pret" and not offre["dossier_chemin"]:
-            db.maj_champs(offre_id, dossier_chemin=str(
-                dossier.CHEMIN_DOSSIERS / reponse["dossier"]["nom"]))
+            db.maj_champs(offre_id, dossier_chemin=_dossier_complet(reponse["dossier"]["nom"]))
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps(reponse, ensure_ascii=False))
 

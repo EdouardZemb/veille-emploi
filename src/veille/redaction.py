@@ -9,7 +9,8 @@ LES FAITS VIENNENT DU CV, ET DE LUI SEUL. Les lettres types donnent la voix, pas
 lettre écrite pour convaincre dit volontiers un peu plus que le CV. Une lettre qui prête
 à quelqu'un ce qu'il n'a pas se retourne contre lui en entretien. Trois gardes, dans cet ordre :
   1. chaque paragraphe cite, mot pour mot, les passages du CV dont il est tiré, et un passage
-     introuvable refuse le brouillon ;
+     introuvable refuse le brouillon. Le texte, lui, ne donne aucun chiffre sur la personne : le
+     CV n'est daté nulle part, et rien ne dit que ses chiffres sont encore vrais ;
   2. `controler` cherche les nombres, les sigles et les noms que ni le CV ni l'annonce ne
      portent, la survente et les affirmations que la configuration interdit : sans modèle, donc
      sans indulgence ;
@@ -172,8 +173,10 @@ Ce qui fait une bonne lettre ici :
 personne fait déjà qui y répond. Pas de généralité sur l'entreprise, et jamais d'ouverture sur ce \
 qui manque.
 - Deux ou trois paragraphes prennent chacun une demande importante de l'annonce, et y répondent par \
-ce que la personne a fait : le contexte, son geste, le résultat quand le CV le donne. Deux preuves \
-précises valent mieux que six outils énumérés.
+ce que la personne a fait : le contexte, son geste, le résultat. Deux preuves précises valent mieux \
+que six outils énumérés.
+- Aucun chiffre sur la personne, ni en chiffres ni en lettres : ni quantité, ni durée, ni date. Un \
+CV vieillit, et ses chiffres avec lui. Dis ce qu'elle a fait et ce que cela a changé.
 - Une exigence centrale de l'annonce que le CV ne montre pas se dit en une phrase ou deux, après \
 les atouts, sans excuse. Une exigence secondaire se tait, et va dans `manques`.
 - Le dernier paragraphe dit le lieu et la disponibilité, si le CV les donne, et propose un échange.
@@ -189,7 +192,7 @@ signature : la console les pose autour de ton texte.
 
 Les faits :
 - Tout ce que la lettre dit de la personne vient du CV. Ni expérience, ni outil, ni certification, \
-ni chiffre, ni durée, ni responsabilité qu'il ne dit pas, et rien de déduit : « a participé à » ne \
+ni responsabilité qu'il ne dit pas, et rien de déduit : « a participé à » ne \
 devient pas « a mené ».
 - Les lettres types ne servent qu'à la voix : le registre, le vocabulaire, la longueur des phrases. \
 Elles ne prouvent rien, et certaines disent plus que le CV. N'en reprends aucun fait qu'il ne porte pas.
@@ -301,6 +304,14 @@ def appeler(consigne: str, demande: str, forme: type[BaseModel], effort: str) ->
 
 _MOT = re.compile(r"[^\W_]+(?:[+#]+)?")
 _FIN_DE_PHRASE = re.compile(r"[.!?:;…]\s*[«\"“(]*\s*$")
+# Les nombres écrits en lettres. « Deux » et « two » servent trop à la phrase pour y compter.
+_EN_LETTRES = frozenset(normaliser(m).strip() for m in (
+    "trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize vingt trente "
+    "quarante cinquante soixante cent cents mille million millions dizaine dizaines douzaine vingtaine "
+    "trentaine centaine centaines milliers "
+    "three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred "
+    "hundreds thousand thousands million millions dozen dozens").split())
 _NOMBRE = re.compile(r"\d+(?:[   .,]\d+)*")
 
 
@@ -379,6 +390,11 @@ def controler(brouillon: Brouillon, faits: list[Piece], offre: Mapping[str, Any]
     nombres_kit, nombres_annonce = _nombres(kit), _nombres(annonce)
     trouves = [(n, n in nombres_kit, n in nombres_annonce) for n in sorted(_nombres(texte))]
     trouves += [(m, _connu(m, dans_kit), _connu(m, dans_annonce)) for m in dict.fromkeys(_noms(texte))]
+    # Le CV ne justifie pas un nombre : seule l'annonce le peut, pour parler du poste.
+    chiffres = [n for n in sorted(_nombres(texte)) if n not in nombres_annonce]
+    chiffres += sorted((_mots(texte) & _EN_LETTRES) - dans_annonce)
+    if chiffres:
+        c.refus.append(f"chiffre sur toi, à dire sans chiffre : {', '.join(chiffres)}")
     inventes = [t for t, kit_, annonce_ in trouves if not kit_ and not annonce_]
     if inventes:
         c.refus.append(f"ni dans ton CV ni dans l'annonce : {', '.join(inventes)}")

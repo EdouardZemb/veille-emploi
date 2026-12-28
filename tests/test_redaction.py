@@ -89,14 +89,21 @@ def test_un_brouillon_sans_aucune_source_refuse():
 
 
 @pytest.mark.parametrize("phrase, attendu", [
-    ("J'ai écrit 1200 vérifications. ", "1200"),
-    ("J'ai encadré 8 personnes. ", "8"),
-    ("J'y travaille depuis 2019. ", "2019"),
     ("Je pratique aussi Selenium. ", "Selenium"),
     ("Je connais la norme GxP. ", "GxP"),
 ])
-def test_un_nombre_ou_un_nom_absent_partout_refuse(phrase, attendu):
+def test_un_nom_absent_partout_refuse(phrase, attendu):
     assert attendu in _refus(_brouillon(texte=phrase))
+
+
+@pytest.mark.parametrize("phrase, attendu", [
+    ("J'ai relié 640 vérifications. ", "640"),
+    ("J'y travaille depuis 2023. ", "2023"),
+    ("J'ai encadré huit personnes. ", "huit"),
+    ("I test six business domains. ", "six"),
+])
+def test_un_chiffre_sur_la_personne_refuse_meme_s_il_est_dans_le_cv(phrase, attendu):
+    assert f"sans chiffre : {attendu}" in _refus(_brouillon(texte=phrase))
 
 
 def test_ce_qui_ne_vient_que_de_l_annonce_se_signale_sans_refuser():
