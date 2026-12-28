@@ -429,12 +429,14 @@ console n'y ajoute rien.
 
 - Une ligne vide commence un nouveau paragraphe ; un paragraphe vidé disparaît.
 - Sous le paragraphe touché : « Monter », « Descendre », « Ajouter », « Enlever ».
-- Chaque passage encore à compléter a son bouton : touche-le, il se sélectionne
-  dans la lettre, et tu tapes par-dessus.
-- « Enregistrer et refaire le PDF » écrit la lettre, puis refait le PDF, le zip
-  d'envoi et le dossier complet, et revient à « Dossier prêt ».
+- « À compléter », en bas de l'écran, sélectionne le passage suivant :
+  tu tapes par-dessus, puis tu touches de nouveau. Il dit combien il en reste.
+- Un paragraphe tout en gras, comme l'objet, se montre en gras, sans ses étoiles.
+- « Enregistrer » écrit la lettre, puis refait le PDF, le zip d'envoi et le
+  dossier complet, et revient à « Dossier prêt ».
 - Un texte pas encore enregistré se garde sur l'appareil : fermer l'écran ou
   l'application ne le perd pas, et l'éditeur le reprend, en le disant.
+  « Dossier prêt » avertit que le PDF et le zip ne l'ont pas encore.
 - Si la lettre du dossier a changé pendant que tu écrivais, « Enregistrer » ne la
   remplace pas d'emblée : l'éditeur le dit et garde ton texte. Enregistre de
   nouveau pour garder le tien, ou repars de la lettre enregistrée.
