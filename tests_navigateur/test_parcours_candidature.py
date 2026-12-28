@@ -486,8 +486,10 @@ def test_l_annonce_coupee_par_une_rotation_se_deplie(telephone, parcours, situee
     expect(suite).to_have_text("Replier")
     telephone.set_viewport_size({"width": 915, "height": 412})
     telephone.wait_for_timeout(100)
-    # Déplié, il garde de quoi se replier.
+    # Déplié, il garde de quoi se replier ; replié, il tient de nouveau : rien à lire de plus.
     expect(suite).to_be_visible()
+    suite.click()
+    expect(suite).to_be_hidden()
 
 
 def test_plus_tard_ne_compte_qu_une_fois(telephone, parcours):

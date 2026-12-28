@@ -1365,7 +1365,12 @@ function brancherAnnonce(deplie) {
   const mesurer = () => {
     if (!texte.classList.contains('deplie')) bouton.hidden = texte.scrollHeight <= texte.clientHeight;
   };
-  bouton.onclick = () => poser(!texte.classList.contains('deplie'));
+  bouton.onclick = () => {
+    poser(!texte.classList.contains('deplie'));
+    // Replié après une rotation, il peut tenir en entier : sa taille ne change pas, rien d'autre
+    // ne le remesurerait.
+    mesurer();
+  };
   mesurer();
   if (deplie && !bouton.hidden) poser(true);
   new ResizeObserver(mesurer).observe(texte);
@@ -1414,12 +1419,15 @@ function contenuFiche(o) {
   </div>`;
 }
 
-// `siLibre` : la fiche d'une notification ne prend pas la place d'une fenêtre ouverte pendant
-// qu'elle se chargeait.
-async function ouvrirFiche(id, { siLibre = false } = {}) {
+// `demande` : la fiche d'une notification (`ouvrirOffreDemandee`). Elle ne s'ouvre ni si on est
+// passé à autre chose pendant qu'elle se chargeait, ni à la place d'une fenêtre ouverte.
+async function ouvrirFiche(id, { demande = null } = {}) {
   const o = await api(`/api/offres/${id}`);
   const fenetre = $('#fenetre');
-  if (siLibre && fenetre.open) return;
+  if (demande && demande !== offreEnAttente) return;
+  // Une fiche lue, quelle qu'elle soit : l'offre d'une notification n'est plus à ouvrir.
+  offreEnAttente = null;
+  if (demande && fenetre.open) return;
   const contenu = $('#fenetre-contenu');
   // Rouverte sur la même offre, après un geste, elle garde ouverts les volets qu'on avait ouverts.
   const avant = fenetre.open ? $('.fiche', contenu) : null;
@@ -2988,24 +2996,25 @@ function rafraichir() {
 }
 
 // L'offre d'une notification, tant que sa fiche n'est pas lue : l'adresse ne la porte plus. Une panne
-// la laisse attendre la reprise. Elle s'oublie dès que l'écran se recharge pour autre chose, et un
-// échec arrivé après ne la remet pas.
+// la laisse attendre la reprise. Elle s'oublie dès que l'écran se recharge pour autre chose, ou
+// qu'une autre fiche s'ouvre : chaque lecture a sa demande, et celle qui n'est plus la dernière,
+// réussie ou non, ne fait plus rien.
 let offreEnAttente = null;
 
 async function ouvrirOffreDemandee(id) {
-  offreEnAttente = id;
+  const demande = { id };
+  offreEnAttente = demande;
   try {
-    await ouvrirFiche(id, { siLibre: true });
-    offreEnAttente = null;
+    await ouvrirFiche(id, { demande });
   } catch (e) {
-    if (!(e instanceof ConsoleInjoignable)) offreEnAttente = null;
+    if (!(e instanceof ConsoleInjoignable) && demande === offreEnAttente) offreEnAttente = null;
     message(e.message, true);
   }
 }
 
 function reprendre() {
-  const id = offreEnAttente;
-  return Promise.all([rafraichir(), id && ouvrirOffreDemandee(id)]);
+  const attendue = offreEnAttente;
+  return Promise.all([rafraichir(), attendue && ouvrirOffreDemandee(attendue.id)]);
 }
 
 // « Réessayer », dans le bandeau de la panne ou dans un écran resté vide. Éteint pendant l'essai.

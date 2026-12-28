@@ -80,6 +80,17 @@ def test_reessayer_se_touche_du_doigt_et_recharge_l_ecran(telephone, serveur, of
     expect(_panne(telephone)).to_be_hidden()
 
 
+def _reprendre_apres_la_panne_d_une_autre_fiche(page):
+    """Sans `rafraichir()`, qui oublierait lui-même l'offre attendue."""
+    page.context.set_offline(True)
+    page.evaluate("ouvrirFiche(999999999).catch(() => {})")
+    expect(_panne(page)).to_be_visible()
+    with page.expect_response(A_FAIRE):
+        page.context.set_offline(False)
+    expect(_panne(page)).to_be_hidden()
+    page.wait_for_timeout(200)
+
+
 def test_l_offre_d_une_notification_revient_avec_le_reseau(telephone, serveur, offre):
     """L'adresse ne porte plus l'offre : « Réessayer » rouvre la fiche, tant qu'elle manque."""
     lecture = re.compile(rf"/api/offres/{offre}$")
@@ -102,12 +113,54 @@ def test_l_offre_d_une_notification_revient_avec_le_reseau(telephone, serveur, o
     # Ouverte, elle n'est plus attendue : une panne suivante ne la rouvre pas.
     telephone.go_back()
     expect(fiche).to_be_hidden()
-    telephone.context.set_offline(True)
-    telephone.evaluate("rafraichir()")
-    expect(_panne(telephone)).to_be_visible()
-    telephone.context.set_offline(False)
-    expect(_panne(telephone)).to_be_hidden()
+    _reprendre_apres_la_panne_d_une_autre_fiche(telephone)
     expect(fiche).to_be_hidden()
+
+
+def test_l_offre_attendue_ouverte_depuis_sa_carte_ne_revient_pas(telephone, serveur, offre):
+    lecture = re.compile(rf"/api/offres/{offre}$")
+    telephone.route(lecture, lambda route: route.abort())
+    _ouvrir(telephone, serveur, f"/?offre={offre}")
+    expect(_panne(telephone)).to_be_visible()
+    telephone.unroute(lecture)
+    telephone.locator(f'.carte-a-voir[data-id="{offre}"] [data-action="fiche"]').click()
+    expect(telephone.locator("#fenetre .fiche")).to_be_visible()
+    telephone.go_back()
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+    _reprendre_apres_la_panne_d_une_autre_fiche(telephone)
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+
+
+def test_la_fiche_d_une_notification_ne_s_ouvre_pas_sur_un_autre_ecran(telephone, serveur, offre):
+    """Sa lecture réussit, mais après le changement d'écran."""
+    lecture = re.compile(rf"/api/offres/{offre}$")
+    lectures = _retenir(telephone, lecture)
+    _ouvrir(telephone, serveur, f"/?offre={offre}")
+    _attendre(telephone, lectures)
+    telephone.click('.onglet[data-vue="candidatures"]')
+    with telephone.expect_response(lecture):
+        lectures[0].continue_()
+    telephone.wait_for_timeout(200)
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+
+
+def test_deux_reprises_n_ouvrent_la_fiche_qu_une_fois(telephone, serveur, offre):
+    """La première lecture, tardive, puis celle de « Réessayer » : la fiche fermée le reste."""
+    lecture = re.compile(rf"/api/offres/{offre}$")
+    lectures = _retenir(telephone, lecture)
+    telephone.route(A_FAIRE, lambda route: route.abort())
+    telephone.goto(f"{serveur}/?offre={offre}")
+    _attendre(telephone, lectures)
+    _panne(telephone).get_by_role("button", name="Réessayer").click()
+    _attendre(telephone, lectures, 2)
+    lectures[1].continue_()
+    expect(telephone.locator("#fenetre .fiche")).to_be_visible()
+    telephone.go_back()
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+    with telephone.expect_response(lecture):
+        lectures[0].continue_()
+    telephone.wait_for_timeout(200)
+    expect(telephone.locator("#fenetre")).to_be_hidden()
 
 
 @pytest.mark.parametrize("tardif", [False, True], ids=["avant", "apres"])
