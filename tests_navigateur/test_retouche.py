@@ -393,3 +393,25 @@ def test_un_destinataire_se_met_dans_une_lettre_retouchee(telephone, dossier_inv
     expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
     texte = lettre.read_text(encoding="utf-8")
     assert "Bonjour," in texte and "de Paul Fictif" in texte
+
+
+def test_la_barre_reste_au_dessus_du_clavier(telephone, dossier_invente):
+    """Chromium sans clavier : la page réduite à ce qu'il laisse, comme le demande sa balise."""
+    offre_id, _ = dossier_invente
+    zones = _editer(telephone, offre_id)
+    assert "interactive-widget=resizes-content" in telephone.locator(
+        "meta[name=viewport]").get_attribute("content")
+    zones.nth(2).click()
+    telephone.set_viewport_size({"width": 390, "height": 480})
+    enregistrer = _bouton(telephone, "Enregistrer")
+    expect(enregistrer).to_be_in_viewport(ratio=1)
+    telephone.keyboard.press("Control+End")
+    for i in range(14):
+        telephone.keyboard.type(f"ligne {i}")
+        telephone.keyboard.press("Enter")
+    telephone.keyboard.type("fin")
+    expect(enregistrer).to_be_in_viewport(ratio=1)
+    # La dernière ligne, où se tient le curseur, n'est ni sous la barre ni hors de l'écran.
+    bas_du_texte = zones.nth(2).evaluate("z => z.getBoundingClientRect().bottom")
+    haut_de_la_barre = telephone.locator(".barre-lettre").evaluate("b => b.getBoundingClientRect().top")
+    assert 0 < bas_du_texte <= haut_de_la_barre + 1
