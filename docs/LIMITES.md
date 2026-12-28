@@ -131,15 +131,22 @@ qui lit ou écrit des données la porte aussi.
 
 ---
 
-## 5. Aucune prose inventée dans les candidatures
+## 5. Aucun fait inventé dans les candidatures
 
-`dossier.py` ne rédige rien. Il prend un gabarit **écrit par Édouard**,
+`redaction.py` fait écrire par Claude le corps de la lettre, à la demande
+d'Edouard (ADR-0005). Tout fait y vient du CV du kit, jamais des lettres types,
+et trois gardes le vérifient avant de montrer le brouillon. N'en retire aucune,
+et n'ajoute aucune autre source de faits : une lettre qui prête à quelqu'un ce
+qu'il n'a pas se retourne contre lui en entretien. Personne d'autre que lui
+n'envoie la lettre.
+
+`dossier.py`, lui, ne rédige rien. Il prend un gabarit **écrit par Édouard**,
 remplace des marqueurs par les éléments de l'offre, et copie les pièces
 jointes. Un marqueur non résolu reste **visible** dans le fichier généré, sous
 la forme `[[nom - A COMPLETER]]`, pour qu'il le voie à la relecture.
 
-Ne fais pas générer de lettre de motivation par un modèle de langage sans qu'il
-l'ait demandé explicitement.
+Le CV, la relance et les réponses d'un formulaire ne se rédigent pas par un
+modèle : cette demande ne portait que sur la lettre.
 
 ---
 

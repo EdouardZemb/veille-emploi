@@ -30,7 +30,7 @@ from pydantic import BaseModel
 
 from . import (
     auth, config, db, documents, dossier, enrichissement, etats, factice, notifications, passkeys,
-    preparation, reglages, rendu, retouche, suivi,
+    preparation, redaction, reglages, rendu, retouche, suivi,
 )
 from .config import CHEMIN_DOSSIERS, CHEMIN_KIT, charger_criteres, recharger
 from .debit import LimiteDebit, cle_client
@@ -898,14 +898,14 @@ _EN_PREPARATION: set[int] = set()
 _VERROU_PREPARATION = threading.Lock()
 
 
-class PreparationEnCours(RuntimeError):
+class PreparationEnCours(redaction.DossierOccupe):
     """La préparation de cette offre tourne déjà, ou sa lettre s'enregistre."""
 
 
 @contextmanager
 def _seule_a_ecrire_le_dossier(offre_id: int) -> Iterator[None]:
-    """Une écriture à la fois dans le dossier d'une offre : sa préparation, ou l'enregistrement
-    de sa lettre."""
+    """Une écriture à la fois dans le dossier d'une offre : sa préparation, l'enregistrement de sa
+    lettre, ou la pose du brouillon de Claude."""
     with _VERROU_PREPARATION:
         if offre_id in _EN_PREPARATION:
             raise PreparationEnCours
@@ -923,9 +923,17 @@ def api_preparer(offre_id: int, demande: DemandePreparation):
     refus = _refus_sans_configuration_hors_conteneur()
     if refus is not None:
         return refus
-    return _ecrire_le_dossier(offre_id, lambda: preparation.preparer(
+    reponse = _ecrire_le_dossier(offre_id, lambda: preparation.preparer(
         offre_id, texte=demande.texte, forcer=demande.forcer, regenerer=demande.regenerer,
     ))
+    if isinstance(reponse, dict) and reponse["genere"]:
+        # Le dossier est rendu avec la lettre assemblée ; le brouillon de Claude la remplace ensuite.
+        _lancer_la_redaction(offre_id)
+    return reponse
+
+
+def _lancer_la_redaction(offre_id: int) -> dict[str, Any]:
+    return redaction.lancer(offre_id, lambda: _seule_a_ecrire_le_dossier(offre_id))
 
 
 def _ecrire_le_dossier(offre_id: int, geste: Callable[[], preparation.Etape]):
@@ -991,6 +999,26 @@ def api_enregistrer_lettre(offre_id: int, demande: DemandeLettre):
     if refus is not None:
         return refus
     return _ecrire_le_dossier(offre_id, lambda: retouche.enregistrer(offre_id, demande.texte, demande.depart))
+
+
+@app.get("/api/offres/{offre_id}/redaction", dependencies=[Depends(auth.exiger_session)])
+def api_redaction(offre_id: int):
+    """Où en est la rédaction de la lettre ; `etat` vide si elle n'a jamais été demandée."""
+    offre = db.lire_offre(offre_id)
+    base = dossier.chemin_du_dossier(offre) if offre else None
+    etat = redaction.lire_etat(base) if base is not None else None
+    acces = redaction.disponible()
+    return {"possible": acces.possible, "raison": acces.raison,
+            "ce_qui_part": redaction.CE_QUI_PART, **(etat or {"etat": ""})}
+
+
+@app.post("/api/offres/{offre_id}/redaction", dependencies=[Depends(auth.exiger_session)])
+def api_rediger(offre_id: int):
+    """« Rédiger avec Claude » : relance la rédaction sur un dossier prêt."""
+    refus = _refus_sans_configuration_hors_conteneur()
+    if refus is not None:
+        return refus
+    return _lancer_la_redaction(offre_id)
 
 
 @app.get("/api/offres/{offre_id}/lettre/lecture", dependencies=[Depends(auth.exiger_session)])

@@ -855,6 +855,8 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
     # en echec laisse le dossier sans note, et « Dossier prêt » n'affirme alors
     # aucun destinataire.
     (cible / lettre.NOM_DESTINATAIRE).unlink(missing_ok=True)
+    # De meme l'etat de la redaction : le brouillon qu'il decrit n'est plus la lettre.
+    (cible / lettre.NOM_REDACTION).unlink(missing_ok=True)
 
     valeurs = _valeurs(offre)
     langue = detecter_langue(offre)
