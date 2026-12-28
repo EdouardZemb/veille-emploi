@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from tests.aide_session import connecter
 from tests.test_preparation_api import _offre, _preparer
-from veille import db, dossier, lettre, redaction
+from veille import chiffres, db, dossier, lettre, redaction
 from veille.app import app
 from veille.redaction import Brouillon, Paragraphe, Piece, Relecture, Reproche, Source
 
@@ -552,3 +552,91 @@ def test_des_credits_epuises_se_disent(monkeypatch, statut, erreur):
 def test_une_autre_erreur_n_accuse_pas_les_credits(monkeypatch, statut, erreur, attendu):
     message = _reponse_en_erreur(monkeypatch, statut, erreur)
     assert attendu in message and "crédit" not in message
+
+
+# --- Les variantes chiffrées -----------------------------------------------------------------
+
+CONFIRMES = [chiffres.Chiffre("a", "Vérifications automatisées", "640", False, "2026-12-28")]
+AVEC = "J'automatise des tests avec Appium, soit 640 vérifications. " + REMPLISSAGE
+
+
+def _a_variante(variante):
+    brouillon = _brouillon()
+    brouillon.paragraphes[0].variante = variante
+    return brouillon
+
+
+def _variante_rendue(variante, *relectures):
+    r = redaction.rediger(OFFRE, FAITS, "fr", VOIX, confirmes=CONFIRMES, appel=_Modele(
+        _a_variante(variante), Relecture(reproches=[]), *relectures))
+    assert r.ok  # le brouillon sans chiffres, lui, ne dépend jamais de sa variante
+    return r.brouillon.paragraphes[0].variante
+
+
+def test_une_variante_prend_un_chiffre_confirme():
+    assert _variante_rendue(AVEC, Relecture(reproches=[])) == AVEC
+
+
+@pytest.mark.parametrize("variante", [
+    AVEC.replace("640", "95"),  # au CV, mais pas confirmé
+    AVEC.replace("640", "quarante"),
+    AVEC.replace("640", "aucune de mes"),  # sans chiffre, elle n'apporte rien
+    AVEC.replace("Appium", "Cypress"),
+    AVEC + "\n\nUn paragraphe de plus.",
+])
+def test_une_variante_fautive_disparait_sans_perdre_le_brouillon(variante):
+    assert _variante_rendue(variante) == ""
+
+
+def test_la_relecture_retire_la_variante_qu_elle_vise():
+    vise = Relecture(reproches=[Reproche(phrase="soit 640 vérifications", raison="un autre travail")])
+    assert _variante_rendue(AVEC, vise) == ""
+    ailleurs = Relecture(reproches=[Reproche(phrase="phrase que la lettre n'a pas", raison="?")])
+    assert _variante_rendue(AVEC, ailleurs) == ""
+
+
+def test_seuls_les_chiffres_valables_partent_a_claude(client, pret, monkeypatch):
+    monkeypatch.setattr(chiffres, "valables", lambda: CONFIRMES)
+    client.post(f"/api/offres/{pret[0]}/redaction")
+    assert "- Vérifications automatisées : 640" in redaction.appeler.demandes[0][0]
+
+
+@pytest.fixture
+def a_choisir(client, pret, monkeypatch):
+    monkeypatch.setattr(chiffres, "valables", lambda: CONFIRMES)
+    monkeypatch.setattr(redaction, "appeler", _Modele(
+        _a_variante(AVEC), Relecture(reproches=[]), Relecture(reproches=[])))
+    offre_id, base = pret
+    client.post(f"/api/offres/{offre_id}/redaction")
+
+    def choisir(chiffree, paragraphe=0):
+        return client.post(f"/api/offres/{offre_id}/redaction/variante",
+                           json={"paragraphe": paragraphe, "chiffree": chiffree})
+
+    def chiffree():
+        return client.get(f"/api/offres/{offre_id}/redaction").json()["paragraphes"][0]["chiffree"]
+
+    return choisir, chiffree, base
+
+
+def test_une_variante_se_prend_puis_se_rend(a_choisir):
+    choisir, chiffree, base = a_choisir
+    assert "640" not in _texte(base) and chiffree() is False
+    assert choisir(True).status_code == 200
+    assert "soit 640 vérifications" in _texte(base) and chiffree() is True
+    assert "Je vous prie d'agréer" in _texte(base) and "Objet" in _texte(base)
+    assert choisir(False).status_code == 200
+    assert "640" not in _texte(base) and chiffree() is False
+
+
+def test_un_paragraphe_retouche_ne_s_echange_plus(a_choisir):
+    choisir, chiffree, base = a_choisir
+    retouchee = _texte(base).replace("J'automatise", "Je continue d'automatiser")
+    (base / lettre.NOM_LETTRE).write_text(retouchee, encoding="utf-8")
+    assert chiffree() is None
+    assert choisir(True).status_code == 409 and _texte(base) == retouchee
+
+
+def test_un_paragraphe_sans_variante_ne_s_echange_pas(a_choisir):
+    choisir, _, _ = a_choisir
+    assert choisir(True, 1).status_code == 409 and choisir(True, -1).status_code == 409

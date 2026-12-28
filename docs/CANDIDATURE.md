@@ -547,7 +547,15 @@ montre pas (ADR-0005).
 - **Ta lettre n'est jamais remplacée** si tu l'as changée entre-temps : le
   brouillon attend à côté, et tu choisis. L'ancienne reste dans l'historique.
 
-Le texte du CV, les lettres types et l'annonce sont envoyés à Anthropic. L'accès
+**Tes chiffres.** La lettre n'en donne aucun sur toi, parce qu'un CV vieillit.
+Dans *Plus › Réglages › Mes chiffres*, tu tiens la liste de ceux que tu
+confirmes : un résultat terminé se confirme une fois, un chiffre qui évolue tous
+les trois mois. Quand l'un d'eux sert un paragraphe, « Dossier prêt » en montre
+une variante sous le brouillon : « Prendre avec mes chiffres » l'échange dans la
+lettre, « Revenir sans chiffres » la rend. Un chiffre absent de la liste, ou à
+revoir, n'est jamais proposé.
+
+Le texte du CV, les lettres types, tes chiffres confirmés et l'annonce sont envoyés à Anthropic. L'accès
 demande `ANTHROPIC_API_KEY` ; sans elle, rien ne part, et l'écran le dit. Quand
 les crédits de l'API sont épuisés, il le dit aussi, et la lettre en place reste.
 

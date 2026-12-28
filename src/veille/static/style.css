@@ -303,6 +303,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .formulaire{display:flex;flex-direction:column;gap:8px;max-width:420px}
 .formulaire.enligne{flex-direction:row;align-items:center;max-width:280px}
 .formulaire.enligne input{width:110px}
+#liste-chiffres label:not(.choix){display:flex;flex-direction:column;gap:4px}
+#liste-chiffres label:not(.choix) input{min-height:44px}
+#liste-chiffres .choix{min-height:44px}
 .choix{
   display:flex;gap:10px;align-items:flex-start;padding:9px 0;
   border-bottom:1px solid var(--fond3);cursor:pointer;

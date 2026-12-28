@@ -66,6 +66,41 @@ def test_un_message_reste_lisible_quand_la_fenetre_se_ferme(telephone, parcours)
     assert erreur.evaluate(TOUCHE)
 
 
+def test_mes_chiffres_se_tiennent_dans_reglages(telephone, parcours):  # noqa: F811
+    """Un chiffre s'ajoute, se corrige, se confirme quand il a vieilli, puis se retire."""
+    from dataclasses import replace
+
+    from veille import chiffres
+
+    chiffres._ecrire([])
+    _ouvrir(telephone, parcours["url"])
+    telephone.evaluate("afficherVue('reglages')")
+    liste = telephone.locator("#liste-chiffres")
+    liste.locator("summary", has_text="Ajouter un chiffre").click()
+    ajout = liste.locator("form").last
+    ajout.get_by_label("Le fait").fill("Récits <b>suivis</b>")
+    ajout.get_by_label("Sa valeur").fill("95")
+    ajout.get_by_label("Il évolue encore").check()
+    ajout.get_by_role("button", name="Enregistrer").click()
+    ligne = liste.locator(".ligne-chiffre")
+    expect(ligne).to_contain_text("Récits <b>suivis</b> : 95")
+    expect(ligne).to_contain_text("Confirmé le")
+
+    chiffres._ecrire([replace(c, confirme_le="2020-01-01") for c in chiffres.lister()])
+    telephone.evaluate("chargerChiffres()")
+    expect(ligne).to_contain_text("à revoir")
+    ligne.get_by_role("button", name="Toujours vrai").click()
+    expect(ligne).not_to_contain_text("à revoir")
+    ligne.locator("summary", has_text="Corriger").click()
+    ligne.get_by_label("Sa valeur").fill("120")
+    ligne.get_by_role("button", name="Enregistrer").click()
+    expect(ligne).to_contain_text(": 120")
+    telephone.once("dialog", lambda d: d.accept())
+    ligne.get_by_role("button", name="Retirer").click()
+    expect(ligne).to_have_count(0)
+    assert chiffres.lister() == []
+
+
 def test_un_seuil_vide_est_refuse(telephone, parcours):  # noqa: F811
     """Le champ vidé ne vaut pas 0 : rien ne part, l'ancien seuil reste. Un 0 saisi reste permis."""
     from veille import reglages

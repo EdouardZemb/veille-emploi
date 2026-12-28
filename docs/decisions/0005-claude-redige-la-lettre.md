@@ -31,6 +31,10 @@ dans l'image.
    volontiers un peu plus que le CV : elle donne la voix, jamais une preuve.
    Par défaut, la lettre ne donne **aucun chiffre sur la personne** : un CV vieillit, et rien ne dit
    que ses chiffres sont encore vrais. Le contrôle refuse un nombre que l'annonce ne porte pas.
+   Un paragraphe peut avoir une **variante chiffrée**, que la personne prend ou non. Elle ne puise que
+   dans une liste tenue dans Réglages, où chaque chiffre a la date de sa confirmation : un résultat
+   figé vaut pour toujours, un chiffre qui évolue trois mois (`src/veille/chiffres.py`). Une variante
+   fautive disparaît sans faire refuser le brouillon.
 2. **Trois gardes, dans cet ordre.** Chaque paragraphe cite mot pour mot le passage du CV dont il est
    tiré. Un contrôle sans modèle refuse un sigle ou un nom absent du CV et de l'annonce,
    la survente, et les `affirmations_refusees` de la configuration. Une seconde lecture par le modèle
@@ -49,7 +53,7 @@ dans l'image.
 
 ## Conséquences
 
-- Le texte du CV, les lettres types et l'annonce quittent le serveur à chaque rédaction. L'écran le
+- Le texte du CV, les lettres types, les chiffres confirmés et l'annonce quittent le serveur à chaque rédaction. L'écran le
   dit. Le modèle retenu demande à Anthropic de les garder trente jours.
 - Chaque lettre consomme les crédits du compte de la clé. Un solde vide se reconnaît en partie au
   texte de l'erreur, faute de code : si ce texte change, l'écran donne l'erreur générale.

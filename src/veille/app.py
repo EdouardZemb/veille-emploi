@@ -18,6 +18,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -29,8 +30,8 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from . import (
-    auth, config, db, documents, dossier, enrichissement, etats, factice, notifications, passkeys,
-    preparation, redaction, reglages, rendu, retouche, suivi,
+    auth, chiffres, config, db, documents, dossier, enrichissement, etats, factice, notifications,
+    passkeys, preparation, redaction, reglages, rendu, retouche, suivi,
 )
 from .config import CHEMIN_DOSSIERS, CHEMIN_KIT, charger_criteres, recharger
 from .debit import LimiteDebit, cle_client
@@ -46,6 +47,7 @@ async def cycle_de_vie(_: FastAPI):
     config.exiger_configuration()  # en prod, sans configuration : pas de console
     db.initialiser()
     reglages.initialiser()
+    chiffres.initialiser()
     try:
         passkeys.origine_attendue()
     except passkeys.OrigineInconnue:
@@ -1009,7 +1011,8 @@ def api_redaction(offre_id: int):
     etat = redaction.lire_etat(base) if base is not None else None
     acces = redaction.disponible()
     return {"possible": acces.possible, "raison": acces.raison,
-            "ce_qui_part": redaction.CE_QUI_PART, **(etat or {"etat": ""})}
+            "ce_qui_part": redaction.CE_QUI_PART,
+            **(redaction.avec_les_choix(base, etat) if etat else {"etat": ""})}
 
 
 @app.post("/api/offres/{offre_id}/redaction", dependencies=[Depends(auth.exiger_session)])
@@ -1019,6 +1022,21 @@ def api_rediger(offre_id: int):
     if refus is not None:
         return refus
     return _lancer_la_redaction(offre_id)
+
+
+class ChoixDeVariante(BaseModel):
+    paragraphe: int
+    chiffree: bool
+
+
+@app.post("/api/offres/{offre_id}/redaction/variante", dependencies=[Depends(auth.exiger_session)])
+def api_choisir_variante(offre_id: int, choix: ChoixDeVariante):
+    """Prend le paragraphe avec ses chiffres, ou revient à celui qui n'en a pas."""
+    refus = _refus_sans_configuration_hors_conteneur()
+    if refus is not None:
+        return refus
+    return _ecrire_le_dossier(
+        offre_id, lambda: redaction.choisir(offre_id, choix.paragraphe, choix.chiffree))
 
 
 @app.get("/api/offres/{offre_id}/lettre/lecture", dependencies=[Depends(auth.exiger_session)])
@@ -1431,6 +1449,50 @@ def api_changer_frequence(corps: NouvelleFrequence):
         return {"ok": True, "frequence": reglages.ecrire_frequence(corps.cle)}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+# --------------------------------------------------------------------------
+# API - les chiffres confirmés
+# --------------------------------------------------------------------------
+
+
+class ChiffreSaisi(BaseModel):
+    fait: str
+    valeur: str
+    evolue: bool
+    id: str = ""
+
+
+@app.get("/api/chiffres", dependencies=[Depends(auth.exiger_session)])
+def api_chiffres():
+    """Les chiffres qu'une lettre peut donner, et ceux qui attendent une confirmation."""
+    return {"chiffres": [{**asdict(c), "etat": chiffres.etat(c)} for c in chiffres.lister()]}
+
+
+@app.post("/api/chiffres", dependencies=[Depends(auth.exiger_session)])
+def api_enregistrer_chiffre(corps: ChiffreSaisi):
+    return _changer_les_chiffres(lambda: chiffres.enregistrer(
+        corps.fait, corps.valeur, corps.evolue, corps.id))
+
+
+@app.post("/api/chiffres/{identifiant}/confirmer", dependencies=[Depends(auth.exiger_session)])
+def api_confirmer_chiffre(identifiant: str):
+    return _changer_les_chiffres(lambda: chiffres.confirmer(identifiant))
+
+
+@app.delete("/api/chiffres/{identifiant}", dependencies=[Depends(auth.exiger_session)])
+def api_retirer_chiffre(identifiant: str):
+    return _changer_les_chiffres(lambda: chiffres.retirer(identifiant))
+
+
+def _changer_les_chiffres(geste: Callable[[], None]) -> dict[str, Any]:
+    try:
+        geste()
+    except chiffres.ChiffreInconnu:
+        raise HTTPException(404, "chiffre inconnu") from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return api_chiffres()
 
 
 @app.post("/api/reglages/collecter", dependencies=[Depends(auth.exiger_session)])
