@@ -40,6 +40,7 @@ const ERREURS_API = {
   configuration_non_designee: "Aucune configuration n'est désignée : cette console sert l'exemple. Pose VEILLE_CONFIG (docs/exploitation.md, « La configuration désignée »).",
   connexion_impossible: "La passkey n'a pas été reconnue.",
   etat_incompatible: "Cette offre n'a plus de candidature à préparer : elle est envoyée, en entretien ou close.",
+  lettre_changee: "La lettre du dossier a changé depuis que tu l'as ouverte. Rien n'est enregistré.",
   preparation_en_cours: "La préparation de cette offre tourne déjà : attends qu'elle finisse.",
 };
 
@@ -68,7 +69,9 @@ function noterLecture(url, enPanne) {
 async function refusDe(rep) {
   const corps = await rep.json().catch(() => null);
   if (typeof corps?.detail === 'string' && corps.detail) return new Error(corps.detail);
-  if (corps?.erreur) return new Error(ERREURS_API[corps.erreur] || corps.erreur);
+  if (corps?.erreur) {
+    return Object.assign(new Error(ERREURS_API[corps.erreur] || corps.erreur), { code: corps.erreur });
+  }
   if (rep.status === 422) return new Error('Le serveur a refusé une valeur.');
   if ([502, 503, 504].includes(rep.status) || rep.status >= 520) return new ConsoleInjoignable(SANS_REPONSE);
   return new Error(`Le serveur a rencontré une erreur (${rep.status}).`);
@@ -1280,37 +1283,46 @@ const MARQUEUR = /\[\[([^\]]+)\]\]/g;
 const cleBrouillon = id => `veille-lettre-${Number(id)}`;
 
 // Le stockage de l'appareil peut se refuser (navigation privée, place épuisée) : l'éditeur
-// marche alors sans brouillon.
+// marche alors sans brouillon. `depart` est l'empreinte de la lettre d'où part le texte.
 function lireBrouillon(id) {
   try {
     const garde = JSON.parse(localStorage.getItem(cleBrouillon(id)));
-    return Array.isArray(garde) && garde.every(p => typeof p === 'string') ? garde : null;
+    return garde?.paragraphes?.every(p => typeof p === 'string') ? garde : null;
   } catch { return null; }
 }
 
-function garderBrouillon(id, paragraphes) {
+function garderBrouillon(id, depart, paragraphes) {
   try {
-    if (paragraphes) localStorage.setItem(cleBrouillon(id), JSON.stringify(paragraphes));
-    else localStorage.removeItem(cleBrouillon(id));
+    localStorage.setItem(cleBrouillon(id), JSON.stringify({ depart, paragraphes }));
   } catch { /* sans brouillon */ }
 }
 
-async function ouvrirEditeur(id) {
-  const enregistree = (await api(`/api/offres/${Number(id)}/lettre`)).paragraphes;
-  const brouillon = lireBrouillon(id);
-  const repris = Boolean(brouillon) && JSON.stringify(brouillon) !== JSON.stringify(enregistree);
-  afficherEditeur(id, enregistree, repris ? brouillon : enregistree, repris);
+function oublierBrouillon(id) {
+  try { localStorage.removeItem(cleBrouillon(id)); } catch { /* sans brouillon */ }
 }
 
-function afficherEditeur(id, enregistree, paragraphes, repris) {
+const BROUILLON_REPRIS = 'Ton texte pas encore enregistré est repris ici.';
+const LETTRE_CHANGEE = "La lettre du dossier a changé depuis que tu as commencé ce texte. Le tien est repris ici : si tu l'enregistres, l'autre reste dans les versions d'avant.";
+
+async function ouvrirEditeur(id, brouillon = lireBrouillon(id)) {
+  const enregistree = await api(`/api/offres/${Number(id)}/lettre`);
+  if (!brouillon || JSON.stringify(brouillon.paragraphes) === JSON.stringify(enregistree.paragraphes)) {
+    afficherEditeur(id, enregistree, enregistree.paragraphes, '');
+    return;
+  }
+  afficherEditeur(id, enregistree, brouillon.paragraphes,
+    brouillon.depart === enregistree.empreinte ? BROUILLON_REPRIS : LETTRE_CHANGEE);
+}
+
+// `enregistree` est la lettre du dossier, telle que la route la rend. `avis`, quand le texte montré n'est pas la lettre enregistrée : il dit d'où il vient.
+function afficherEditeur(id, enregistree, paragraphes, avis) {
   // Une lettre vide garde une zone où écrire.
   const textes = paragraphes.length ? paragraphes : [''];
   montrerEtape(`<h2>Modifier la lettre</h2>
-    ${repris ? `<p class="avert">Ton texte pas encore enregistré est repris ici.</p>
+    ${avis ? `<p class="avert">${echapper(avis)}</p>
       <div class="actions ligne-actions"><button class="discret" id="btn-oublier-brouillon">Repartir de la lettre enregistrée</button></div>` : ''}
     <div id="marqueurs-lettre"></div>
-    <div class="paragraphes-lettre">${textes.map((_, i) =>
-      `<textarea aria-label="Paragraphe ${i + 1}" rows="1"></textarea>`).join('')}</div>
+    <div class="paragraphes-lettre"></div>
     <p class="menu">Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.
       Entre deux paires d'étoiles, **comme ici**, le texte est en gras.</p>
     <div class="actions ligne-actions barre-lettre">
@@ -1318,27 +1330,95 @@ function afficherEditeur(id, enregistree, paragraphes, repris) {
     </div>
     <div class="actions ligne-actions">
       <button class="discret" id="btn-quitter-lettre">Revenir au dossier</button>
-    </div>`);
-  const zones = $$('.paragraphes-lettre textarea');
-  const lire = () => zones.map(z => z.value);
-  zones.forEach((zone, i) => {
-    zone.value = textes[i];
-    ajusterHauteur(zone);
-    zone.oninput = () => {
-      ajusterHauteur(zone);
-      montrerMarqueurs(zones);
-      garderBrouillon(id, lire());
-    };
-  });
-  montrerMarqueurs(zones);
+      <button class="discret" id="btn-versions-lettre">Versions d'avant</button>
+    </div>
+    <div id="versions-lettre"></div>`);
+  const liste = $('.paragraphes-lettre');
+  // Relues dans la page : les outils en ajoutent, en retirent et en déplacent.
+  const zones = () => $$('textarea', liste);
+  const lire = () => zones().map(z => z.value);
+  const montrer = () => {
+    zones().forEach((z, i) => z.setAttribute('aria-label', `Paragraphe ${i + 1}`));
+    montrerMarqueurs(zones());
+  };
+  const change = () => { montrer(); garderBrouillon(id, enregistree.empreinte, lire()); };
+  const nouvelleZone = texte => {
+    const zone = document.createElement('textarea');
+    zone.rows = 1;
+    zone.value = texte;
+    zone.oninput = () => { ajusterHauteur(zone); change(); };
+    zone.onfocus = () => { if (outils.previousElementSibling !== zone) zone.after(outils); };
+    return zone;
+  };
+  const outils = outilsParagraphe(change, nouvelleZone);
+  liste.append(...textes.map(nouvelleZone));
+  zones().forEach(ajusterHauteur);
+  montrer();
   const oublier = $('#btn-oublier-brouillon');
   if (oublier) oublier.onclick = () => {
-    garderBrouillon(id, null);
-    afficherEditeur(id, enregistree, enregistree, false);
+    oublierBrouillon(id);
+    afficherEditeur(id, enregistree, enregistree.paragraphes, '');
   };
-  $('#btn-enregistrer-lettre').onclick = ev => enregistrerLettre(id, ev.currentTarget, lire());
+  const versions = $('#btn-versions-lettre');
+  versions.onclick = () => gesteNeuf(versions, () => montrerVersions(id, enregistree));
+  $('#btn-enregistrer-lettre').onclick = ev => enregistrerLettre(id, ev.currentTarget, enregistree.empreinte, lire());
   // Le brouillon reste : revenir au dossier n'est pas renoncer à son texte.
   $('#btn-quitter-lettre').onclick = ev => preparerCandidature(id, ev.currentTarget);
+}
+
+// Sous le paragraphe touché : le déplacer, en ajouter un, l'enlever. Un seul jeu d'outils, qui
+// suit la zone touchée. Chaque geste rend la zone où reprendre.
+function outilsParagraphe(change, nouvelleZone) {
+  const outils = document.createElement('div');
+  outils.className = 'actions outils-paragraphe';
+  const gestes = {
+    Monter: zone => { zone.previousElementSibling?.before(zone); return zone; },
+    Descendre: zone => { outils.nextElementSibling?.after(zone); return zone; },
+    Ajouter: zone => { const neuve = nouvelleZone(''); zone.after(neuve); return neuve; },
+    Enlever: zone => {
+      const voisine = zone.previousElementSibling || outils.nextElementSibling;
+      // La dernière zone se vide : il en faut une où écrire.
+      if (!voisine) { zone.value = ''; return zone; }
+      zone.replaceWith();
+      return voisine;
+    },
+  };
+  for (const [libelle, geste] of Object.entries(gestes)) {
+    const bouton = document.createElement('button');
+    bouton.className = 'discret';
+    bouton.textContent = libelle;
+    bouton.onclick = () => {
+      const zone = geste(outils.previousElementSibling);
+      zone.after(outils);
+      ajusterHauteur(zone);
+      zone.focus({ preventScroll: true });
+      zone.scrollIntoView({ block: 'nearest' });
+      change();
+    };
+    outils.append(bouton);
+  }
+  return outils;
+}
+
+// Une version d'avant se lit ici, et se reprend dans l'éditeur : rien ne s'écrit avant
+// « Enregistrer », qui en fait une version de plus.
+async function montrerVersions(id, enregistree) {
+  const { versions } = await api(`/api/offres/${Number(id)}/lettre/versions`);
+  const cible = $('#versions-lettre');
+  cible.innerHTML = `<h3>Versions d'avant</h3>${versions.length
+    ? versions.map(v => `<details class="repli"><summary>${echapper(v.date)}${v.libelle ? `, ${echapper(v.libelle)}` : ''}</summary>
+        <p class="version-lettre">${echapper(v.paragraphes.join('\n\n'))}</p>
+        <div class="actions ligne-actions"><button class="discret">Reprendre cette version</button></div></details>`).join('')
+    : '<p class="resume">Aucune autre version de cette lettre.</p>'}`;
+  $$('button', cible).forEach((bouton, i) => {
+    bouton.onclick = () => {
+      const v = versions[i];
+      garderBrouillon(id, enregistree.empreinte, v.paragraphes);
+      afficherEditeur(id, enregistree, v.paragraphes,
+        `La version du ${v.date} est reprise ici. Enregistre-la pour qu'elle devienne ta lettre.`);
+    };
+  });
+  cible.scrollIntoView({ block: 'start' });
 }
 
 // La zone suit son texte. La fenêtre défile pour son compte : sa position est reprise, sinon
@@ -1369,9 +1449,11 @@ function montrerMarqueurs(zones) {
   });
 }
 
-// En échec, l'écran et le brouillon gardent le texte : on réessaie du même bouton.
+// En échec, l'écran et le brouillon gardent le texte : on réessaie du même bouton. Si la lettre
+// du dossier a changé entre-temps, l'éditeur se rouvre sur son texte et le dit : le même bouton
+// enregistre alors le sien, « Repartir de la lettre enregistrée » prend l'autre.
 // Le temps de la requête, l'éditeur est inerte : une frappe de plus partirait avec le brouillon.
-async function enregistrerLettre(id, bouton, paragraphes) {
+async function enregistrerLettre(id, bouton, depart, paragraphes) {
   const editeur = bouton.closest('.etape');
   const libelle = bouton.textContent;
   editeur.inert = true;
@@ -1379,12 +1461,15 @@ async function enregistrerLettre(id, bouton, paragraphes) {
   bouton.textContent = 'Enregistrement…';
   try {
     const r = await api(`/api/offres/${Number(id)}/lettre`, {
-      method: 'POST', body: JSON.stringify({ texte: paragraphes.join('\n\n') }),
+      method: 'POST', body: JSON.stringify({ texte: paragraphes.join('\n\n'), depart }),
     });
-    garderBrouillon(id, null);
+    oublierBrouillon(id);
     afficherEtape(id, r, {});
     message('Lettre enregistrée.');
   } catch (e) {
+    if (e.code === 'lettre_changee') {
+      try { return await ouvrirEditeur(id, { depart, paragraphes }); } catch { /* dit plus bas */ }
+    }
     message(e.message, true);
     editeur.inert = false;
     bouton.disabled = false;

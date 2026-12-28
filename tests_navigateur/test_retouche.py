@@ -129,7 +129,7 @@ def test_un_enregistrement_en_echec_garde_le_texte(telephone, dossier_invente, c
     _bouton(telephone, "Enregistrer et refaire le PDF").click()
     expect(_bouton(telephone, "Enregistrer et refaire le PDF")).to_be_enabled()
     expect(zones.nth(1)).to_have_value("Bonjour,")
-    assert "Bonjour," in telephone.evaluate("id => lireBrouillon(id)", offre_id)
+    assert "Bonjour," in telephone.evaluate("id => lireBrouillon(id).paragraphes", offre_id)
 
 
 def test_l_editeur_tient_dans_l_ecran_et_montre_tout_le_texte(telephone, dossier_invente):
@@ -153,6 +153,101 @@ def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente):
     expect(fenetre.locator("h2")).to_have_text("Dossier prêt")
     fenetre.get_by_role("button", name="destinataire").click()
     expect(fenetre).to_contain_text("régénérer la refait sans tes retouches")
+
+
+def test_un_paragraphe_se_deplace_s_ajoute_et_s_enleve(telephone, dossier_invente):
+    offre_id, lettre = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("B")
+    zones.nth(0).fill("A")
+    zones.nth(2).fill("C")
+    _bouton(telephone, "Monter").click()
+    assert [z.input_value() for z in zones.all()][:3] == ["A", "C", "B"]
+    _bouton(telephone, "Descendre").click()
+    _bouton(telephone, "Descendre").click()
+    _bouton(telephone, "Descendre").click()
+    assert [z.input_value() for z in zones.all()] == ["A", "B", "Au revoir, [[ta ville]].", "C"]
+    _bouton(telephone, "Ajouter").click()
+    telephone.keyboard.type("D")
+    zones.nth(2).click()
+    _bouton(telephone, "Enlever").click()
+    expect(_bouton(telephone, "ta ville")).to_have_count(0)
+    attendu = ["A", "B", "C", "D"]
+    assert [z.input_value() for z in zones.all()] == attendu
+    assert telephone.evaluate("id => lireBrouillon(id).paragraphes", offre_id) == attendu
+    for hauteur in telephone.locator(".outils-paragraphe button").evaluate_all(
+            "es => es.map(e => e.getBoundingClientRect().height)"):
+        assert hauteur >= DOIGT
+    _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    assert lettre.read_text(encoding="utf-8") == "A\n\nB\n\nC\n\nD"
+
+
+def test_la_derniere_zone_enlevee_se_vide(telephone, dossier_invente):
+    offre_id, _ = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(0).click()
+    for _ in range(4):
+        _bouton(telephone, "Enlever").click()
+    expect(zones).to_have_count(1)
+    expect(zones).to_have_value("")
+
+
+def test_une_version_d_avant_se_lit_et_se_reprend(telephone, dossier_invente):
+    offre_id, lettre = dossier_invente
+    _editer(telephone, offre_id).nth(1).fill("Bonjour,")
+    _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    _bouton(telephone, "Modifier la lettre").click()
+    _bouton(telephone, "Versions d'avant").click()
+    version = telephone.locator("#versions-lettre details")
+    expect(version).to_have_count(1)
+    version.locator("summary").click()
+    expect(version).to_contain_text("Madame, Monsieur,")
+    version.get_by_role("button", name="Reprendre cette version").click()
+    zones = telephone.locator(".paragraphes-lettre textarea")
+    expect(zones.nth(1)).to_have_value("Madame, Monsieur,")
+    expect(telephone.locator("#fenetre")).to_contain_text("est reprise ici")
+    # Rien n'est écrit avant « Enregistrer ».
+    assert "Bonjour," in lettre.read_text(encoding="utf-8")
+    _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    assert "Madame, Monsieur," in lettre.read_text(encoding="utf-8")
+
+
+CHANGEE = "La lettre du dossier a changé"
+
+
+def test_une_lettre_changee_entre_temps_laisse_choisir(telephone, dossier_invente, console_attendue):
+    offre_id, lettre = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("Bonjour,")
+    lettre.write_text("Une autre lettre inventée.", encoding="utf-8")
+    console_attendue.append("409")
+    _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    expect(telephone.locator("#fenetre")).to_contain_text(CHANGEE)
+    expect(zones.nth(1)).to_have_value("Bonjour,")
+    assert lettre.read_text(encoding="utf-8") == "Une autre lettre inventée."
+    # Prévenu, il garde la sienne du même bouton ; l'autre reste dans les versions d'avant.
+    _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    assert "Bonjour," in lettre.read_text(encoding="utf-8")
+    _bouton(telephone, "Modifier la lettre").click()
+    _bouton(telephone, "Versions d'avant").click()
+    expect(telephone.locator("#versions-lettre")).to_contain_text("Une autre lettre inventée.")
+
+
+def test_un_brouillon_d_une_lettre_changee_le_dit_et_se_lache(telephone, dossier_invente):
+    offre_id, lettre = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("Bonjour,")
+    lettre.write_text("Une autre lettre inventée.", encoding="utf-8")
+    telephone.reload()
+    _editer(telephone, offre_id)
+    expect(telephone.locator("#fenetre")).to_contain_text(CHANGEE)
+    _bouton(telephone, "Repartir de la lettre enregistrée").click()
+    expect(zones).to_have_count(1)
+    expect(zones).to_have_value("Une autre lettre inventée.")
+    assert telephone.evaluate("id => lireBrouillon(id)", offre_id) is None
 
 
 def test_rien_ne_se_tape_pendant_l_enregistrement(telephone, dossier_invente, console_attendue):

@@ -417,16 +417,23 @@ montre, chacun dans sa zone, sans les notes du gabarit. C'est toi qui écris : l
 console n'y ajoute rien.
 
 - Une ligne vide commence un nouveau paragraphe ; un paragraphe vidé disparaît.
+- Sous le paragraphe touché : « Monter », « Descendre », « Ajouter », « Enlever ».
 - Chaque passage encore à compléter a son bouton : touche-le, il se sélectionne
   dans la lettre, et tu tapes par-dessus.
 - « Enregistrer et refaire le PDF » écrit la lettre, puis refait le PDF, le zip
   d'envoi et le dossier complet, et revient à « Dossier prêt ».
 - Un texte pas encore enregistré se garde sur l'appareil : fermer l'écran ou
   l'application ne le perd pas, et l'éditeur le reprend, en le disant.
+- Si la lettre du dossier a changé pendant que tu écrivais, « Enregistrer » ne la
+  remplace pas d'emblée : l'éditeur le dit et garde ton texte. Enregistre de
+  nouveau pour garder le tien, ou repars de la lettre enregistrée.
 
 La lettre remplacée reste dans l'historique du dossier, notes du gabarit
-comprises. Si le PDF ne peut pas être refait, ton texte est gardé, et
-« Dossier prêt » le dit jusqu'à ce qu'il le soit : enregistre de nouveau.
+comprises. « Versions d'avant », au bas de l'éditeur, les montre, la plus
+récente d'abord. « Reprendre cette version » la met dans l'éditeur, et rien ne
+s'écrit avant « Enregistrer », qui en fait une version de plus. Si le PDF ne peut
+pas être refait, ton texte est gardé, et « Dossier prêt » le dit jusqu'à ce qu'il
+le soit : enregistre de nouveau.
 
 Rien de ce que dit le texte n'empêche d'enregistrer. « Dossier prêt » avertit
 d'une lettre vide, d'une affirmation que ta configuration interdit

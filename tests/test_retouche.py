@@ -102,7 +102,8 @@ def _nom_lettre() -> str:
 
 def test_l_editeur_montre_les_paragraphes_du_pdf_et_n_ecrit_rien():
     offre_id, repertoire = _offre()
-    assert retouche.ouvrir(offre_id) == {"paragraphes": MONTRES, "retouchee": False}
+    assert retouche.ouvrir(offre_id) == {
+        "paragraphes": MONTRES, "empreinte": lettre.empreinte(LETTRE), "retouchee": False}
     assert [f.name for f in repertoire.iterdir()] == [lettre.NOM_LETTRE]
 
 
@@ -337,3 +338,66 @@ def test_enregistrer_attend_la_fin_d_une_preparation(client):
         assert (r.status_code, r.json()["erreur"]) == (409, "preparation_en_cours")
     assert _sur_le_disque(repertoire) == LETTRE
     assert offre_id not in module_app._EN_PREPARATION
+
+
+# --------------------------------------------------------------------------
+# Les versions d'avant
+# --------------------------------------------------------------------------
+
+
+def test_les_versions_d_avant_se_lisent_de_la_plus_recente_a_la_plus_ancienne(pdf):
+    offre_id, repertoire = _offre()
+    assert retouche.versions(offre_id) == []
+    retouche.enregistrer(offre_id, RETOUCHEE)
+    retouche.enregistrer(offre_id, "Une autre lettre.")
+    avant = sorted(f.name for f in repertoire.rglob("*"))
+    vues = retouche.versions(offre_id)
+    assert [(v["numero"], v["libelle"], v["paragraphes"]) for v in vues] == [
+        (2, "retouchée", RETOUCHEE.split("\n\n")), (1, "générée", MONTRES)]
+    assert vues[0]["date"] == lettre.versions(repertoire)[1].lisible
+    assert sorted(f.name for f in repertoire.rglob("*")) == avant
+
+
+def test_une_version_reprise_n_en_efface_aucune_et_ne_parait_qu_une_fois(pdf):
+    offre_id, repertoire = _offre()
+    retouche.enregistrer(offre_id, RETOUCHEE)
+    retouche.enregistrer(offre_id, "Une autre lettre.")
+    retouche.enregistrer(offre_id, "\n\n".join(retouche.versions(offre_id)[0]["paragraphes"]))
+    assert _sur_le_disque(repertoire) == RETOUCHEE
+    assert len(lettre.versions(repertoire)) == 4
+    # La lettre en place, rangée deux fois dans l'historique, n'est pas une version d'avant.
+    assert [v["paragraphes"] for v in retouche.versions(offre_id)] == [["Une autre lettre."], MONTRES]
+
+
+def test_une_version_retouchee_se_montre_entiere(pdf):
+    texte = "Bonjour,\n\nVous demandez de ne pas envoyer de photo.\n\nCamille Exemple"
+    offre_id, _ = _offre()
+    retouche.enregistrer(offre_id, texte)
+    retouche.enregistrer(offre_id, "Une autre lettre.")
+    assert retouche.versions(offre_id)[0]["paragraphes"] == texte.split("\n\n")
+
+
+def test_la_route_des_versions(pdf, client):
+    offre_id, _ = _offre()
+    client.post(f"/api/offres/{offre_id}/lettre", json={"texte": RETOUCHEE})
+    [version] = client.get(f"/api/offres/{offre_id}/lettre/versions").json()["versions"]
+    assert version["paragraphes"] == MONTRES
+    assert client.get("/api/offres/999/lettre/versions").status_code == 404
+    client.cookies.clear()
+    assert client.get(f"/api/offres/{offre_id}/lettre/versions").status_code == 401
+
+
+def test_une_lettre_changee_entre_temps_ne_se_remplace_pas_sans_le_dire(pdf, client):
+    offre_id, repertoire = _offre()
+    route = f"/api/offres/{offre_id}/lettre"
+    depart = client.get(route).json()["empreinte"]
+    retouche.enregistrer(offre_id, "Une autre lettre.")
+    r = client.post(route, json={"texte": RETOUCHEE, "depart": depart})
+    assert (r.status_code, r.json()) == (409, {"erreur": "lettre_changee"})
+    assert _sur_le_disque(repertoire) == "Une autre lettre."
+    # Le même texte que la lettre en place : une réponse perdue se rejoue.
+    assert client.post(route, json={"texte": "Une autre lettre.", "depart": depart}).status_code == 200
+    depart = client.get(route).json()["empreinte"]
+    assert client.post(route, json={"texte": RETOUCHEE, "depart": depart}).status_code == 200
+    assert _sur_le_disque(repertoire) == RETOUCHEE
+    assert retouche.versions(offre_id)[0]["paragraphes"] == ["Une autre lettre."]
