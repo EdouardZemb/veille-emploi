@@ -133,6 +133,18 @@ def test_le_resultat_est_deterministe():
     assert a.texte == b.texte
 
 
+def test_apres_une_reponse_d_attente_le_mot_doit_en_parler():
+    r = relance.preparer(_offre(statut="reponse_recue"))
+    assert any("déjà répondu" in a for a in r.avertissements)
+    assert not any("déjà relancé" in a for a in r.avertissements)
+
+
+def test_une_relance_apres_une_attente_se_voit_dans_l_historique():
+    r = relance.preparer(_offre(statut="reponse_recue",
+                                evenements=[{"type": "relance_envoyee"}]))
+    assert any("déjà relancé" in a for a in r.avertissements)
+
+
 # --------------------------------------------------------------------------
 # La langue, choisie quand l'annonce ne la dit pas
 # --------------------------------------------------------------------------

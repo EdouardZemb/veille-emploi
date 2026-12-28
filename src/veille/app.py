@@ -30,7 +30,7 @@ from pydantic import BaseModel
 
 from . import (
     auth, config, db, documents, dossier, enrichissement, etats, factice, notifications, passkeys,
-    preparation, reglages, rendu, retouche,
+    preparation, reglages, rendu, retouche, suivi,
 )
 from .config import CHEMIN_DOSSIERS, CHEMIN_KIT, charger_criteres, recharger
 from .debit import LimiteDebit, cle_client
@@ -719,6 +719,7 @@ def api_offre(offre_id: int):
     if not o:
         raise HTTPException(404, "offre inconnue")
     o["etat"] = etats.etat_de(o)
+    o["revenue"] = etats.revenue(o, date.today())
     # La regle de la preparation, et le texte d'un mail, qui n'est jamais l'annonce entiere :
     # au-dela de 400 caracteres, la collecte ne le marque pas partiel.
     o["extrait"] = preparation.est_un_extrait(o) or (
@@ -726,7 +727,23 @@ def api_offre(offre_id: int):
     return o
 
 
-class ChangementStatut(BaseModel):
+class DatesDuSuivi(BaseModel):
+    """Les dates qu'on choisit (`suivi.py`). Absente, une date prend son défaut, ou ne change pas."""
+    date_candidature: str | None = None
+    date_relance_due: str | None = None
+    date_entretien: str | None = None
+    date_reprise: str | None = None
+
+    def dates(self) -> dict[str, str]:
+        return {c: v for c in suivi.COLONNES if (v := getattr(self, c)) is not None}
+
+    def journaliser(self, offre_id: int) -> None:
+        if dates := self.dates():
+            db.journaliser(offre_id, "dates",
+                           ", ".join(f"{c} {v or 'effacée'}" for c, v in dates.items()))
+
+
+class ChangementStatut(DatesDuSuivi):
     statut: str
     motif: str | None = None
     canal: str | None = None
@@ -740,16 +757,21 @@ def api_statut(offre_id: int, corps: ChangementStatut):
         # Les motifs d'ecartement sont la donnee qui dira ce que le scoring
         # rate : on refuse d'ecarter sans motif.
         raise HTTPException(400, "un motif est obligatoire pour ecarter une offre")
-    if not db.lire_offre(offre_id):
+    offre = db.lire_offre(offre_id)
+    if not offre:
         raise HTTPException(404, "offre inconnue")
-    db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal)
+    try:
+        dates = suivi.dates_du_statut(corps.statut, corps.dates(), offre, date.today())
+    except suivi.DateRefusee as refus:
+        raise HTTPException(400, str(refus)) from None
+    db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal, dates=dates)
+    corps.journaliser(offre_id)
     return {"ok": True, "offre": db.lire_offre(offre_id)}
 
 
-class MiseAJour(BaseModel):
+class MiseAJour(DatesDuSuivi):
     notes: str | None = None
     vue: int | None = None
-    date_relance_due: str | None = None
     canal_candidature: str | None = None
     # Memorises par offre : il ne doit pas ressaisir ce qu'il a deja trouve.
     contact_nom: str | None = None
@@ -762,8 +784,18 @@ class MiseAJour(BaseModel):
 
 @app.post("/api/offres/{offre_id}", dependencies=[Depends(auth.exiger_session)])
 def api_maj(offre_id: int, corps: MiseAJour):
+    offre = db.lire_offre(offre_id)
+    if not offre:
+        raise HTTPException(404, "offre inconnue")
     champs = {k: v for k, v in corps.model_dump().items() if v is not None}
+    demandees = corps.dates()
+    if demandees:
+        try:
+            champs |= suivi.dates_a_modifier(offre["statut"], demandees, offre, date.today())
+        except suivi.DateRefusee as refus:
+            raise HTTPException(400, str(refus)) from None
     db.maj_champs(offre_id, **champs)
+    corps.journaliser(offre_id)
     return {"ok": True}
 
 
@@ -1209,10 +1241,16 @@ def api_relance(offre_id: int):
 @app.post("/api/offres/{offre_id}/relance/envoyee",
           dependencies=[Depends(auth.exiger_session)])
 def api_relance_envoyee(offre_id: int):
-    """Marquage manuel : la console n'envoie rien, elle enregistre qu'il l'a fait."""
-    if not db.lire_offre(offre_id):
+    """Marquage manuel : la console n'envoie rien, elle enregistre qu'il l'a fait.
+
+    Après une réponse d'attente, le statut reste : le Bilan le compte comme une réponse. Seule
+    sa date de reprise repart.
+    """
+    offre = db.lire_offre(offre_id)
+    if not offre:
         raise HTTPException(404, "offre inconnue")
-    db.changer_statut(offre_id, "relance_envoyee")
+    suite = "reponse_recue" if offre["statut"] == "reponse_recue" else "relance_envoyee"
+    db.changer_statut(offre_id, suite)
     db.journaliser(offre_id, "relance_envoyee", "")
     return {"ok": True}
 
