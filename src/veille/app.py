@@ -70,7 +70,8 @@ async def cycle_de_vie(_: FastAPI):
         PLANIFICATEUR.arreter()
 
 
-app = FastAPI(title="Veille emploi", docs_url=None, redoc_url=None, lifespan=cycle_de_vie)
+app = FastAPI(title="Veille emploi", docs_url=None, redoc_url=None, openapi_url=None,
+              lifespan=cycle_de_vie)
 app.mount("/static", StaticFiles(directory=ICI / "static"), name="static")
 gabarits = Jinja2Templates(directory=str(ICI / "templates"))
 
@@ -191,6 +192,8 @@ async def en_tetes_de_securite(request: Request, suite):
     # formulaire du meme site, et controler_l_origine refuse POST /deconnexion. same-origin
     # n'envoie jamais l'adresse a un autre site.
     reponse.headers.setdefault("Referrer-Policy", "same-origin")
+    # Un fichier servi se lit selon le type annonce, jamais selon ce que le navigateur devine.
+    reponse.headers.setdefault("X-Content-Type-Options", "nosniff")
     return reponse
 
 
@@ -525,6 +528,8 @@ def api_offres(
     for o in offres:
         o["completude"] = _completude.evaluer(o).as_dict()
         o["etat"] = etats.etat_de(o)
+        # Le texte de l'annonce ne se lit que dans le detail : ici, il alourdit chaque recherche.
+        del o["description"]
     return {"offres": offres, "total": total, "au_dessus_du_seuil": au_dessus, "seuil": seuil}
 
 
