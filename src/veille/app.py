@@ -764,9 +764,30 @@ def api_statut(offre_id: int, corps: ChangementStatut):
         dates = suivi.dates_du_statut(corps.statut, corps.dates(), offre, date.today())
     except suivi.DateRefusee as refus:
         raise HTTPException(400, str(refus)) from None
-    db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal, dates=dates)
+    avant = db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal,
+                              dates=dates)
     corps.journaliser(offre_id)
-    return {"ok": True, "offre": db.lire_offre(offre_id)}
+    offre = db.lire_offre(offre_id)
+    # `avant` et `apres` reviennent tels quels si le geste s'annule.
+    return {"ok": True, "offre": offre, "avant": avant,
+            "apres": {cle: offre[cle] for cle in db.CHAMPS_DU_STATUT}}
+
+
+class AnnulationStatut(BaseModel):
+    # L'état que le geste a laissé, et celui d'avant, tels que `api_statut` les a rendus.
+    apres: dict[str, str | None]
+    avant: dict[str, str | None]
+
+
+@app.post("/api/offres/{offre_id}/statut/annuler", dependencies=[Depends(auth.exiger_session)])
+def api_annuler_statut(offre_id: int, corps: AnnulationStatut):
+    """« Annuler », dans le message qui suit un geste."""
+    champs = set(db.CHAMPS_DU_STATUT)
+    if set(corps.avant) != champs or set(corps.apres) != champs or corps.avant["statut"] not in STATUTS:
+        raise HTTPException(400, "l'état d'avant est illisible")
+    if not db.annuler_statut(offre_id, corps.apres, corps.avant):
+        raise HTTPException(409, "Cette offre a changé depuis : rien n'est annulé.")
+    return {"ok": True}
 
 
 class MiseAJour(DatesDuSuivi):

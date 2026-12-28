@@ -183,8 +183,8 @@ def fiches(parcours, tmp_path_factory):
     return ids
 
 
-def _inventer(titres: list[str], chemin: str, statut: str) -> list[int]:
-    """Des offres inventées de la source `parcours`, au-dessus du seuil, dans `statut`."""
+def _inventer(titres: list[str], chemin: str, statut: str, source: str = SOURCE) -> list[int]:
+    """Des offres inventées de `source`, au-dessus du seuil, dans `statut`."""
     from veille import db, reglages
     from veille.collectors.base import ingerer
     from veille.models import Offre
@@ -201,7 +201,7 @@ def _inventer(titres: list[str], chemin: str, statut: str) -> list[int]:
             )
             for n, (titre, adresse) in enumerate(zip(titres, adresses), 1)
         ],
-        SOURCE,
+        source,
     )
     ids = []
     with db.connexion() as cx:

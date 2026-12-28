@@ -25,6 +25,16 @@ toucher, ou « N'est plus en ligne »). Toucher une notification ouvre
 « À faire » ; celle d'une seule offre y ouvre aussi sa fiche, après la
 connexion s'il le faut.
 
+Après un changement d'état (« Plus tard », « Non », « Je l'ai envoyée », une
+réponse), le message propose « Annuler » pendant huit secondes : l'offre retrouve
+son état d'avant, motif et dates compris. Seul le dernier geste s'annule ainsi.
+
+Une note ou un texte d'annonce pas encore enregistré se garde sur l'appareil :
+il revient dans son champ après un retour, une fenêtre fermée ou une session
+expirée. Si la note a changé entre-temps sur un autre appareil, la console la
+montre à côté de ta saisie, avant que tu l'enregistres. L'enregistrer efface le
+brouillon, se déconnecter efface tous les brouillons.
+
 Dans « Plus », *Toutes les offres* montre une ligne par offre (l'intitulé,
 l'employeur, le score, l'état), qui ouvre sa fiche, sous trois filtres
 toujours visibles : la recherche, l'état et la famille. Sans état choisi, elle
@@ -34,7 +44,8 @@ accents, la casse et l'ordre des mots, dans l'intitulé, l'employeur et le lieu.
 « Chercher une offre » l'ouvre, le curseur dans la recherche. *Mes critères*
 porte les offres à classer, « Recalculer tous les scores » et le rappel que
 les critères se changent dans la configuration de l'instance ; la pastille de
-« Plus » compte les offres à classer. Le *Bilan* porte l'entonnoir, les
+« Plus » compte les offres à classer. Le *Bilan* porte l'entonnoir (une
+candidature y compte par son état : revenue « À voir », elle ne compte plus), les
 tableaux par canal, par famille et par source, les motifs d'écartement, puis
 trois listes repliées : les archivées, les closes et les mises de côté. Une
 pastille sur sa ligne compte les archivées nouvelles, et s'éteint quand on
