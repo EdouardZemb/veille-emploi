@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import shutil
 import uuid
 import zipfile
 
@@ -261,6 +262,9 @@ def _dossier_attendu(
         "destinataire_en_rouge": False,
         "lettre": a_lire,
         "retouchee": False,
+        "incomplet": False,
+        "langue_a_choisir": False,
+        "langue_choisie": "",
         "avertissements": list(avertissements),
     }
 
@@ -683,6 +687,9 @@ def test_le_dossier_pret_liste_les_pieces_du_paquet_d_envoi():
         "destinataire_en_rouge": False,
         "lettre": False,
         "retouchee": False,
+        "incomplet": False,
+        "langue_a_choisir": False,
+        "langue_choisie": "",
         "avertissements": [],
     }
     # Le paquet est refermé : `generer` peut le supprimer, ce que Windows refuse à un fichier ouvert.
@@ -695,6 +702,7 @@ def test_sans_paquet_d_envoi_le_dossier_pret_n_a_aucune_piece():
         "nom": NOM_DOSSIER, "pieces": [], "archive": False, "destinataire": DESTINATAIRE_VIDE,
         "destinataire_lettre": None, "destinataire_en_rouge": False, "lettre": True,
         "retouchee": False,
+        "incomplet": True, "langue_a_choisir": False, "langue_choisie": "",
         "avertissements": [],
     }
 
@@ -706,6 +714,7 @@ def test_un_paquet_tronque_vaut_un_paquet_absent():
         "nom": NOM_DOSSIER, "pieces": [], "archive": False, "destinataire": DESTINATAIRE_VIDE,
         "destinataire_lettre": None, "destinataire_en_rouge": False, "lettre": False,
         "retouchee": False,
+        "incomplet": True, "langue_a_choisir": False, "langue_choisie": "",
         "avertissements": [],
     }
     _paquet(repertoire).unlink()
@@ -1339,3 +1348,96 @@ def test_sans_squelette_ou_sans_note_rien_ne_le_dit():
     assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"] == []
     (repertoire / lettre.NOM_DESTINATAIRE).unlink()
     assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"] == []
+
+
+# --------------------------------------------------------------------------
+# « Dossier incomplet » : le titre, et ce que disent les listes et la fiche (#66)
+# --------------------------------------------------------------------------
+
+
+def _au_paquet(pieces, **offre):
+    return _dossier_sur_disque(
+        pieces, paquet=[rendu.nom_pour_envoi(f) for f in pieces],
+        nom=f"dossier-{uuid.uuid4().hex}", **offre)
+
+
+def _dit_incomplet(offre_id) -> bool:
+    """Ce que dit l'écran, une fois vérifié que les listes disent la même chose."""
+    offre = db.lire_offre(offre_id)
+    ecran = preparation.dossier_pret(offre)["incomplet"]
+    preparation.dire_les_incomplets([offre])
+    assert offre["dossier_incomplet"] is ecran
+    return ecran
+
+
+@pytest.mark.parametrize(("pieces", "incomplet"), [
+    (COMPLET, False),
+    ((*COMPLET, "annexe-technique.pdf"), False),
+    (["cv.fr.pdf"], True),
+    ([LETTRE_PDF], True),
+    ([], True),
+])
+def test_sans_lettre_ou_sans_cv_le_dossier_est_incomplet(pieces, incomplet):
+    offre_id, _ = _au_paquet(pieces)
+    assert _dit_incomplet(offre_id) is incomplet
+
+
+def test_sans_paquet_le_dossier_est_incomplet():
+    offre_id, _ = _dossier_sur_disque(COMPLET)
+    assert _dit_incomplet(offre_id) is True
+
+
+def test_un_squelette_rend_le_dossier_incomplet_un_marqueur_non():
+    offre_id, repertoire = _dossier_a_la_lettre("Bonjour [[nom]]", SQUELETTE)
+    assert _dit_incomplet(offre_id) is True
+    (repertoire / lettre.NOM_LETTRE).write_text("Mes phrases, [[nom]].", encoding="utf-8")
+    assert _dit_incomplet(offre_id) is False
+
+
+def test_les_listes_ne_jugent_que_les_dossiers_a_envoyer():
+    """Une offre envoyée, ou sans dossier, n'est pas jugée ; un dossier qui a quitté le disque
+    n'est pas dit prêt ; aucune n'arrête les suivantes."""
+    envoyee, _ = _au_paquet(["cv.fr.pdf"])
+    db.changer_statut(envoyee, "candidature_envoyee")
+    disparu, repertoire = _au_paquet([])
+    shutil.rmtree(repertoire)
+    dernier, _ = _au_paquet(COMPLET)
+    offres = [db.lire_offre(i) for i in (envoyee, _offre("interessante"), disparu, dernier)]
+    preparation.dire_les_incomplets(offres)
+    assert [o.get("dossier_incomplet") for o in offres] == [None, None, True, False]
+
+
+def test_un_dossier_illisible_n_est_pas_dit_pret():
+    """Une lettre abîmée : la file s'affiche quand même."""
+    offre_id, repertoire = _au_paquet(COMPLET)
+    (repertoire / lettre.NOM_LETTRE).write_bytes("lettre inventée".encode("latin-1"))
+    offre = db.lire_offre(offre_id)
+    preparation.dire_les_incomplets([offre])
+    assert offre["dossier_incomplet"] is True
+
+
+FRANCAIS = "Nous cherchons une personne pour notre équipe, avec de l'expérience dans les tests. "
+ALLEMAND = "Wir suchen für unser Team eine Person mit Erfahrung, und Sie arbeiten bei uns. "
+
+
+@pytest.mark.parametrize(("description", "pieces", "a_choisir"), [
+    ("Zzz.", ["cv.fr.pdf"], True),
+    (ALLEMAND, ["cv.fr.pdf"], True),
+    # La langue se lit : il manque autre chose, que les avertissements disent.
+    (FRANCAIS, ["cv.fr.pdf"], False),
+    # La lettre est là : rien à choisir.
+    ("Zzz.", COMPLET, False),
+])
+def test_la_langue_se_choisit_quand_elle_prive_de_lettre(description, pieces, a_choisir):
+    offre_id, _ = _au_paquet(pieces, description=description)
+    assert preparation.dossier_pret(db.lire_offre(offre_id))["langue_a_choisir"] is a_choisir
+    # Choisie, elle ne se redemande pas.
+    db.maj_champs(offre_id, langue_choisie="en")
+    d = preparation.dossier_pret(db.lire_offre(offre_id))
+    assert (d["langue_a_choisir"], d["langue_choisie"]) == (False, "en")
+
+
+def test_sans_paquet_lisible_la_langue_ne_se_demande_pas():
+    """L'écran dit déjà de régénérer : la lettre est peut-être là, et le zip seul abîmé."""
+    offre_id, _ = _dossier_sur_disque(["cv.fr.pdf"], description="Zzz.")
+    assert preparation.dossier_pret(db.lire_offre(offre_id))["langue_a_choisir"] is False

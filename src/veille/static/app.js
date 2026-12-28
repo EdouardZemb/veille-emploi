@@ -994,6 +994,7 @@ const RAISONS = {
   apres_entretien: "Sans nouvelles depuis l'entretien",
   entretien_a_dater: "Date d'entretien à noter",
   a_envoyer: 'Dossier prêt à envoyer',
+  a_completer: 'Dossier incomplet',
   a_preparer: 'Dossier à préparer',
 };
 
@@ -1304,7 +1305,7 @@ function actionsDeFiche(o) {
           <button class="discret" data-action="envoyee">Je l'ai envoyée</button>`;
       }
       return `<button data-action="envoyee">Je l'ai envoyée</button>
-        <button class="discret" data-action="preparer">Dossier prêt ›</button>`;
+        <button class="discret" data-action="preparer">${o.dossier_incomplet ? 'Dossier incomplet' : 'Dossier prêt'} ›</button>`;
     case 'envoyee':
       return `<button data-action="relance">Mot de relance</button>
         ${boutonsReponse([...(o.statut === 'reponse_recue' ? [] : [['reponse_recue', "Réponse d'attente"]]),
@@ -1679,8 +1680,11 @@ function afficherDossierPret(id, r) {
       (<code>/donnees/kit</code> en conteneur) dès qu'il est livré (<code>docs/CANDIDATURE.md</code>,
       « Copier ton kit sur le serveur »).</p>` : '';
   montrerEtape(`${avertissementsEtape(r)}
-    <h2>Dossier prêt</h2>
+    <h2>${d.incomplet ? 'Dossier incomplet' : 'Dossier prêt'}</h2>
     ${provisoire}
+    ${d.langue_a_choisir ? `<p class="resume">Le paquet n'a pas de lettre, et l'annonce ne dit pas
+      s'il la faut en français ou en anglais. Choisis : la lettre et les pièces se refont dans
+      cette langue. ${d.lettre ? remplace : ''}</p>${boutonsLangue()}` : ''}
     ${adressee}
     ${reference}
     ${d.lettre ? `<details class="repli" id="volet-lettre"><summary>Lire la lettre</summary>
@@ -1699,6 +1703,8 @@ function afficherDossierPret(id, r) {
     <div id="zone-destinataire"></div>
     <div id="zone-affinement"></div>`);
   brancherLecture(id);
+  const refaireEnLangue = bouton => preparerCandidature(id, bouton, { regenerer: true });
+  brancherLangue(id, refaireEnLangue);
   $('#btn-envoyee-pret').onclick = () => demanderCanal(id);
   const modifier = $('#btn-modifier-lettre');
   if (modifier) modifier.onclick = () => gesteNeuf(modifier, () => ouvrirEditeur(id));
@@ -1713,7 +1719,10 @@ function afficherDossierPret(id, r) {
       <p class="resume menu">La lettre et les pièces se refont d'après l'offre et ton kit
         d'aujourd'hui. ${remplace}</p>
       <div class="actions"><button class="discret" id="btn-regenerer-oui">Régénérer maintenant</button></div>
+      ${d.langue_choisie ? `<p class="resume menu">Tu as choisi la langue de cette offre. Régénérer
+        dans l'autre :</p>${boutonsLangue(d.langue_choisie)}` : ''}
     </div>`;
+    brancherLangue(id, refaireEnLangue);
     const oui = $('#btn-regenerer-oui');
     oui.onclick = () => preparerCandidature(id, oui, { regenerer: true });
   };
@@ -1949,8 +1958,10 @@ const GROUPES_CANDIDATURES = ['je_postule', 'envoyee', 'entretien'];
 
 function ligneCandidature(o, groupe) {
   let repere = '';
-  if (groupe === 'je_postule') repere = o.dossier ? 'dossier prêt' : 'à préparer';
-  else if (relanceAttendue(o)) repere = `relance le ${jourLisible(o.date_relance_due)}`;
+  if (groupe === 'je_postule') {
+    if (!o.dossier) repere = 'à préparer';
+    else repere = o.dossier_incomplet ? 'dossier incomplet' : 'dossier prêt';
+  } else if (relanceAttendue(o)) repere = `relance le ${jourLisible(o.date_relance_due)}`;
   else if (o.statut === 'reponse_recue') {
     repere = `réponse d'attente${o.date_reprise ? `, reprendre contact le ${jourLisible(o.date_reprise)}` : ''}`;
   } else if (groupe === 'entretien') {
@@ -2612,6 +2623,8 @@ function brancherAffinement(id) {
         $('#btn-appliquer-affine').onclick = async () => {
           await api(`/api/offres/${id}/affiner/appliquer`, { method: 'POST' });
           message('Version affinée appliquée — la version assemblée est conservée.');
+          // Une lettre qui n'était que le squelette ne l'est plus : la file le dit aussi.
+          rafraichir();
         };
         $('#btn-revenir-assemble').onclick = async () => {
           try {
@@ -2893,16 +2906,20 @@ function boutonsLangue(sauf = '') {
 }
 
 function brancherLangue(id, apres) {
-  $$('.choix-langue [data-langue]').forEach(b => {
+  const boutons = $$('.choix-langue [data-langue]');
+  // Une seule langue à la fois : l'autre, touchée pendant la génération, s'enregistrerait sans
+  // que la lettre la suive.
+  const eteindre = eteints => boutons.forEach(b => { b.disabled = eteints; });
+  boutons.forEach(b => {
     b.onclick = async () => {
-      b.disabled = true;
+      eteindre(true);
       try {
         await api(`/api/offres/${Number(id)}`, {
           method: 'POST', body: JSON.stringify({ langue_choisie: b.dataset.langue }),
         });
         await apres(b);
       } catch (e) { message(e.message, true); }
-      finally { b.disabled = false; }
+      finally { eteindre(false); }
     };
   });
 }

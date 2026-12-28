@@ -380,6 +380,15 @@ chaque ouverture, pas seulement au passage qui génère :
 - la lettre porte encore des marqueurs à compléter, et combien ;
 - deux pièces partent sous le même nom.
 
+Sans CV, sans lettre, ou avec une lettre qui n'est que le squelette, l'écran
+s'intitule « Dossier incomplet ». « À faire », « Candidatures » et la fiche
+disent la même chose. L'envoi reste possible.
+
+Quand il n'y a pas de lettre parce que la langue de l'annonce n'est pas
+reconnue, ou n'est pas servie, l'écran propose « Français » et « Anglais » : la
+langue choisie reste sur l'offre, et le dossier se refait dans cette langue.
+« Régénérer le dossier » propose ensuite l'autre, pour corriger une erreur.
+
 Un paquet d'envoi absent ou illisible (un dossier ancien, un zip tronqué) ne
 donne aucune pièce. L'écran le dit, et « Régénérer le dossier » prend la place
 de « Tout en un zip ».
@@ -401,7 +410,8 @@ porte ; sans destinataire enregistré, il le dit, sans rien affirmer de la
 lettre.
 
 Sur la fiche d'une offre « Je postule » qui a déjà son dossier,
-« Dossier prêt › » ouvre cet écran sans rien générer.
+« Dossier prêt › » (ou « Dossier incomplet › ») ouvre cet écran sans rien
+générer.
 
 ### Deux paquets, et c'est le point important
 
