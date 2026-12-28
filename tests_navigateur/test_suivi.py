@@ -189,6 +189,7 @@ def test_les_panneaux_de_dates_se_touchent_du_doigt_et_tiennent_dans_l_ecran(
         telephone, offre, statut):
     offre_id = offre(statut)
     _fiche(telephone, offre_id).locator('[data-action="dates"]').click()
+    expect(telephone.locator(".panneau-dates")).to_be_visible()
     mesures = telephone.locator(".panneau-dates input, .panneau-dates button").evaluate_all(
         "es => es.map(e => e.getBoundingClientRect().height)")
     assert len(mesures) >= 2
