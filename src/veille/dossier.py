@@ -97,6 +97,15 @@ AVERTISSEMENT_PAQUET_VIDE = (
 )
 
 
+def avertissement_langue(langue: str) -> str:
+    """Ce qui manque au paquet d'une annonce dont la langue n'est pas servie (« de »), ou pas
+    reconnue (vide) : une seule cause, donc une seule phrase. L'écran propose le choix dessous.
+    Un CV sans étiquette de langue, lui, part toujours : la phrase ne dit pas qu'il manque."""
+    debut = (f"L'annonce est en {langue_lisible(langue)}" if langue
+             else "La langue de l'annonce n'est pas reconnue")
+    return f"{debut} : le paquet n'a ni lettre, ni les pièces que ton kit réserve à une langue."
+
+
 def avertissement_marqueurs(nombre: int) -> str:
     return (
         f"{nombre} marqueur(s) encore à compléter dans la lettre : ils sont surlignés en "
@@ -579,11 +588,10 @@ def _choisir_lettre(offre: dict[str, Any]) -> tuple[Path | None, str]:
             # Bonne langue, mais c'est le squelette du depot : aucune de ses
             # phrases dedans. Il doit le savoir avant de relire.
             return chemin, (
-                f"Aucune lettre en {langue.upper()} dans ton kit. La console "
-                f"est retombée sur le squelette « {chemin.name} », qui ne "
-                f"contient aucune de tes phrases — il est à compléter "
-                f"entièrement. À écrire côté kit : "
-                f"{', '.join(_noms_attendus(offre))}."
+                f"Ton kit n'a pas de lettre en {langue_lisible(langue)} pour cette "
+                f"offre : celle-ci n'est qu'un squelette, sans aucune de tes phrases. "
+                f"Touche « Modifier la lettre » pour l'écrire, ou dépose une lettre "
+                f"dans ton kit, puis régénère le dossier."
             )
         return chemin, ""
 
@@ -594,24 +602,8 @@ def _choisir_lettre(offre: dict[str, Any]) -> tuple[Path | None, str]:
     # faux : une lettre francaise chez un recruteur germanophone est
     # eliminatoire, alors qu'un dossier incomplet et signale ne coute que du
     # temps. Mieux vaut rendre rien et le dire fort.
-    if not langue:
-        return None, (
-            "LANGUE INDÉTERMINÉE : l'annonce ne porte pas assez de mots pour "
-            "que la console tranche entre le français, l'anglais et "
-            "l'allemand. Aucune lettre n'a été générée — elle aurait eu une "
-            "chance sur trois d'être dans la mauvaise langue. Colle le texte "
-            "complet de l'annonce, ou écris la lettre à la main."
-        )
     if langue not in LANGUES_SERVIES:
-        return None, (
-            f"LANGUE : cette annonce est en {langue_lisible(langue).upper()}, "
-            f"et tu n'as aucune lettre dans cette langue. Aucune lettre n'a "
-            f"été générée : une lettre dans la mauvaise langue est "
-            f"éliminatoire, un dossier incomplet ne l'est pas. "
-            f"Si tu veux répondre quand même, écris-la à la main — ou "
-            f"télécharge les pièces depuis Plus › Documents et compose "
-            f"l'envoi toi-même."
-        )
+        return None, avertissement_langue(langue)
     return None, (
         f"LANGUE : cette annonce est en {langue_lisible(langue)} et aucun "
         f"gabarit n'existe dans cette langue. Aucune lettre n'a été générée. "
@@ -924,15 +916,8 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
             f"Offre détectée : {langue}/{pays}. Pièces non jointes car destinées à un autre "
             f"contexte : {', '.join(ecartees)}"
         )
-    elif ecartees:
-        # Langue allemande ou indeterminee : AUCUN CV ne convient, et le dire
-        # vaguement laisserait croire a un detail de contexte.
-        avertissements.append(
-            f"AUCUNE PIÈCE ÉTIQUETÉE PAR LANGUE N'A ÉTÉ JOINTE : l'annonce est "
-            f"en {langue_lisible(langue)}, et tes pièces sont étiquetées fr ou "
-            f"en. Écartées : {', '.join(ecartees)}. Tu peux les télécharger "
-            f"depuis Plus › Documents si tu décides de répondre quand même."
-        )
+    elif langue not in LANGUES_SERVIES and avertissement_langue(langue) not in avertissements:
+        avertissements.append(avertissement_langue(langue))
     if supplantees:
         avertissements.append(
             f"Version moins spécifique non jointe : {', '.join(supplantees)}. "
@@ -943,7 +928,8 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
             f"Jamais jointe automatiquement, téléchargeable depuis "
             f"Plus › Documents si on te la demande : {', '.join(manuelles)}"
         )
-    if not any(f.lower().endswith(".pdf") for f in fichiers):
+    # Hors des langues servies, `avertissement_langue` dit deja pourquoi le CV manque.
+    if langue in LANGUES_SERVIES and not any(f.lower().endswith(".pdf") for f in fichiers):
         avertissements.append(AVERTISSEMENT_AUCUN_CV)
 
     # --- 3. Fiche de l'offre, pour preparer l'entretien ------------------
@@ -1045,7 +1031,7 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
         for f in pieces_envoi:
             z.write(cible / f, arcname=rendu.nom_pour_envoi(f))
 
-    if not pieces_envoi:
+    if langue in LANGUES_SERVIES and not pieces_envoi:
         avertissements.append(AVERTISSEMENT_PAQUET_VIDE)
 
     # La generation est complete : la lettre, s'il y en a une, est faite de ces

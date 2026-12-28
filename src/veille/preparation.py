@@ -301,9 +301,16 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     if (repertoire / lettre.NOM_PDF_A_REFAIRE).exists():
         avertissements.append(PDF_A_REFAIRE)
     essentiels, a_completer = _manques_du_paquet(repertoire, pieces)
+    langue = dossier.detecter_langue(offre)
+    langue_a_choisir = (
+        archive and langue not in dossier.LANGUES_SERVIES
+        and not any(piece["nom"] == _nom_de_la_lettre() for piece in pieces)
+    )
+    if langue_a_choisir:
+        # Une seule cause : le CV et la lettre qui manquent ne se redisent pas à côté.
+        essentiels = [dossier.avertissement_langue(langue)]
     if archive:
         avertissements += [*essentiels, *a_completer]
-    sans_lettre = not any(piece["nom"] == _nom_de_la_lettre() for piece in pieces)
     avertissements += [
         f"{', '.join(memes)} partent sous le même nom, {nom} : le recruteur n'en recevra "
         f"qu'une. Renomme les autres dans le kit."
@@ -325,10 +332,7 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
         "lettre": dossier.lire_lettre(repertoire) is not None,
         "retouchee": lettre.est_retouchee(repertoire),
         "incomplet": bool(essentiels),
-        "langue_a_choisir": (
-            archive and sans_lettre
-            and dossier.detecter_langue(offre) not in dossier.LANGUES_SERVIES
-        ),
+        "langue_a_choisir": langue_a_choisir,
         "langue_choisie": offre.get("langue_choisie") or "",
         "avertissements": avertissements,
     }

@@ -874,7 +874,8 @@ def test_la_note_porte_les_quatre_champs_et_rien_d_autre(tmp_path):
 
 
 def test_un_pdf_en_retard_sur_la_lettre_se_dit_apres_l_inachevement():
-    offre_id, repertoire = _dossier_sur_disque(["cv.fr.pdf"], paquet=[])
+    offre_id, repertoire = _dossier_sur_disque(
+        ["cv.fr.pdf"], paquet=[], description=FRANCAIS)
     (repertoire / lettre.NOM_PDF_A_REFAIRE).touch()
     assert preparation.dossier_pret(db.lire_offre(offre_id))["avertissements"] == [
         PDF_A_REFAIRE, dossier.AVERTISSEMENT_PAQUET_VIDE]
@@ -885,7 +886,8 @@ def test_un_pdf_en_retard_sur_la_lettre_se_dit_apres_l_inachevement():
 
 def test_dossier_pret_dit_la_retouche_et_ce_que_dit_le_texte(monkeypatch):
     """Les alertes du texte suivent ce qui manque au paquet, et précèdent l'écart du destinataire."""
-    offre_id, repertoire = _dossier_sur_disque(["cv.fr.pdf"], paquet=[])
+    offre_id, repertoire = _dossier_sur_disque(
+        ["cv.fr.pdf"], paquet=[], description=FRANCAIS)
     (repertoire / lettre.NOM_META).write_text('{"etat": "redigee"}', encoding="utf-8")
     dossier.ecrire_note_destinataire(repertoire, ADRESSEE)
     lus = []
@@ -1195,6 +1197,7 @@ def _avertissements(pieces, texte_lettre=None, inacheve=False) -> list[str]:
     """Ce que dit « Dossier prêt » d'un dossier de ces `pieces`, toutes dans le paquet."""
     offre_id, repertoire = _dossier_sur_disque(
         pieces, paquet=[rendu.nom_pour_envoi(f) for f in pieces], nom=f"dossier-{uuid.uuid4().hex}",
+        description=FRANCAIS,
     )
     if texte_lettre is not None:
         _ecrire_lettre(repertoire, texte_lettre)
@@ -1435,6 +1438,16 @@ def test_la_langue_se_choisit_quand_elle_prive_de_lettre(description, pieces, a_
     db.maj_champs(offre_id, langue_choisie="en")
     d = preparation.dossier_pret(db.lire_offre(offre_id))
     assert (d["langue_a_choisir"], d["langue_choisie"]) == (False, "en")
+
+
+@pytest.mark.parametrize("pieces", [[], ["cv.fr.pdf"], ["annexe-technique.pdf"]])
+@pytest.mark.parametrize(("description", "langue"), [("Zzz.", ""), (ALLEMAND, "de")])
+def test_la_langue_a_choisir_se_dit_seule(description, langue, pieces):
+    """Le CV et la lettre manquent pour cette seule raison : ils ne se redisent pas à côté."""
+    offre_id, _ = _au_paquet(pieces, description=description)
+    d = preparation.dossier_pret(db.lire_offre(offre_id))
+    assert d["avertissements"] == [dossier.avertissement_langue(langue)]
+    assert d["incomplet"] is True
 
 
 def test_sans_paquet_lisible_la_langue_ne_se_demande_pas():

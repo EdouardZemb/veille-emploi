@@ -1770,9 +1770,8 @@ function afficherDossierPret(id, r) {
   montrerEtape(`${enAttente ? `<p class="avert grave">${RETOUCHE_EN_ATTENTE}</p>` : ''}${avertissementsEtape(r)}
     <h2>${d.incomplet ? 'Dossier incomplet' : 'Dossier prêt'}</h2>
     ${provisoire}
-    ${d.langue_a_choisir ? `<p class="resume">Le paquet n'a pas de lettre, et l'annonce ne dit pas
-      s'il la faut en français ou en anglais. Choisis : la lettre et les pièces se refont dans
-      cette langue. ${d.lettre ? remplace : ''}</p>${boutonsLangue()}` : ''}
+    ${d.langue_a_choisir ? `<p class="resume">Choisis la langue de ta candidature : la lettre et
+      les pièces se refont dans cette langue. ${d.lettre ? remplace : ''}</p>${boutonsLangue()}` : ''}
     ${adressee}
     ${reference}
     ${d.lettre ? `<details class="repli" id="volet-lettre"><summary>Lire la lettre</summary>

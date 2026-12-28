@@ -385,8 +385,8 @@ s'intitule « Dossier incomplet ». « À faire », « Candidatures » et la fic
 disent la même chose. L'envoi reste possible.
 
 Quand il n'y a pas de lettre parce que la langue de l'annonce n'est pas
-reconnue, ou n'est pas servie, l'écran propose « Français » et « Anglais » : la
-langue choisie reste sur l'offre, et le dossier se refait dans cette langue.
+reconnue, ou n'est pas servie, l'écran le dit en une phrase, qui vaut aussi pour les
+pièces de ton kit étiquetées, et propose « Français » et « Anglais » : la langue choisie reste sur l'offre, et le dossier se refait dans cette langue.
 « Régénérer le dossier » propose ensuite l'autre, pour corriger une erreur.
 
 Un paquet d'envoi absent ou illisible (un dossier ancien, un zip tronqué) ne
