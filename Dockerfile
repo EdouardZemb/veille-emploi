@@ -10,11 +10,11 @@
 # uv installe le verrou (uv.lock). Il n'est que monté le temps d'un RUN : il n'entre pas dans
 # l'image. Sa version est celle de Dependabot, qui écrit le verrou, au 2026-12-23 ; empreinte de
 # l'index multi-architecture, que Dependabot fait monter comme celle de Python.
-FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # python:3.13-slim (Python 3.13.18), résolue le 2026-10-28 ; empreinte de l'index
 # multi-architecture. Dependabot la fait monter (.github/dependabot.yml).
-FROM python:3.13-slim@sha256:2d44738ebf4ce5f63b9d9ea871e9c7cfdc0426f7b0c97cac915fd88ded1d86bb
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 
 # Les bibliothèques de WeasyPrint (Pango et HarfBuzz, dont libharfbuzz-subset0, qui découpe les
 # polices des PDF), DejaVu (les lettres en PDF sont en DejaVu Serif), et la base des fuseaux : les
