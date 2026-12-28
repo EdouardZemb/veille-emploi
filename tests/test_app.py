@@ -53,6 +53,14 @@ def connecte(client):
 # --------------------------------------------------------------------------
 
 
+def test_le_favicon_se_sert_sans_session(client):
+    """Le navigateur la demande de lui-même, page de connexion comprise : un 404 s'écrivait
+    dans sa console."""
+    r = client.get("/favicon.ico")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/png"
+
+
 def test_racine_redirige_vers_la_connexion_sans_session(client):
     client.cookies.clear()
     r = client.get("/")
