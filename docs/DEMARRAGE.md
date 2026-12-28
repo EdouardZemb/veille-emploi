@@ -247,6 +247,12 @@ il ne part jamais au serveur ni dans un journal.
    téléphone, voir plus bas.
 3. 👤 La console s'ouvre.
 
+   Si le téléphone refuse, la page dit pourquoi, et le lien sert encore. Il
+   faut un verrouillage d'écran, un compte Google sur le téléphone (ou un autre
+   gestionnaire de mots de passe), et Chrome 129 ou plus récent. Un lien ouvert
+   depuis une note ou un message peut s'afficher hors de Chrome : ouvre-le alors
+   dans Chrome.
+
 La bascule du serveur réel, du mot de passe unique aux passkeys, a été faite
 le 27/10/2026 : le § 4 du `docs/DEMARRAGE.md` du dépôt de données n'en garde
 qu'un paragraphe daté, et le geste entier, avec son retour arrière, se relit

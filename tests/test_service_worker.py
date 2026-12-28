@@ -1,4 +1,5 @@
-"""`pushsubscriptionchange` dans le service worker (E11, décision 13 du plan du lot 3).
+"""Le service worker : la notification qu'il montre, et `pushsubscriptionchange` (E11, décision 13
+du plan du lot 3).
 
 Quand le navigateur change l'abonnement, `sw.js` renvoie le nouveau au serveur, en se réabonnant
 avec la clé de l'ancien s'il n'en a pas reçu, puis retire l'ancien s'il diffère ; sans l'un ni
@@ -15,7 +16,9 @@ from __future__ import annotations
 
 import json
 import shutil
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 from urllib.parse import quote
 
@@ -43,6 +46,7 @@ const SCENARIO = %(scenario)s;
 const ecouteurs = {};
 const appels = [];
 const subscribes = [];
+const notifications = [];
 function abonnement(endpoint, cle) {
   return {
     endpoint,
@@ -57,7 +61,10 @@ const faux = {
   clients: { claim: () => Promise.resolve(), matchAll: () => Promise.resolve([]),
              openWindow: () => Promise.resolve(null) },
   registration: {
-    showNotification: () => Promise.resolve(),
+    showNotification: (titre, options) => {
+      notifications.push({ titre, ...options });
+      return Promise.resolve();
+    },
     pushManager: {
       subscribe: async options => {
         const cle = options.applicationServerKey;
@@ -77,6 +84,12 @@ const fauxFetch = async (adresse, options = {}) => {
 };
 new Function('self', 'fetch', %(source)s)(faux, fauxFetch);
 (async () => {
+  for (const charge of SCENARIO.pushs || []) {
+    let attente = null;
+    ecouteurs.push({ data: charge && { json: () => charge },
+                     waitUntil(promesse) { attente = promesse; } });
+    await attente;
+  }
   const evenement = {
     oldSubscription: SCENARIO.ancien
       && abonnement(SCENARIO.ancien.endpoint, SCENARIO.ancien.cle),
@@ -92,15 +105,17 @@ new Function('self', 'fetch', %(source)s)(faux, fauxFetch);
       try { await evenement.attente; issue = 'ok'; } catch (e) { issue = String(e); }
     }
   }
-  console.log(JSON.stringify({ ecouteurs: Object.keys(ecouteurs), issue, appels, subscribes }));
+  console.log(JSON.stringify({ ecouteurs: Object.keys(ecouteurs), issue, appels, subscribes,
+                               notifications }));
 })();
 """
 
 
-def _changer(ancien: dict | None, nouveau: dict | None) -> dict:
-    """Lance `pushsubscriptionchange` avec ces deux abonnements, et rend ce qu'il a fait."""
+def _changer(ancien: dict | None, nouveau: dict | None, pushs: tuple = ()) -> dict:
+    """Reçoit ces notifications, lance `pushsubscriptionchange` avec ces deux abonnements, et rend
+    ce que le service worker a fait."""
     harnais = HARNAIS % {
-        "scenario": json.dumps({"ancien": ancien, "nouveau": nouveau}),
+        "scenario": json.dumps({"ancien": ancien, "nouveau": nouveau, "pushs": pushs}),
         "reabonne": json.dumps(REABONNE),
         "source": json.dumps(SW.read_text(encoding="utf-8")),
     }
@@ -152,3 +167,44 @@ def test_sans_rien_a_renvoyer_le_service_worker_ne_fait_rien():
     resultat = _changer(None, None)
     assert resultat["appels"] == []
     assert resultat["subscribes"] == []
+
+
+def _notifications(*pushs: dict | None) -> list[dict]:
+    return _changer(None, None, pushs)["notifications"]
+
+
+def test_une_notification_ne_remplace_que_celle_du_meme_ecran():
+    """L'offre annoncée le matin reste dans le volet quand une autre arrive à midi. Deux résumés
+    ouvrent la même file : le dernier suffit."""
+    matin, midi, encore, resume, dernier, sans_adresse = _notifications(
+        {"titre": "a", "corps": "", "url": "/?offre=1"},
+        {"titre": "b", "corps": "", "url": "/?offre=2"},
+        {"titre": "a", "corps": "", "url": "/?offre=1"},
+        {"titre": "c", "corps": "", "url": "/?filtre=nouveau"},
+        {"titre": "d", "corps": "", "url": "/?filtre=nouveau"},
+        None)
+    assert matin["tag"] == encore["tag"] != midi["tag"]
+    assert resume["tag"] == dernier["tag"]
+    assert len({n["tag"] for n in (matin, midi, resume, sans_adresse)}) == 4
+    # Un remplacement sonne quand même, et chacune ouvre son écran.
+    assert all(n["renotify"] is True for n in (matin, midi, resume))
+    assert [n["data"]["url"] for n in (midi, resume, sans_adresse)] == [
+        "/?offre=2", "/?filtre=nouveau", "/"]
+
+
+def test_l_icone_de_la_barre_d_etat_est_transparente():
+    """Android n'en garde que la transparence : l'icône opaque de l'application y faisait un
+    carré plein."""
+    (notification,) = _notifications({"titre": "a", "corps": "", "url": "/"})
+    brut = (SW.parents[1] / notification["badge"].lstrip("/")).read_bytes()
+    largeur, hauteur, profondeur, couleur = struct.unpack(">IIBB", brut[16:26])
+    # Gris et transparence, huit bits, un seul bloc de données, aucune ligne filtrée.
+    assert (largeur, hauteur, profondeur, couleur) == (96, 96, 8, 4)
+    debut = brut.index(b"IDAT")
+    taille = struct.unpack(">I", brut[debut - 4:debut])[0]
+    lignes = zlib.decompress(brut[debut + 4:debut + 4 + taille])
+    pas = 1 + 2 * largeur
+    assert not any(lignes[::pas])
+    alphas = [a for y in range(hauteur) for a in lignes[y * pas + 2:(y + 1) * pas:2]]
+    assert alphas[0] == alphas[largeur - 1] == 0
+    assert 0.15 < sum(a > 200 for a in alphas) / len(alphas) < 0.6

@@ -18,14 +18,18 @@ self.addEventListener('push', event => {
     try { donnees = { ...donnees, ...event.data.json() }; }
     catch (_) { donnees.corps = event.data.text(); }
   }
+  const url = donnees.url || '/';
   event.waitUntil(
     self.registration.showNotification(donnees.titre, {
       body: donnees.corps,
       icon: '/static/icone-192.png',
-      badge: '/static/icone-192.png',
-      tag: 'veille-emploi',
+      // Android n'en garde que la transparence : une image opaque y devient un carre plein.
+      badge: '/static/badge.png',
+      // Une notification n'en remplace une autre que si elle ouvre le meme ecran : l'offre
+      // annoncee ce matin reste dans le volet quand une autre arrive a midi.
+      tag: `veille-emploi:${url}`,
       renotify: true,
-      data: { url: donnees.url || '/' },
+      data: { url },
     })
   );
 });
