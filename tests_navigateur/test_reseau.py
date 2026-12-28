@@ -1,0 +1,169 @@
+"""Quand la console n'est pas joignable : la panne se dit en français, une seule fois, avec
+« Réessayer », et l'écran se recharge au retour du réseau.
+
+`contexte.set_offline` coupe le réseau du navigateur, comme un téléphone qui perd le sien ;
+Chromium lance alors `online` quand il revient. Une panne partielle se joue par une route.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+from .test_cibles_tactiles import DOIGT, page_au_telephone
+from .test_parcours_candidature import _inventer, _ouvrir
+
+A_FAIRE = re.compile(r"/api/a-faire$")
+PANNE = "La console n'a pas pu être jointe"
+# Les écrans de « Plus » qui se chargent, et leur zone.
+ECRANS = {"offres": "#liste-offres", "criteres": "#contenu-criteres", "bilan": "#contenu-bilan",
+          "documents": "#contenu-documents", "reglages": "#contenu-reglages"}
+
+
+@pytest.fixture(scope="module")
+def offre(serveur) -> int:
+    (offre_id,) = _inventer(["Testeur inventé de la panne"], "panne", "nouveau")
+    return offre_id
+
+
+@pytest.fixture
+def telephone(navigateur, serveur, offre):
+    # Chromium écrit ses propres erreurs pour chaque requête coupée ou refusée.
+    with page_au_telephone(navigateur, serveur, ["Failed to load resource"]) as page:
+        yield page
+
+
+def _panne(page):
+    return page.locator("#panne")
+
+
+def _messages(page) -> list[str]:
+    return page.locator("#messages .message").all_inner_texts()
+
+
+@pytest.mark.parametrize(("vue", "zone"), ECRANS.items(), ids=ECRANS)
+def test_un_ecran_sans_reseau_le_dit_une_fois_puis_se_recharge(telephone, serveur, vue, zone):
+    _ouvrir(telephone, serveur)
+    expect(_panne(telephone)).to_be_hidden()
+    telephone.click('.onglet[data-vue="plus"]')
+    telephone.context.set_offline(True)
+    telephone.click(f'.lien-plus[data-vue="{vue}"]:not([data-chercher])')
+
+    expect(_panne(telephone)).to_contain_text(PANNE)
+    expect(telephone.locator(zone)).to_contain_text("pas pu se charger")
+    assert _messages(telephone) == []
+    assert "Failed to fetch" not in telephone.locator("body").inner_text()
+
+    telephone.context.set_offline(False)
+    expect(_panne(telephone)).to_be_hidden()
+    expect(telephone.locator(zone)).not_to_contain_text("pas pu se charger")
+
+
+def test_reessayer_se_touche_du_doigt_et_recharge_l_ecran(telephone, serveur, offre):
+    """La panne d'un serveur ne lance aucun `online` : le bouton est le seul chemin."""
+    telephone.route(A_FAIRE, lambda route: route.abort())
+    telephone.goto(f"{serveur}/")
+    expect(_panne(telephone)).to_be_visible()
+    bouton = _panne(telephone).get_by_role("button", name="Réessayer")
+    assert bouton.bounding_box()["height"] >= DOIGT
+
+    # Toujours en panne : le bouton revient, prêt pour un autre essai.
+    bouton.click()
+    expect(bouton).to_be_enabled()
+    expect(_panne(telephone)).to_be_visible()
+
+    telephone.unroute(A_FAIRE)
+    bouton.click()
+    expect(telephone.locator(f'.carte-a-voir[data-id="{offre}"]')).to_be_visible()
+    expect(_panne(telephone)).to_be_hidden()
+
+
+def test_une_lecture_reussie_ne_cache_pas_la_panne_d_une_autre(telephone, serveur):
+    """Le Bilan lit `/api/offres` deux fois : les closes, en panne, puis les mises de côté."""
+    _ouvrir(telephone, serveur)
+    closes = re.compile(r"/api/offres\?etat=close$")
+    telephone.route(closes, lambda route: route.abort())
+    with telephone.expect_response(re.compile(r"etat=mise_de_cote$")):
+        telephone.evaluate("afficherVue('bilan')")
+    expect(telephone.locator("#contenu-bilan")).to_contain_text("pas pu se charger")
+    expect(_panne(telephone)).to_be_visible()
+    telephone.unroute(closes)
+    _panne(telephone).get_by_role("button", name="Réessayer").click()
+    expect(telephone.locator("#contenu-bilan details").first).to_be_visible()
+    expect(_panne(telephone)).to_be_hidden()
+
+
+def test_une_recherche_reprise_oublie_la_panne_de_la_precedente(telephone, serveur):
+    _ouvrir(telephone, serveur)
+    telephone.evaluate("afficherVue('offres')")
+    ancienne = re.compile(r"recherche=ancienne")
+    telephone.route(ancienne, lambda route: route.abort())
+    telephone.fill("#f-recherche", "ancienne")
+    expect(_panne(telephone)).to_be_visible()
+    telephone.fill("#f-recherche", "neuve")
+    expect(_panne(telephone)).to_be_hidden()
+
+
+def test_la_liste_deja_montree_reste_pendant_la_panne(telephone, serveur, offre):
+    _ouvrir(telephone, serveur)
+    carte = telephone.locator(f'.carte-a-voir[data-id="{offre}"]')
+    expect(carte).to_be_visible()
+    telephone.context.set_offline(True)
+    telephone.evaluate("rafraichir()")
+    expect(_panne(telephone)).to_be_visible()
+    expect(carte).to_be_visible()
+
+
+def test_un_geste_sans_reseau_le_dit_en_francais_et_se_retente(telephone, serveur, offre):
+    from veille import db
+
+    _ouvrir(telephone, serveur)
+    bouton = telephone.locator(f'.carte-a-voir[data-id="{offre}"]').get_by_text("Plus tard")
+    telephone.context.set_offline(True)
+    bouton.click()
+    expect(telephone.locator(".message.erreur")).to_contain_text(PANNE)
+    # Le même échec, deux fois : un seul message.
+    expect(bouton).to_be_enabled()
+    bouton.click()
+    expect(bouton).to_be_enabled()
+    assert len(_messages(telephone)) == 1
+    assert db.lire_offre(offre)["statut"] == "nouveau"
+
+
+@pytest.mark.parametrize(("reponse", "attendu"), [
+    ({"status": 502, "content_type": "text/html", "body": "<h1>Bad gateway</h1>"},
+     "La console ne répond pas : elle redémarre peut-être. Réessaie dans une minute."),
+    ({"status": 500, "content_type": "text/plain", "body": "Internal Server Error"},
+     "Le serveur a rencontré une erreur (500)."),
+    ({"status": 422, "content_type": "application/json",
+      "body": '{"detail": [{"msg": "Input should be a valid number"}]}'},
+     "Le serveur a refusé une valeur."),
+], ids=["passerelle", "erreur", "valeur"])
+def test_une_reponse_en_erreur_se_dit_en_francais(telephone, serveur, reponse, attendu):
+    _ouvrir(telephone, serveur)
+    telephone.route(re.compile(r"/api/essai$"), lambda route: route.fulfill(**reponse))
+    assert telephone.evaluate("api('/api/essai', { method: 'POST' }).catch(e => e.message)") == attendu
+
+
+def test_un_ecran_refuse_par_le_serveur_propose_de_reessayer(telephone, serveur, offre):
+    telephone.route(A_FAIRE, lambda route: route.fulfill(status=500, body="Internal Server Error"))
+    telephone.goto(f"{serveur}/")
+    zone = telephone.locator("#contenu-a-faire")
+    expect(zone).to_contain_text("La file n'a pas pu se charger")
+    telephone.unroute(A_FAIRE)
+    zone.get_by_role("button", name="Réessayer").click()
+    expect(telephone.locator(f'.carte-a-voir[data-id="{offre}"]')).to_be_visible()
+
+
+def test_la_page_de_connexion_dit_la_panne(navigateur, serveur):
+    contexte = navigateur.new_context()
+    page = contexte.new_page()
+    try:
+        page.goto(f"{serveur}/connexion")
+        contexte.set_offline(True)
+        page.click("#btn-passkey")
+        expect(page.locator("#message")).to_have_text(f"{PANNE}. Vérifie ta connexion, puis réessaie.")
+    finally:
+        contexte.close()
