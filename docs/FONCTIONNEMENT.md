@@ -25,7 +25,8 @@ Dans « Plus », *Toutes les offres* montre une ligne par offre (l'intitulé,
 l'employeur, le score, l'état), qui ouvre sa fiche, sous trois filtres
 toujours visibles : la recherche, l'état et la famille. Sans état choisi, elle
 montre les offres « En cours » (À voir, Je postule, Envoyée, Entretien), et une
-recherche porte sur toutes les offres, closes et mises de côté comprises.
+recherche porte sur toutes les offres, closes et mises de côté comprises. Elle ignore les
+accents, la casse et l'ordre des mots, dans l'intitulé, l'employeur et le lieu.
 « Chercher une offre » l'ouvre, le curseur dans la recherche. *Mes critères*
 porte les offres à classer, « Recalculer tous les scores » et le rappel que
 les critères se changent dans la configuration de l'instance ; la pastille de
