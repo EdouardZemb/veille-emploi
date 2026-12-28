@@ -96,6 +96,8 @@ button:disabled{opacity:.5;cursor:default}
 
 .actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}
 .actions button{padding:7px 11px;font-size:.86rem}
+.choix-langue{margin-bottom:12px}
+.choix-langue button{min-height:44px}
 
 details.explication{margin-top:9px}
 /* La zone tapable grandit de 10 px en haut et en bas sans déplacer la carte : la marge
@@ -217,6 +219,12 @@ details.plus-tard > .liste{margin-top:6px}
 /* Ses écrans vivent dans la fenêtre, comme la fiche : un nom de pièce ou un avertissement sans
    espace s'y coupe, sans la faire défiler de côté. Le texte d'une annonce se colle en entier. */
 .etape{overflow-wrap:anywhere}
+.etape details.repli{border-block:1px solid var(--trait);margin-block:10px}
+.etape details.repli > summary{min-height:44px;padding-block:11px;cursor:pointer;color:var(--doux);font-weight:600}
+.lettre-lue{line-height:1.55;padding-bottom:10px}
+.lettre-lue p{margin:0 0 .9em}
+/* Comme dans le PDF : ce qui reste à compléter saute aux yeux. */
+.lettre-lue .acompleter{background:rgba(239,100,97,.16);color:var(--mauvais);font-weight:650;padding:0 3px;border-radius:3px}
 .etape textarea{min-height:150px;font-family:inherit}
 /* L'éditeur de la lettre : la zone suit son texte (`ajusterHauteur`). À 16 px au moins, le
    téléphone ne zoome pas sur la zone touchée. */

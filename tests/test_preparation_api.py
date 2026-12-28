@@ -447,3 +447,69 @@ def test_une_copie_d_avant_regeneration_ne_dit_pas_ce_qu_est_la_lettre(connecte)
     _affiner(connecte, offre_id, AFFINEE_1)
     _revenir(connecte, offre_id)
     assert _lire_lettre(offre_id) == courante
+
+
+# --------------------------------------------------------------------------
+# La langue choisie, enregistrée sur l'offre
+# --------------------------------------------------------------------------
+
+
+def test_la_langue_choisie_s_enregistre_et_s_efface(connecte):
+    offre_id = _offre()
+    for langue in ("en", "fr", ""):
+        r = connecte.post(f"/api/offres/{offre_id}", json={"langue_choisie": langue})
+        assert r.status_code == 200
+        assert db.lire_offre(offre_id)["langue_choisie"] == langue
+
+
+def test_une_langue_non_servie_est_refusee(connecte):
+    offre_id = _offre()
+    r = connecte.post(f"/api/offres/{offre_id}", json={"langue_choisie": "de"})
+    assert r.status_code == 422
+    assert db.lire_offre(offre_id)["langue_choisie"] is None
+
+
+# --------------------------------------------------------------------------
+# La lettre se lit dans la console, et « Dossier prêt » ne parle que de l'envoi
+# --------------------------------------------------------------------------
+
+
+def test_le_squelette_se_dit_a_la_generation_et_a_la_reouverture(connecte, tmp_path, monkeypatch):
+    # Un kit sans lettre : la console retombe sur le gabarit de la configuration.
+    monkeypatch.setattr(dossier, "CHEMIN_KIT", tmp_path)
+    offre_id = _offre(langue_choisie="fr")
+    ouvertures = [_preparer(connecte, offre_id, forcer=True).json(),
+                  _preparer(connecte, offre_id).json()]
+    assert [d["genere"] for d in ouvertures] == [True, False]
+    for d in ouvertures:
+        assert sum("squelette" in a for a in d["avertissements"]) == 1, d["avertissements"]
+        # L'exemple dit « Madame, Monsieur, » : rien n'est en rouge.
+        assert d["dossier"]["destinataire_en_rouge"] is False
+
+
+def test_l_entretien_ne_se_dit_que_sur_son_ecran(connecte):
+    offre_id = _offre(langue_choisie="fr")
+    d = _preparer(connecte, offre_id, forcer=True).json()
+    e = connecte.get(f"/api/offres/{offre_id}/entretien").json()
+    assert e["kit_disponible"] is False
+    assert e["avertissements"]
+    assert not set(e["avertissements"]) & set(d["avertissements"])
+
+
+def test_la_lettre_se_lit_telle_que_le_pdf_la_montre(connecte):
+    offre_id = _offre(langue_choisie="fr")
+    assert connecte.get(f"/api/offres/{offre_id}/lettre/lecture").status_code == 404
+    _preparer(connecte, offre_id, forcer=True)
+    source = _repertoire(offre_id) / lettre.NOM_LETTRE
+    source.write_text("**Objet** <script>x</script>\n\n[[trou]]\n\n<!-- note -->\n\n"
+                      "Notes de gabarit\n\nAprès", encoding="utf-8")
+    r = connecte.get(f"/api/offres/{offre_id}/lettre/lecture")
+    assert r.json() == {"html": "<p><strong>Objet</strong> &lt;script&gt;x&lt;/script&gt;</p>\n"
+                                '<p><span class="acompleter">[trou]</span></p>'}
+    source.unlink()
+    assert connecte.get(f"/api/offres/{offre_id}/lettre/lecture").status_code == 404
+    assert connecte.get("/api/offres/999999/lettre/lecture").status_code == 404
+
+
+def test_la_lettre_ne_se_lit_pas_sans_session(client):
+    assert client.get("/api/offres/1/lettre/lecture").status_code in (302, 303, 401)

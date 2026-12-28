@@ -18,6 +18,7 @@ Choix du gabarit de lettre, par ordre de priorite :
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -31,7 +32,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from . import lettre
+from . import accord, lettre
 from .config import CHEMIN_DOSSIERS, CHEMIN_GABARITS, CHEMIN_KIT, normaliser
 
 log = logging.getLogger(__name__)
@@ -255,7 +256,9 @@ def _remplir(gabarit: str, valeurs: dict[str, str]) -> tuple[str, list[str]]:
     def traiter(morceau: str) -> str:
         # Les sections d'abord : ce qu'elles retirent ne doit pas etre
         # comptabilise comme un marqueur a completer.
-        return _RE_MARQUEUR.sub(remplacer, _RE_SECTION.sub(section, morceau))
+        # Puis « de », accorde avec la valeur qui le suit.
+        return _RE_MARQUEUR.sub(
+            remplacer, accord.accorder(_RE_SECTION.sub(section, morceau), valeurs))
 
     # LES COMMENTAIRES NE SONT PAS TOUCHES. Ce sont ses notes a lui ; elles ne
     # partent jamais au recruteur. Y substituer les marqueurs produisait deux
@@ -357,6 +360,9 @@ def compter_langues(offre: dict[str, Any]) -> dict[str, int]:
 def detecter_langue(offre: dict[str, Any]) -> str:
     """'fr', 'en', 'de' — ou '' quand l'annonce ne dit rien.
 
+    La langue qu'Edouard a choisie pour cette offre (`langue_choisie`) passe
+    avant toute mesure : la lettre, les pieces et la relance la suivent.
+
     LA CHAINE VIDE EST UN RESULTAT, PAS UN ECHEC. L'ancienne version rendait
     `"en" if marqueurs_en > marqueurs_fr else "fr"` : a egalite — y compris
     zero partout — elle rendait « fr » en silence. Une annonce allemande n'a
@@ -370,6 +376,8 @@ def detecter_langue(offre: dict[str, Any]) -> str:
     qu'une absence d'indice etait presentee comme une certitude. On rend
     desormais une chaine vide, et l'appelant doit la traiter.
     """
+    if offre.get("langue_choisie") in LANGUES_SERVIES:
+        return offre["langue_choisie"]
     compte = compter_langues(offre)
     gagnante = max(compte, key=lambda lg: compte[lg])
     meilleur = compte[gagnante]
@@ -729,10 +737,27 @@ def marqueurs_restants(repertoire: Path) -> int:
     """Les marqueurs que la lettre du dossier laisse à compléter ; 0 sans lettre."""
     from . import rendu
 
+    return rendu.compter_marqueurs(lire_lettre(repertoire) or "")
+
+
+# Les marqueurs que `_valeurs` remplit avec le destinataire. La reference n'y est pas : vide,
+# elle disparait de la lettre au lieu de s'y montrer.
+_MARQUEURS_DESTINATAIRE = ("contact", "contact_civilite", "adresse_entreprise")
+
+
+def lire_lettre(repertoire: Path) -> str | None:
+    """Le texte source de la lettre du dossier ; None sans lettre."""
     source = Path(repertoire) / lettre.NOM_LETTRE
-    if not source.exists():
-        return 0
-    return rendu.compter_marqueurs(source.read_text(encoding="utf-8"))
+    return source.read_text(encoding="utf-8") if source.is_file() else None
+
+
+def destinataire_en_rouge(repertoire: Path) -> bool:
+    """Le PDF de la lettre montre-t-il en rouge un marqueur de destinataire ? Un gabarit qui
+    n'en porte aucun (« Madame, Monsieur, ») ne laisse rien à compléter."""
+    from . import rendu
+
+    cles = {m.split(" - ")[0].strip() for m in rendu.marqueurs(lire_lettre(repertoire) or "")}
+    return not cles.isdisjoint(_MARQUEURS_DESTINATAIRE)
 
 
 def chemin_du_dossier(offre: Mapping[str, Any]) -> Path | None:
@@ -753,28 +778,53 @@ def chemin_du_dossier(offre: Mapping[str, Any]) -> Path | None:
     return CHEMIN_DOSSIERS / segments[-1]
 
 
-def ecrire_note_destinataire(repertoire: Path, offre: Mapping[str, Any]) -> None:
+def ecrire_note_destinataire(repertoire: Path, offre: Mapping[str, Any],
+                             squelette: str = "") -> None:
     """Note, dans le dossier, le destinataire dont sa lettre vient d'être faite : les quatre
     champs de l'offre, lus comme `_valeurs` les lit. « Dossier prêt » la compare à la base
     (`preparation.dossier_pret`) : un destinataire enregistré ensuite, sans régénérer, s'y voit.
     En `.json`, elle ne part jamais : ni pièce (`PIECES`), ni paquet, ni *Plus › Documents*
-    (`documents.EXTENSIONS`)."""
+    (`documents.EXTENSIONS`).
+
+    `squelette`, l'avertissement d'une lettre faite du squelette de la configuration, s'y garde
+    avec l'empreinte de cette lettre : `avertissement_squelette` le redit tant qu'elle n'a pas
+    changé."""
     note = {cle: offre.get(cle) or "" for cle in CHAMPS_DESTINATAIRE}
+    if squelette:
+        note |= {"squelette": squelette, "empreinte": _empreinte_de_la_lettre(repertoire)}
     (Path(repertoire) / lettre.NOM_DESTINATAIRE).write_text(
         json.dumps(note, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _empreinte_de_la_lettre(repertoire: Path) -> str:
+    return hashlib.sha256((lire_lettre(repertoire) or "").encode()).hexdigest()
+
+
+def avertissement_squelette(repertoire: Path) -> str:
+    """L'avertissement gardé par la note quand la lettre est encore le squelette que la génération
+    a écrit ; vide si elle a été retouchée ou affinée depuis, ou si rien ne le dit."""
+    note = _lire_note(repertoire)
+    if note.get("empreinte") != _empreinte_de_la_lettre(repertoire):
+        return ""
+    return str(note.get("squelette") or "")
+
+
+def _lire_note(repertoire: Path) -> dict[str, Any]:
+    """La note telle qu'elle est sur le disque ; vide si elle manque ou ne se lit pas."""
+    try:
+        note = json.loads(
+            (Path(repertoire) / lettre.NOM_DESTINATAIRE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return note if isinstance(note, dict) else {}
 
 
 def lire_note_destinataire(repertoire: Path) -> dict[str, str] | None:
     """Le destinataire que porte la lettre du dossier, d'après sa note ; None sans note lisible
     et complète (un dossier d'avant le lot 2 du parcours, une génération en échec) : rien ne
     dit alors à qui la lettre est adressée."""
-    try:
-        note = json.loads(
-            (Path(repertoire) / lettre.NOM_DESTINATAIRE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(note, dict) or not all(
-            isinstance(note.get(cle), str) for cle in CHAMPS_DESTINATAIRE):
+    note = _lire_note(repertoire)
+    if not all(isinstance(note.get(cle), str) for cle in CHAMPS_DESTINATAIRE):
         return None
     return {cle: note[cle] for cle in CHAMPS_DESTINATAIRE}
 
@@ -972,9 +1022,9 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
     preparation = _entretien.preparer(offre, pieces=pieces_envoi)
     (cible / "preparation-entretien.md").write_text(
         _entretien.rendre_markdown(preparation, offre), encoding="utf-8")
+    # Ce qui manque à cette note ne concerne pas l'envoi : l'ecran de l'entretien
+    # le dit, pas « Dossier prêt ».
     fichiers.append("preparation-entretien.md")
-    if not preparation.kit_disponible:
-        avertissements.extend(preparation.avertissements)
 
     # Les paquets d'une generation precedente contenaient la fiche de
     # preparation d'entretien. On les supprime : un paquet perime qui traine
@@ -998,7 +1048,8 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
     # La generation est complete : la lettre, s'il y en a une, est faite de ces
     # champs. Sans gabarit, aucune lettre n'a ete ecrite, et aucune note.
     if gabarit_lettre:
-        ecrire_note_destinataire(cible, offre)
+        # `_choisir_lettre` n'accompagne un gabarit d'une alerte que pour le squelette.
+        ecrire_note_destinataire(cible, offre, squelette=alerte_langue)
     marquer_acheve(cible)
 
     return ResultatDossier(

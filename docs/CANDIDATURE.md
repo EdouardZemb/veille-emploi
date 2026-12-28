@@ -106,7 +106,7 @@ préparation d'entretien, stratégie, annexes et certifications. Chaque pièce
 affiche son contexte (*français*, *Suisse, anglais*), sa taille et sa date.
 
 **Les dossiers générés**, un par candidature, rattachés à leur offre avec son
-statut. Tant que l'offre est « Je postule », ses pièces d'envoi se téléchargent
+statut. Le paquet d'envoi est en tête, le reste du dossier est replié. Tant que l'offre est « Je postule », ses pièces d'envoi se téléchargent
 aussi depuis sa fiche, par « Dossier prêt › ».
 
 Tout est derrière ta connexion par passkey, comme le reste de la console. Aucun chemin
@@ -128,7 +128,8 @@ dossier autorisé, liens symboliques résolus.
 | `*.pdf` `*.docx` `*.odt` `*.png` `*.jpg` | Pièces jointes (voir ci-dessous) |
 
 **Choix de la lettre**, dans l'ordre : atout → famille → langue → défaut. La
-langue est détectée sur le texte de l'annonce. Les clés de famille et d'atout
+langue est détectée sur le texte de l'annonce, sauf si tu l'as choisie pour cette
+offre (voir « Le mot de relance »). Les clés de famille et d'atout
 sont celles du `criteres.yaml` de ta configuration ; dans l'exemple, les
 familles `automatisation_tests`, `test_fonctionnel`, `test_performance`,
 `qualification_logicielle`, `pilotage_tests`, `recette_donnees` et
@@ -225,6 +226,10 @@ pour une offre française puis pour une offre suisse anglophone.
 | `{{date}}` / `{{date_iso}}` | Date du jour |
 | `{{score}}` | Score de l'offre |
 
+Un « de » que ton gabarit écrit juste avant un marqueur s'accorde avec sa valeur :
+« au poste de {{titre}} » donne « au poste d'Ingénieur tests ». C'est le seul mot
+de ton gabarit que la console retouche, dans la lettre et dans la relance.
+
 Un marqueur inconnu ou vide **reste visible** dans le fichier généré :
 
 ```
@@ -243,6 +248,18 @@ Sur « Dossier prêt », ou dans la fiche de l'offre, touche **« Je l'ai envoy�
 - horodate l'envoi ;
 - programme la **relance à 10 jours** : sa date paraît sur la ligne « Envoyée » de « Candidatures », et la relance due passe en tête d'« À finir », sous « À faire » ;
 - compte ce canal dans l'entonnoir, pour que tu voies lesquels répondent.
+
+### Le mot de relance
+
+« Mot de relance », dans la fiche d'une offre envoyée, remplit ton gabarit
+(`relance.md`, ou `relance_en.md` pour une annonce en anglais). La console n'envoie
+rien : tu relis, tu copies, tu envoies.
+
+Quand la langue de l'annonce n'est pas reconnue, ou n'est ni le français ni
+l'anglais, l'écran propose « Français » et « Anglais », puis rédige depuis le gabarit
+de la langue choisie. Le choix est gardé sur l'offre, et vaut aussi pour sa lettre et
+ses pièces à la prochaine génération. L'écran propose ensuite l'autre langue, pour
+corriger une erreur.
 
 Le délai de relance se règle dans `db.changer_statut(delai_relance_jours=…)`.
 
@@ -322,8 +339,11 @@ lettre de l'atout logistique, pas la lettre générique.
 Il porte, de haut en bas :
 
 - à qui la lettre est adressée, ou, si sa note dit qu'elle n'en a pas, qu'elle
-  le laisse en rouge dans le PDF ; puis la référence de l'annonce que porte la
+  n'en nomme aucun, ou qu'elle le laisse en rouge dans le PDF quand elle porte
+  un marqueur de destinataire ; puis la référence de l'annonce que porte la
   lettre, même sans destinataire, puisqu'elle part dans la lettre ;
+- « Lire la lettre », un volet qui la montre telle que le PDF la met en page, ce
+  qui reste à compléter en rouge, sans les notes de ton gabarit ;
 - les pièces d'envoi, une à une, chacune sous le nom qu'elle porte dans le
   zip : un formulaire en ligne, au téléphone, les demande souvent une par une,
   et doit recevoir `Camille-Exemple-CV-France.pdf`, jamais `cv.fr.pdf` ;
@@ -344,6 +364,8 @@ chaque ouverture, pas seulement au passage qui génère :
 - le paquet d'envoi est vide, ou n'a pas de CV, ou pas de lettre. Un CV se
   reconnaît au mot `cv`, ou `curriculum`, dans le nom de sa pièce (`cv.fr.pdf`) ;
 - le PDF n'a pas encore ta dernière retouche de la lettre ;
+- la lettre est encore le squelette de la configuration, sans aucune de tes
+  phrases ; l'avertissement part dès que tu la retouches ou l'affines ;
 - la lettre porte encore des marqueurs à compléter, et combien ;
 - deux pièces partent sous le même nom.
 

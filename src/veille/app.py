@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
@@ -735,6 +735,8 @@ class MiseAJour(BaseModel):
     contact_civilite: str | None = None
     adresse_entreprise: str | None = None
     reference_annonce: str | None = None
+    # La langue de ses écrits pour cette offre ; vide, elle se relit dans l'annonce.
+    langue_choisie: Literal["", "fr", "en"] | None = None
 
 
 @app.post("/api/offres/{offre_id}", dependencies=[Depends(auth.exiger_session)])
@@ -883,6 +885,17 @@ def api_enregistrer_lettre(offre_id: int, demande: DemandeLettre):
     if refus is not None:
         return refus
     return _ecrire_le_dossier(offre_id, lambda: retouche.enregistrer(offre_id, demande.texte))
+
+
+@app.get("/api/offres/{offre_id}/lettre/lecture", dependencies=[Depends(auth.exiger_session)])
+def api_lire_lettre(offre_id: int):
+    """La lettre du dossier à lire dans la console : le HTML que le PDF met en page, échappé."""
+    offre = db.lire_offre(offre_id)
+    repertoire = dossier.chemin_du_dossier(offre) if offre else None
+    texte = dossier.lire_lettre(repertoire) if repertoire is not None else None
+    if texte is None:
+        raise HTTPException(404, "aucune lettre dans ce dossier")
+    return {"html": rendu.lettre_en_html(texte)}
 
 
 @app.get("/api/offres/{offre_id}/dossier/archive", dependencies=[Depends(auth.exiger_session)])
