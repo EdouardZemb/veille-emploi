@@ -153,3 +153,22 @@ def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente):
     expect(fenetre.locator("h2")).to_have_text("Dossier prêt")
     fenetre.get_by_role("button", name="destinataire").click()
     expect(fenetre).to_contain_text("régénérer la refait sans tes retouches")
+
+
+def test_rien_ne_se_tape_pendant_l_enregistrement(telephone, dossier_invente, console_attendue):
+    """La lettre enregistrée efface le brouillon : une frappe de plus partirait avec lui."""
+    console_attendue.append("500 (Internal Server Error)")
+    offre_id, _ = dossier_invente
+    en_attente = []
+    telephone.route(f"**/api/offres/{offre_id}/lettre", lambda route: (
+        en_attente.append(route) if route.request.method == "POST" else route.continue_()))
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("Bonjour,")
+    with telephone.expect_request(lambda r: r.method == "POST"):
+        _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    telephone.keyboard.type("perdu")
+    assert zones.nth(1).evaluate("z => { z.focus(); return document.activeElement === z; }") is False
+    expect(zones.nth(1)).to_have_value("Bonjour,")
+    en_attente[0].fulfill(status=500, body="panne inventée")
+    expect(_bouton(telephone, "Enregistrer et refaire le PDF")).to_be_enabled()
+    assert zones.nth(1).evaluate("z => { z.focus(); return document.activeElement === z; }")

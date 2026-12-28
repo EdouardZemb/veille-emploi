@@ -1310,8 +1310,11 @@ function montrerMarqueurs(zones) {
 }
 
 // En échec, l'écran et le brouillon gardent le texte : on réessaie du même bouton.
+// Le temps de la requête, l'éditeur est inerte : une frappe de plus partirait avec le brouillon.
 async function enregistrerLettre(id, bouton, paragraphes) {
+  const editeur = bouton.closest('.etape');
   const libelle = bouton.textContent;
+  editeur.inert = true;
   bouton.disabled = true;
   bouton.textContent = 'Enregistrement…';
   try {
@@ -1323,6 +1326,7 @@ async function enregistrerLettre(id, bouton, paragraphes) {
     message('Lettre enregistrée.');
   } catch (e) {
     message(e.message, true);
+    editeur.inert = false;
     bouton.disabled = false;
     bouton.textContent = libelle;
   }
