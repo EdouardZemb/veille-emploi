@@ -48,7 +48,7 @@ def test_une_offre_sans_lieu_ne_se_double_pas():
     assert _collecter("Mulhouse", 2) == (premiere, False)
 
 
-@pytest.mark.parametrize("vague", ["", "France", "France (Sur site)"])
+@pytest.mark.parametrize("vague", ["", "68", "(Sur site)"])
 def test_une_offre_au_lieu_vague_prend_la_ville_puis_laisse_entrer_les_autres(vague):
     premiere, _ = _collecter(vague, 1)
     assert _collecter("Mulhouse, France", 2) == (premiere, False)
@@ -62,14 +62,26 @@ def test_une_offre_au_lieu_vague_prend_la_ville_puis_laisse_entrer_les_autres(va
 
 def test_une_ville_retrouve_son_offre_avant_celle_au_lieu_vague():
     """Une base d'avant peut porter les deux."""
-    vague, _ = _collecter("France", 1)
+    vague, _ = _collecter("", 1)
     with db.connexion() as cx:
         cx.execute("UPDATE offres SET lieu = 'Belfort' WHERE id = ?", (vague,))
     mulhouse, _ = _collecter("Mulhouse", 2)
     with db.connexion() as cx:
-        cx.execute("UPDATE offres SET lieu = 'France' WHERE id = ?", (vague,))
+        cx.execute("UPDATE offres SET lieu = '' WHERE id = ?", (vague,))
     assert _collecter("Mulhouse", 3) == (mulhouse, False)
-    assert db.lire_offre(vague)["lieu"] == "France"
+    assert db.lire_offre(vague)["lieu"] == ""
+
+
+@pytest.mark.parametrize(("pays", "ville"), [
+    ("Suisse", "Basel"), ("France", "68 - MULHOUSE"), ("Suisse", "68 - MULHOUSE"),
+    ("France", "Mulhouse, Haut-Rhin, France"),
+])
+def test_un_pays_seul_n_avale_pas_une_ville(pays, ville):
+    """Le moteur écarte souvent un pays seul : la ville y disparaîtrait."""
+    premiere, _ = _collecter(pays, 1)
+    seconde, nouvelle = _collecter(ville, 2)
+    assert nouvelle and seconde != premiere
+    assert [db.lire_offre(i)["lieu"] for i in (premiere, seconde)] == [pays, ville]
 
 
 def test_le_score_se_refait_quand_la_ville_arrive():
@@ -81,6 +93,20 @@ def test_le_score_se_refait_quand_la_ville_arrive():
     assert db.lire_offre(vague)["zone"] != db.lire_offre(precise)["zone"]
     _collecter("Mulhouse", 3)
     assert db.lire_offre(vague)["zone"] == db.lire_offre(precise)["zone"]
+
+
+def _rejeter(offre_id: int, motif: str) -> None:
+    db.changer_statut(offre_id, "ecartee", motif=motif)
+
+
+def test_la_ville_rouvre_ce_que_le_moteur_avait_ecarte_pas_ce_qu_edouard_ecarte():
+    d_office, _ = _collecter("", 1)
+    _rejeter(d_office, db.PREFIXE_AUTOMATIQUE + "règle inventée")
+    par_lui, _ = _collecter("", 2, employeur="Autre Exemple")
+    _rejeter(par_lui, "motif inventé")
+    _collecter("Mulhouse", 3)
+    _collecter("Mulhouse", 4, employeur="Autre Exemple")
+    assert [db.lire_offre(i)["statut"] for i in (d_office, par_lui)] == ["nouveau", "ecartee"]
 
 
 def test_une_offre_ecartee_ne_revient_pas_au_meme_lieu():
@@ -120,9 +146,10 @@ def test_une_offre_sans_adresse_d_avant_ce_changement_se_retrouve():
     ("Bâle, Suisse", "Allschwil, Bâle-Campagne, Suisse", False),
     ("Belfort", "Delle, Territoire de Belfort", False),
     # Un pays seul ne dit pas la ville.
-    ("Suisse", "Winterthur, Zurich, Suisse", True),
+    ("Suisse", "Winterthur, Zurich, Suisse", False),
     ("Schweiz", "Suisse", True),
-    ("Suisse (Sur site)", "Zurich (Hybride)", True),
+    ("Suisse (Sur site)", "Zurich (Hybride)", False),
+    ("Suisse (Sur site)", "Schweiz", True),
     ("France", "Winterthur, Zurich, Suisse", False),
     ("Suisse, Zurich", "Zurich", True),
     ("Paris 8e Arrondissement", "Paris, Île-de-France, France", True),
@@ -130,6 +157,11 @@ def test_une_offre_sans_adresse_d_avant_ce_changement_se_retrouve():
     ("68 - Mulhouse, France", "Mulhouse - Haut-Rhin", True),
     ("St-Louis", "Saint-Louis, Haut-Rhin", True),
     ("Ste-Marie", "Sainte-Marie", True),
+    # Deux villes du même nom, que le pays ou le canton sépare.
+    ("Rheinfelden, Suisse", "Rheinfelden, Allemagne", False),
+    ("Buchs ZH", "Buchs AG", False),
+    ("Basel BS", "CH-4000 Basel", True),
+    ("67 - VILLE", "68 - MULHOUSE", False),
     # Un nom contenu dans un autre n'est pas la même ville.
     ("Saint-Louis (68)", "Saint-Louis-lès-Bitche (57)", False),
     ("Bâle", "Bâle-Campagne", False),

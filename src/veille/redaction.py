@@ -638,6 +638,10 @@ def lancer(offre_id: int, reserver: Reservation = nullcontext) -> dict[str, Any]
     repertoire = dossier.chemin_du_dossier(offre) if offre else None
     if repertoire is None or not (repertoire / lettre.NOM_LETTRE).is_file():
         return {"etat": ECHEC, "message": "Aucune lettre à rédiger : prépare d'abord le dossier."}
+    # Le dossier garde la lettre d'avant quand la langue de l'annonce a changé depuis : la rédiger
+    # la remettrait dans le paquet, dans la mauvaise langue.
+    if dossier.detecter_langue(offre) not in dossier.LANGUES_SERVIES:
+        return {"etat": ECHEC, "message": "Choisis d'abord la langue de ta candidature."}
     acces = disponible()
     if not acces.possible:
         return {"etat": ECHEC, "message": acces.raison}

@@ -111,11 +111,14 @@ _PAYS = {
 # « Suisse (Sur site) » : le mode de travail n'est pas une ville non plus.
 _A_DISTANCE = frozenset({"remote", "teletravail", "distance", "homeoffice", "home"})
 _MODES = _A_DISTANCE | {"sur", "site", "on", "a", "full", "office", "hybride", "hybrid", "presentiel"}
+# « Basel BS » : le canton separe deux villes du meme nom, « Buchs ZH » et « Buchs AG ».
+_CANTONS = frozenset(
+    "ag ai ar be bl bs fr ge gl gr ju lu ne nw ow sg sh so sz tg ti ur vd vs zg zh".split())
 # Ce qu'un canal ajoute autour du nom d'une ville, sans en changer. Tout autre mot en plus fait une
 # autre ville : « Saint-Louis-lès-Bitche » n'est pas « Saint-Louis ».
 _AUTOUR = frozenset({
     "arrondissement", "e", "er", "eme", "cedex", "centre", "ville", "city", "stadt", "area",
-    "greater", "region", "metropolitaine", "et", "de", "d", "peripherie", "environs", "alentours",
+    "greater", "region", "metropolitaine", "metropolitan", "ch", "et", "de", "d", "peripherie", "environs", "alentours",
 })
 
 
@@ -123,9 +126,19 @@ def _ville(lieu: str) -> frozenset[str]:
     """Les mots de la ville : la premiere partie du lieu qui dit autre chose qu'un pays, un mode de
     travail ou un numero ; vide si aucune ne le fait. Une virgule, une parenthese ou un tiret
     entoure d'espaces separe."""
-    parties = (_mots_du_lieu(p) - _PAYS.keys() - _MODES - _AUTOUR
-               for p in re.split(r"[,()]|\s[-–—]\s", lieu))
-    return next(filter(None, parties), frozenset())
+    for partie in re.split(r"[,()]|\s[-–—]\s", lieu):
+        if mots := _mots_du_lieu(partie) - _PAYS.keys() - _MODES:
+            # « Villé » est une ville : ces mots ne s'enlevent qu'autour d'un autre.
+            return mots - _AUTOUR - _CANTONS or mots
+    return frozenset()
+
+
+def _se_contredisent(un: str, autre: str) -> bool:
+    """Vrai si les deux lieux disent un pays, ou un canton, et pas le meme."""
+    a, b = _mots_du_lieu(un), _mots_du_lieu(autre)
+    pays, autre_pays = ({_PAYS[m] for m in mots & _PAYS.keys()} for mots in (a, b))
+    return any(x and y and not x & y
+               for x, y in ((pays, autre_pays), (a & _CANTONS, b & _CANTONS)))
 
 
 def precise_le_lieu(connu: str, nouveau: str) -> bool:
@@ -134,22 +147,24 @@ def precise_le_lieu(connu: str, nouveau: str) -> bool:
 
 
 def meme_lieu(un: str, autre: str) -> bool:
-    """Vrai si rien ne dit que ce sont deux endroits : la meme ville, ou une ville absente dans
-    le meme pays, s'il est dit. Un poste a distance, sans ville, n'est pas celui d'une ville.
+    """Vrai si rien ne dit que ce sont deux endroits : la meme ville, ou un lieu absent.
 
     Chaque canal ecrit le lieu a sa facon : « 68 - MULHOUSE », « Mulhouse, Haut-Rhin » et
     « Mulhouse, Grand Est, France » sont le meme. Seules les villes se comparent, car un canton
     ou un departement porte souvent le nom d'une ville : « Winterthur, Zurich » n'est pas
-    « Zurich ». Une ville ecrite dans deux langues (« Bâle », « Basel ») en donne deux, et une
-    region seule (« Grand Est ») passe pour une ville.
+    « Zurich ».
+
+    Dans le doute, deux offres : un doublon se voit, un poste perdu non. Un pays seul, ou un poste
+    a distance, n'est donc pas une ville de ce pays, car peu de canaux disent le pays a cote de la
+    ville. Une ville ecrite dans deux langues (« Bâle », « Basel ») en donne deux, et une region
+    seule (« Grand Est ») passe pour une ville.
     """
-    a, b = _ville(un), _ville(autre)
-    if a and b:
-        return a == b
-    if (a or b) and _mots_du_lieu(autre if a else un) & _A_DISTANCE:
+    if _se_contredisent(un, autre):
         return False
-    pays, autre_pays = ({_PAYS[m] for m in _mots_du_lieu(x) & _PAYS.keys()} for x in (un, autre))
-    return not pays or not autre_pays or bool(pays & autre_pays)
+    a, b = _ville(un), _ville(autre)
+    if bool(a) == bool(b):
+        return a == b
+    return not _mots_du_lieu(autre if a else un) & (_PAYS.keys() | _A_DISTANCE)
 
 
 def empreinte_titre(titre: str, employeur: str) -> str:
