@@ -50,7 +50,8 @@ tableaux par canal, par famille et par source, tes motifs d'écartement
 et, à part, les rejets du score, puis trois listes repliées : les archivées, les closes et les mises de côté. Une
 pastille sur sa ligne compte les archivées nouvelles, et s'éteint quand on
 déplie leur liste. *Réglages* porte les notifications en tête et « Quitter »
-au pied. Le retour d'Android ferme la fenêtre ouverte ; sans fenêtre, il
+au pied. Le retour d'Android ferme la fenêtre ouverte, sauf depuis
+« Modifier la lettre », où il revient d'abord à « Dossier prêt » ; sans fenêtre, il
 revient à la vue d'avant, qui s'ouvre en haut ; depuis « À faire », il quitte
 l'application.
 

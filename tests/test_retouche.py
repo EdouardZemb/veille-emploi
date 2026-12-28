@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import shutil
 import tempfile
 import zipfile
@@ -456,6 +457,14 @@ def test_un_destinataire_change_ou_vide_defait_l_accord_d_avant():
                                 "[[civilité du contact - À COMPLÉTER]], réf. R-2"]
 
 
+def test_un_passage_a_completer_garde_son_apostrophe_dans_le_pdf():
+    """Le texte du marqueur s'échappait deux fois : le PDF imprimait « l&#x27;entreprise »."""
+    rendu_html = rendu.lettre_en_html("[[adresse de l'entreprise - À COMPLÉTER]] <b>")
+    assert html.unescape(rendu_html) == (
+        '<p><span class="acompleter">[adresse de l\'entreprise - À COMPLÉTER]</span> <b></p>')
+    assert "<b>" not in rendu_html
+
+
 COURT = {"contact_nom": "Rose", "contact_civilite": "Madame", "adresse_entreprise": "Bâle",
          "reference_annonce": ""}
 COURT_APRES = {"contact_nom": "Bruno Petit", "contact_civilite": "Monsieur",
@@ -497,6 +506,15 @@ def test_chaque_remplacement_se_montre_avec_ses_mots_voisins():
     assert r["remplacements"] == [{
         "avant": "vous écris auprès de Marie Durand, par une phrase",
         "apres": "vous écris auprès d'Anne Petit, par une phrase"}]
+
+
+def test_un_remplacement_garde_les_lignes_voisines():
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **NOUVEAU)
+    r = retouche.poser_destinataire(
+        offre_id, ["Employeur inventé\n9 rue Inventée\nBâle\nLe 2 mai"], [ANCIEN])
+    assert r["remplacements"] == [{"avant": "Employeur inventé\n9 rue Inventée\nBâle\nLe 2 mai",
+                                   "apres": "Employeur inventé\n1 rue Fictive\nColmar\nLe 2 mai"}]
 
 
 def test_la_route_du_destinataire(client):
