@@ -22,7 +22,6 @@ L'ORDRE COMPTE.
 from __future__ import annotations
 
 import logging
-import re
 import shutil
 import zipfile
 from collections.abc import Iterable, Mapping
@@ -68,8 +67,6 @@ PDF_A_REFAIRE = (
     "est gardé. Touche « Modifier la lettre », puis « Enregistrer », avant d'envoyer."
 )
 AUCUNE_LETTRE = "Aucune lettre dans le paquet d'envoi : à vérifier avant envoi."
-# Un CV que `rendu.nom_pour_envoi` ne nomme pas « -CV » : « Camille-Exemple-CV.pdf ».
-_CV = re.compile(r"(^|[-_. ])(cv[-_. ]|curriculum)", re.IGNORECASE)
 
 
 class OffreInconnue(LookupError):
@@ -308,7 +305,7 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     )
     if langue_a_choisir:
         # Une seule cause : le CV et la lettre qui manquent ne se redisent pas à côté.
-        essentiels = [dossier.avertissement_langue(langue)]
+        essentiels = [dossier.avertissement_langue(langue, cv=_a_un_cv(pieces))]
     if archive:
         avertissements += [*essentiels, *a_completer]
     avertissements += [
@@ -358,6 +355,10 @@ def _nom_de_la_lettre() -> str:
     return f"{rendu.prefixe()}-Lettre-de-motivation.pdf"
 
 
+def _a_un_cv(pieces: list[dict[str, str]]) -> bool:
+    return any(dossier.est_un_cv(piece["fichier"]) for piece in pieces)
+
+
 def _manques_du_paquet(
     repertoire: Path, pieces: list[dict[str, str]],
 ) -> tuple[list[str], list[str]]:
@@ -367,12 +368,7 @@ def _manques_du_paquet(
     if not pieces:
         return [dossier.AVERTISSEMENT_PAQUET_VIDE], []
     manques = []
-    nom_cv = f"{rendu.prefixe()}-CV"
-    if not any(
-        piece["fichier"].lower().endswith(".pdf")
-        and (piece["nom"].startswith(nom_cv) or _CV.search(piece["fichier"]))
-        for piece in pieces
-    ):
+    if not _a_un_cv(pieces):
         manques.append(dossier.AVERTISSEMENT_AUCUN_CV)
     if not any(piece["nom"] == _nom_de_la_lettre() for piece in pieces):
         return [*manques, AUCUNE_LETTRE], []

@@ -1440,13 +1440,14 @@ def test_la_langue_se_choisit_quand_elle_prive_de_lettre(description, pieces, a_
     assert (d["langue_a_choisir"], d["langue_choisie"]) == (False, "en")
 
 
-@pytest.mark.parametrize("pieces", [[], ["cv.fr.pdf"], ["annexe-technique.pdf"]])
+@pytest.mark.parametrize(("pieces", "cv"), [
+    ([], False), (["cv.pdf"], True), (["annexe-technique.pdf"], False)])
 @pytest.mark.parametrize(("description", "langue"), [("Zzz.", ""), (ALLEMAND, "de")])
-def test_la_langue_a_choisir_se_dit_seule(description, langue, pieces):
-    """Le CV et la lettre manquent pour cette seule raison : ils ne se redisent pas à côté."""
+def test_la_langue_a_choisir_se_dit_seule(description, langue, pieces, cv):
+    """Une seule phrase, qui dit la lettre qui manque, et le CV s'il manque aussi."""
     offre_id, _ = _au_paquet(pieces, description=description)
     d = preparation.dossier_pret(db.lire_offre(offre_id))
-    assert d["avertissements"] == [dossier.avertissement_langue(langue)]
+    assert d["avertissements"] == [dossier.avertissement_langue(langue, cv=cv)]
     assert d["incomplet"] is True
 
 

@@ -7,6 +7,7 @@ suisse anglophone en piece jointe fait mauvais effet.
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -1160,7 +1161,7 @@ def test_aucune_lettre_nest_generee_pour_une_annonce_allemande(tmp_path, monkeyp
                  lettre_en__md=LETTRE_EN)
     chemin, alerte = dossier._choisir_lettre({**ANNONCE_DE, "famille": "", "atouts": []})
     assert chemin is None, "mieux vaut rien qu'une lettre eliminatoire"
-    assert alerte == dossier.avertissement_langue("de")
+    assert alerte == "", "`generer` le dit, avec le CV qui manque ou non"
 
 
 def test_aucune_lettre_nest_generee_quand_la_langue_est_indeterminee(tmp_path, monkeypatch):
@@ -1170,7 +1171,7 @@ def test_aucune_lettre_nest_generee_quand_la_langue_est_indeterminee(tmp_path, m
     chemin, alerte = dossier._choisir_lettre(
         {"titre": "x", "description": "<p>1</p>", "famille": "", "atouts": []})
     assert chemin is None
-    assert alerte == dossier.avertissement_langue("")
+    assert alerte == ""
 
 
 @pytest.mark.parametrize(("langue", "debut"), [
@@ -1184,10 +1185,42 @@ def test_une_langue_non_servie_se_dit_en_une_phrase(tmp_path, monkeypatch, langu
     (kit / "cv.fr.pdf").write_bytes(b"%PDF-1.4")
     monkeypatch.setattr(dossier, "CHEMIN_DOSSIERS", tmp_path / "dossiers")
     offre = ANNONCE_DE if langue else {"titre": "x", "description": "<p>1</p>"}
-    r = dossier.generer({"id": 1, "employeur": "Société Exemple", "famille": "", "atouts": [], **offre})
-    assert r.avertissements == [dossier.avertissement_langue(langue)]
-    assert r.avertissements[0].startswith(debut)
-    assert "à la main" not in r.avertissements[0]
+    offre = {"id": 1, "employeur": "Société Exemple", "famille": "", "atouts": [], **offre}
+    assert dossier.generer(offre).avertissements == [f"{debut}le paquet n'a ni lettre ni CV."]
+    # Un CV sans étiquette de langue part toujours.
+    (kit / "cv.pdf").write_bytes(b"%PDF-1.4")
+    assert dossier.generer(offre).avertissements == [f"{debut}le paquet n'a pas de lettre."]
+
+
+def test_une_autre_langue_ne_laisse_pas_l_ancien_cv(tmp_path, monkeypatch):
+    """Le même jour, le même dossier : refait en anglais, puis sa lettre retouchée, le paquet
+    n'a que le CV anglais."""
+    from veille import dossier, rendu
+
+    def pdf(markdown, sortie):
+        sortie.write_bytes(b"%PDF-1.4")
+        return rendu.Rendu(sortie, ok=True)
+
+    monkeypatch.setattr(rendu, "lettre_en_pdf", pdf)
+    kit = _kit_langues(tmp_path, monkeypatch, lettre_fr__md=LETTRE_FR, lettre_en__md=LETTRE_EN)
+    for cv in ("cv.fr.pdf", "cv.en.pdf"):
+        (kit / cv).write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(dossier, "CHEMIN_DOSSIERS", tmp_path / "dossiers")
+    offre = {"id": 1, "employeur": "Société Exemple", "titre": "x", "description": "",
+             "famille": "", "atouts": []}
+
+    def paquet(repertoire):
+        with zipfile.ZipFile(repertoire / f"{rendu.prefixe()}-candidature.zip") as z:
+            return sorted(z.namelist())
+
+    francais = dossier.generer({**offre, "langue_choisie": "fr"}).chemin
+    assert rendu.nom_pour_envoi("cv.fr.pdf") in paquet(francais)
+    anglais = dossier.generer({**offre, "langue_choisie": "en"}).chemin
+    assert anglais == francais
+    attendu = sorted([rendu.nom_pour_envoi("cv.en.pdf"), f"{rendu.prefixe()}-Lettre-de-motivation.pdf"])
+    assert paquet(anglais) == attendu
+    assert dossier.regenerer_pdf(anglais)["ok"]
+    assert paquet(anglais) == attendu
 
 
 def test_aucun_cv_etiquete_ne_part_sur_une_annonce_allemande():

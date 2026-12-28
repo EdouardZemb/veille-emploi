@@ -97,13 +97,24 @@ AVERTISSEMENT_PAQUET_VIDE = (
 )
 
 
-def avertissement_langue(langue: str) -> str:
+# Un CV que `rendu.nom_pour_envoi` ne nomme pas « -CV » : « Camille-Exemple-CV.pdf ».
+_CV = re.compile(r"(^|[-_. ])(cv[-_. ]|curriculum)", re.IGNORECASE)
+
+
+def est_un_cv(fichier: str) -> bool:
+    from . import rendu
+
+    return fichier.lower().endswith(".pdf") and bool(
+        rendu.nom_pour_envoi(fichier).startswith(f"{rendu.prefixe()}-CV") or _CV.search(fichier))
+
+
+def avertissement_langue(langue: str, *, cv: bool) -> str:
     """Ce qui manque au paquet d'une annonce dont la langue n'est pas servie (« de »), ou pas
     reconnue (vide) : une seule cause, donc une seule phrase. L'écran propose le choix dessous.
-    Un CV sans étiquette de langue, lui, part toujours : la phrase ne dit pas qu'il manque."""
+    `cv` : le paquet en a un quand même, sans étiquette de langue."""
     debut = (f"L'annonce est en {langue_lisible(langue)}" if langue
              else "La langue de l'annonce n'est pas reconnue")
-    return f"{debut} : le paquet n'a ni lettre, ni les pièces que ton kit réserve à une langue."
+    return f"{debut} : le paquet n'a " + ("pas de lettre." if cv else "ni lettre ni CV.")
 
 
 def avertissement_marqueurs(nombre: int) -> str:
@@ -603,7 +614,7 @@ def _choisir_lettre(offre: dict[str, Any]) -> tuple[Path | None, str]:
     # eliminatoire, alors qu'un dossier incomplet et signale ne coute que du
     # temps. Mieux vaut rendre rien et le dire fort.
     if langue not in LANGUES_SERVIES:
-        return None, avertissement_langue(langue)
+        return None, ""  # `generer` le dit, une fois connu le CV qui manque ou non
     return None, (
         f"LANGUE : cette annonce est en {langue_lisible(langue)} et aucun "
         f"gabarit n'existe dans cette langue. Aucune lettre n'a été générée. "
@@ -824,6 +835,8 @@ def lire_note_destinataire(repertoire: Path) -> dict[str, str] | None:
 
 def generer(offre: dict[str, Any]) -> ResultatDossier:
     """Cree le dossier de candidature et rend son emplacement."""
+    from . import rendu
+
     avertissements: list[str] = []
     provisoire = _kit_est_provisoire()
     if provisoire:
@@ -876,7 +889,7 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
         # La méta d'une lettre retouchée ne décrit plus celle-ci, que personne n'a encore reprise.
         (cible / lettre.NOM_META).unlink(missing_ok=True)
         fichiers.append("lettre-de-motivation.md")
-    elif not alerte_langue:
+    elif not alerte_langue and langue in LANGUES_SERVIES:
         # `_choisir_lettre` explique deja son refus quand il en a un. On
         # n'ajoute un message generique que s'il n'a rien dit.
         avertissements.append(
@@ -911,13 +924,20 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
             else:
                 ecartees.append(piece.name)
 
+    # Les pieces d'une generation precedente du meme jour (un CV d'une autre langue) quittent le
+    # dossier : `regenerer_pdf` les remettrait dans le paquet. Le kit les garde.
+    for piece in list(cible.iterdir()):
+        if (piece.suffix.lower() in PIECES and piece.name not in fichiers
+                and piece.name != f"{rendu.prefixe()}-Lettre-de-motivation.pdf"):
+            piece.unlink()
+
     if ecartees and langue in LANGUES_SERVIES:
         avertissements.append(
             f"Offre détectée : {langue}/{pays}. Pièces non jointes car destinées à un autre "
             f"contexte : {', '.join(ecartees)}"
         )
-    elif langue not in LANGUES_SERVIES and avertissement_langue(langue) not in avertissements:
-        avertissements.append(avertissement_langue(langue))
+    if langue not in LANGUES_SERVIES:
+        avertissements.append(avertissement_langue(langue, cv=any(map(est_un_cv, fichiers))))
     if supplantees:
         avertissements.append(
             f"Version moins spécifique non jointe : {', '.join(supplantees)}. "
@@ -964,8 +984,6 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
     fichiers.append("fiche-offre.md")
 
     # --- 4. La lettre en PDF, sous un nom envoyable -----------------------
-    from . import rendu
-
     pieces_envoi: list[str] = []
     rendu_lettre = None
     if "lettre-de-motivation.md" in fichiers:

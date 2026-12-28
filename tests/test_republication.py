@@ -79,6 +79,22 @@ def test_une_offre_sans_adresse_d_avant_ce_changement_se_retrouve():
     ("68", "Belfort", True),
     ("Belfort, France", "Mulhouse, France", False),
     ("Bâle", "Basel", False),
+    # La ville porte souvent le nom de son canton ou de son département.
+    ("Zurich, Zurich, Suisse", "Winterthur, Zurich, Suisse", False),
+    ("Zurich", "Winterthur, Zurich, Suisse", False),
+    ("Bâle, Suisse", "Allschwil, Bâle-Campagne, Suisse", False),
+    ("Belfort", "Delle, Territoire de Belfort", False),
+    # Un pays seul ne dit pas la ville.
+    ("Suisse", "Winterthur, Zurich, Suisse", True),
+    ("Schweiz", "Suisse", True),
+    ("Suisse (Sur site)", "Zurich (Hybride)", True),
+    ("France", "Winterthur, Zurich, Suisse", False),
+    ("Suisse, Zurich", "Zurich", True),
+    ("Paris 8e Arrondissement", "Paris, Île-de-France, France", True),
+    ("Mulhouse et périphérie", "Mulhouse, Grand Est, France", True),
+    ("68 - Mulhouse, France", "Mulhouse - Haut-Rhin", True),
+    ("St-Louis", "Saint-Louis, Haut-Rhin", True),
+    ("Ste-Marie", "Sainte-Marie", True),
 ])
 def test_meme_lieu(un, autre, pareil):
     assert meme_lieu(un, autre) is meme_lieu(autre, un) is pareil
