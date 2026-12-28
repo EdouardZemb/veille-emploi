@@ -966,14 +966,14 @@ def api_ouvrir_lettre(offre_id: int):
 
 class DemandeDestinataire(BaseModel):
     paragraphes: list[str]
-    ancien: dict[str, str]
+    anciens: list[dict[str, str]]
 
 
 @app.post("/api/offres/{offre_id}/lettre/destinataire", dependencies=[Depends(auth.exiger_session)])
 def api_poser_destinataire(offre_id: int, demande: DemandeDestinataire):
     """Le texte de l'éditeur avec le destinataire enregistré (`retouche.poser_destinataire`)."""
     return _lire_la_lettre(
-        lambda: retouche.poser_destinataire(offre_id, demande.paragraphes, demande.ancien))
+        lambda: retouche.poser_destinataire(offre_id, demande.paragraphes, demande.anciens))
 
 
 @app.get("/api/offres/{offre_id}/lettre/versions", dependencies=[Depends(auth.exiger_session)])

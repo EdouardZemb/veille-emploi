@@ -372,9 +372,14 @@ def test_un_destinataire_se_met_dans_une_lettre_retouchee(telephone, dossier_inv
     expect(fenetre).to_contain_text("Le destinataire est mis dans la lettre")
     expect(zones.nth(1)).to_have_value("Bonjour,")
     expect(zones.nth(2)).to_have_value(re.compile("auprès d'Anne Inventée, par"))
-    # Rien n'est écrit avant qu'il ait relu.
+    # Rien n'est écrit avant qu'il ait relu, et il peut encore changer de destinataire.
     assert "Anne" not in lettre.read_text(encoding="utf-8")
+    _bouton(telephone, "Revenir au dossier").click()
+    fenetre.locator("#btn-destinataire-pret").click()
+    fenetre.locator("#d-contact").fill("Paul Fictif")
+    _bouton(telephone, "Enregistrer et le mettre dans la lettre").click()
+    expect(zones.nth(2)).to_have_value(re.compile("auprès de Paul Fictif, par"))
     _bouton(telephone, "Enregistrer").click()
     expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
     texte = lettre.read_text(encoding="utf-8")
-    assert "Bonjour," in texte and "d'Anne Inventée" in texte
+    assert "Bonjour," in texte and "de Paul Fictif" in texte

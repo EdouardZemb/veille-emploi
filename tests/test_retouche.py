@@ -441,7 +441,7 @@ NOUVEAU = {"contact_nom": "Anne Petit", "contact_civilite": "Madame Petit",
 def test_le_destinataire_se_met_dans_le_texte_sans_toucher_au_reste(avant, apres):
     offre_id, repertoire = _offre()
     db.maj_champs(offre_id, **NOUVEAU)
-    r = retouche.poser_destinataire(offre_id, ["Mon texte.", avant], ANCIEN)
+    r = retouche.poser_destinataire(offre_id, ["Mon texte.", avant], [ANCIEN])
     assert r == {"paragraphes": ["Mon texte.", apres], "pose": avant != apres}
     assert _sur_le_disque(repertoire) == LETTRE
 
@@ -449,7 +449,7 @@ def test_le_destinataire_se_met_dans_le_texte_sans_toucher_au_reste(avant, apres
 def test_un_destinataire_change_ou_vide_defait_l_accord_d_avant():
     offre_id, _ = _offre()
     db.maj_champs(offre_id, **(ANCIEN | {"contact_civilite": ""}))
-    r = retouche.poser_destinataire(offre_id, ["La part d'Anne Petit", "Madame Petit, réf. R-2"], NOUVEAU)
+    r = retouche.poser_destinataire(offre_id, ["La part d'Anne Petit", "Madame Petit, réf. R-2"], [NOUVEAU])
     # Le champ vidé redevient un passage à compléter ; la référence n'en a pas.
     assert r["paragraphes"] == ["La part de Marie Durand",
                                 "[[civilité du contact - À COMPLÉTER]], réf. R-2"]
@@ -458,7 +458,7 @@ def test_un_destinataire_change_ou_vide_defait_l_accord_d_avant():
 def test_la_route_du_destinataire(client):
     offre_id, _ = _offre()
     db.maj_champs(offre_id, **NOUVEAU)
-    corps = {"paragraphes": ["Madame Durand,"], "ancien": ANCIEN}
+    corps = {"paragraphes": ["Madame Durand,"], "anciens": [ANCIEN]}
     route = f"/api/offres/{offre_id}/lettre/destinataire"
     assert client.post(route, json=corps).json() == {"paragraphes": ["Madame Petit,"], "pose": True}
     assert client.post("/api/offres/999/lettre/destinataire", json=corps).status_code == 404

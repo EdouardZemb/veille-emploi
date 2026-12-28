@@ -1822,7 +1822,7 @@ function afficherDossierPret(id, r) {
     if (d.retouchee || enAttente) {
       $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et le mettre dans la lettre',
         'Tes retouches restent : tu relis la lettre avant de l\'enregistrer.');
-      brancherDestinataire(id, bouton => gesteNeuf(bouton, () => poserDestinataire(id, montre)));
+      brancherDestinataire(id, bouton => gesteNeuf(bouton, () => poserDestinataire(id, [montre, dest])));
       return;
     }
     $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et régénérer',
@@ -1970,16 +1970,17 @@ async function ouvrirEditeur(id, brouillon = lireBrouillon(id)) {
 const DESTINATAIRE_POSE = 'Le destinataire est mis dans la lettre. Relis-la, puis enregistre.';
 const DESTINATAIRE_SANS_PLACE = "La lettre n'a pas de place pour ce destinataire : écris-le où tu veux, puis enregistre.";
 
-// `ancien` est le destinataire que la lettre portait. Rien ne s'écrit : l'éditeur s'ouvre sur le
+// `anciens` : le destinataire de la lettre, et celui qui était enregistré, qu'une retouche en
+// attente porte peut-être déjà. Rien ne s'écrit : l'éditeur s'ouvre sur le
 // texte proposé, gardé comme une retouche qui attend.
-async function poserDestinataire(id, ancien) {
+async function poserDestinataire(id, anciens) {
   const brouillon = lireBrouillon(id);
   const enregistree = await api(`/api/offres/${Number(id)}/lettre`);
   const depart = brouillon ? brouillon.depart : enregistree.empreinte;
   const r = await api(`/api/offres/${Number(id)}/lettre/destinataire`, {
     method: 'POST',
     body: JSON.stringify({
-      paragraphes: brouillon ? brouillon.paragraphes : enregistree.paragraphes, ancien,
+      paragraphes: brouillon ? brouillon.paragraphes : enregistree.paragraphes, anciens,
     }),
   });
   if (r.pose) garderBrouillon(id, depart, r.paragraphes, brouillon?.avant || null);

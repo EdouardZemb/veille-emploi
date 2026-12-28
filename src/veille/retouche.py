@@ -74,24 +74,26 @@ MARQUEURS = {
 
 
 def poser_destinataire(offre_id: int, paragraphes: list[str],
-                       ancien: Mapping[str, str]) -> dict[str, Any]:
+                       anciens: list[Mapping[str, str]]) -> dict[str, Any]:
     """Les paragraphes de l'éditeur, avec le destinataire enregistré à la place des marqueurs et de
-    l'`ancien`. N'écrit rien : un nom peut se lire ailleurs dans la lettre, donc il relit, puis
+    ceux d'avant : celui de la lettre, et celui qu'une retouche pas enregistrée porte peut-être
+    déjà. N'écrit rien : un nom peut se lire ailleurs dans la lettre, donc il relit, puis
     enregistre. `pose` dit si quelque chose a changé."""
     offre = db.lire_offre(offre_id)
     if offre is None:
         raise preparation.OffreInconnue
     _repertoire(offre)
     valeurs = {marqueur: (offre.get(champ) or "").strip() for champ, marqueur in MARQUEURS.items()}
-    anciennes = {marqueur: (ancien.get(champ) or "").strip() for champ, marqueur in MARQUEURS.items()}
+    anciennes = {(marqueur, (ancien.get(champ) or "").strip())
+                 for ancien in anciens for champ, marqueur in MARQUEURS.items()}
     poses = [_poser(p, valeurs, anciennes) for p in paragraphes]
     return {"paragraphes": poses, "pose": poses != paragraphes}
 
 
-def _poser(texte: str, valeurs: dict[str, str], anciennes: dict[str, str]) -> str:
+def _poser(texte: str, valeurs: dict[str, str], anciennes: set[tuple[str, str]]) -> str:
     # Du plus long au plus court : « Madame Durand » se remplace avant « Durand ».
     motifs = []
-    for cle, valeur in sorted(anciennes.items(), key=lambda c: -len(c[1])):
+    for cle, valeur in sorted(anciennes, key=lambda c: (-len(c[1]), c)):
         # Une référence vidée n'a pas de marqueur à laisser à sa place.
         if valeur and valeur != valeurs[cle] and (valeurs[cle] or cle != "reference"):
             lignes = r"\s*\n\s*".join(re.escape(ligne.strip()) for ligne in valeur.splitlines())
