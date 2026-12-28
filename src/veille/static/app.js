@@ -764,6 +764,15 @@ function datesChangees(formulaire) {
   return dates;
 }
 
+// Un refus se dit dans le panneau, sous les champs qu'il vise, et remplace le précédent. En bas
+// de l'écran, il serait loin du champ ; si le panneau n'est plus là, il y va quand même.
+function refuserDates(formulaire, texte) {
+  if (!formulaire.isConnected || !$('#fenetre').open) return message(texte, true);
+  const refus = $('.refus', formulaire);
+  refus.textContent = texte;
+  refus.scrollIntoView({ block: 'nearest' });
+}
+
 // Un panneau de dates : ses champs, son bouton, et ce qu'il écrit. `ecrire` reçoit les dates
 // changées. Un refus laisse le panneau ouvert, avec ce qu'on y a mis ; écrit, il rend la fiche.
 // `sansDate`, s'il est donné, écrit sans rien lire.
@@ -773,16 +782,18 @@ function ouvrirPanneauDates(id, { titre, intro, champs, ecrire, sansDate = null 
     <p class="resume">${intro}</p>
     <form class="panneau-dates" novalidate>
       ${champs}
+      <p class="refus" role="alert"></p>
       <div class="actions"><button type="submit">Enregistrer</button>
         ${sansDate ? '<button type="button" class="discret" data-sans-date>Pas encore de date</button>' : ''}</div>
     </form>`;
   ouvrirFenetre();
   const formulaire = $('#fenetre-contenu .panneau-dates');
   const envoyer = (bouton, geste) => gesteNeuf(bouton, async () => {
+    $('.refus', formulaire).textContent = '';
     await geste();
     // Fermée, ou passée à autre chose pendant l'envoi, la fenêtre ne se reprend pas.
     if (formulaire.isConnected && $('#fenetre').open) await rouvrirFiche(id);
-  });
+  }, texte => refuserDates(formulaire, texte));
   formulaire.onsubmit = ev => {
     ev.preventDefault();
     envoyer($('[type="submit"]', formulaire), () => ecrire(datesChangees(formulaire)));
@@ -871,8 +882,10 @@ function demanderCanal(id) {
     <form class="panneau-dates" novalidate>
       ${champDate('date_candidature', 'Envoyée le', dansNJours(0))}
       ${champDate('date_relance_due', 'Relancer le', dansNJours(10))}
+      <p class="refus" role="alert"></p>
     </form>
-    <p class="resume">Par quel canal ? C'est ce qui permettra de savoir lesquels répondent.</p>
+    <p class="resume">Par quel canal ? <strong>Toucher un canal enregistre l'envoi</strong>, avec ces
+      dates. C'est ce qui permettra de savoir lesquels répondent.</p>
     <div class="actions">
       ${['site employeur', 'LinkedIn', 'mail direct', 'cabinet', 'cooptation', 'autre']
         .map(c => `<button class="discret" data-canal="${c}">${c}</button>`).join('')}
@@ -892,12 +905,13 @@ function demanderCanal(id) {
   canaux.forEach(b => {
     b.onclick = async () => {
       eteindre(true);
+      $('.refus', formulaire).textContent = '';
       try {
         await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal, datesChangees(formulaire));
         if (formulaire.isConnected) $('#fenetre').close();
       } catch (e) {
         eteindre(false);
-        message(e.message, true);
+        refuserDates(formulaire, e.message);
       }
     };
   });
@@ -1095,10 +1109,10 @@ function relanceAttendue(o) {
 }
 
 // Un geste neuf ne part qu'une fois : son bouton se désactive avant toute attente, et ne
-// revient qu'en cas d'échec. Un succès recharge la vue, qui remplace le bouton.
-function gesteNeuf(bouton, geste) {
+// revient qu'en cas d'échec, que dit `refuser`. Un succès recharge la vue, qui remplace le bouton.
+function gesteNeuf(bouton, geste, refuser = texte => message(texte, true)) {
   bouton.disabled = true;
-  geste().catch(e => { bouton.disabled = false; message(e.message, true); });
+  geste().catch(e => { bouton.disabled = false; refuser(e.message); });
 }
 
 // L'entretien à venir se dit avec son jour : c'est ce qu'on vient y lire.
