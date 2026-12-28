@@ -85,6 +85,55 @@ function etiquetteSalaire(o) {
   return `<span class="etiquette">${s} ${echapper(o.salaire_devise || '')}</span>`;
 }
 
+// Les sources, comme on les nomme. Une clé absente d'ici se montre sans son préfixe (« rss: »)
+// ni ses tirets bas.
+const NOMS_SOURCES = {
+  france_travail: 'France Travail', arbeitnow: 'Arbeitnow', linkedin: 'LinkedIn', indeed: 'Indeed',
+  jobs_ch: 'jobs.ch', generique: 'Alerte mail',
+};
+
+function nomSource(source) {
+  const cle = String(source || '').split(':').pop();
+  const nom = NOMS_SOURCES[cle] || cle.replace(/_/g, ' ');
+  return nom.charAt(0).toUpperCase() + nom.slice(1);
+}
+
+// Passé ce nombre de jours, l'âge d'une annonce se remarque : le poste est peut-être pourvu.
+const JOURS_ANCIENNE = 30;
+
+// Les jours écoulés depuis une date de la base (« 2026-11-02 », avec ou sans heure), à minuit de
+// cet appareil ; null si elle ne se lit pas. Une date à venir compte pour aujourd'hui.
+function joursDepuis(date) {
+  const [a, m, j] = String(date || '').slice(0, 10).split('-').map(Number);
+  const jour = new Date(a, m - 1, j);
+  if (Number.isNaN(jour.getTime())) return null;
+  // Arrondi : un changement d'heure donne une journée de 23 ou 25 heures.
+  return Math.max(0, Math.round((new Date().setHours(0, 0, 0, 0) - jour.getTime()) / 86400000));
+}
+
+// L'âge d'une annonce, et d'où il vient : sa publication, le mail qui l'a apportée, ou, sans date,
+// la collecte. Une date de collecte ne passe jamais pour une date de publication.
+function etiquetteAge(o) {
+  const publiee = joursDepuis(o.date_publication);
+  const jours = publiee ?? joursDepuis(o.date_collecte);
+  if (jours === null) return '';
+  let verbe = 'collectée';
+  if (publiee !== null) verbe = String(o.source || '').startsWith('mail:') ? 'reçue par mail' : 'publiée';
+  let quand = `il y a ${jours} jours`;
+  if (jours === 0) quand = "aujourd'hui";
+  else if (jours === 1) quand = 'hier';
+  else if (jours > 60) quand = `il y a ${Math.floor(jours / 30)} mois`;
+  return `<span class="etiquette${jours > JOURS_ANCIENNE ? ' alerte' : ''}">${verbe} ${quand}</span>`;
+}
+
+// De quoi situer une offre, sur sa carte et dans sa fiche : le salaire, le contrat, la source et
+// l'âge. Ce que la source n'a pas dit ne se montre pas, sauf le salaire, dont l'absence compte.
+function etiquettesOffre(o) {
+  const contrat = [o.type_contrat, o.duree_mois ? `${Number(o.duree_mois)} mois` : ''].filter(Boolean).join(', ');
+  return `<div class="etiquettes">${etiquetteSalaire(o)}${[contrat, nomSource(o.source)].filter(Boolean)
+    .map(t => `<span class="etiquette">${echapper(t)}</span>`).join('')}${etiquetteAge(o)}</div>`;
+}
+
 // Les lignes de « Pourquoi ce score » : une par contribution de `o.explication`.
 function listeContributions(o) {
   return (o.explication || []).map(c => {
@@ -655,7 +704,7 @@ function carteAVoir(o) {
       <span class="score ${n}">${echapper(o.score)}</span>
     </div>
     <div class="meta">${meta}</div>
-    <div class="etiquettes">${etiquetteSalaire(o)}</div>
+    ${etiquettesOffre(o)}
     ${contribs ? `<ul class="contribs">${contribs}</ul>` : ''}
     <div class="actions">
       <button data-action="postuler">Je postule</button>
@@ -804,8 +853,8 @@ async function compterPastilles() {
 // ---------------------------------------------------------------------------
 // La fiche par état (ADR-0003, § 4)
 //
-// L'offre, son état, et une seule ligne d'actions : celle de cet état. Le reste attend,
-// replié : pourquoi ce score, les notes, les autres actions. Un geste fait depuis la fiche
+// L'offre, son état, et une seule ligne d'actions : celle de cet état. Puis le texte de
+// l'annonce, coupé après quelques lignes. Le reste attend, replié : pourquoi ce score, les notes, les autres actions. Un geste fait depuis la fiche
 // la rouvre sur le nouvel état ; ceux qui ouvrent leur propre fenêtre (la préparation, le
 // canal, la relance, l'entretien, « Non ») y prennent sa place.
 // ---------------------------------------------------------------------------
@@ -862,6 +911,39 @@ function blocArchivee(o) {
     </div>`;
 }
 
+// Le texte de l'annonce, sous les actions : c'est lui qu'on lit pour décider. Il se replie après
+// quelques lignes (style.css), et « Lire la suite » ne paraît que s'il dépasse
+// (`brancherAnnonce`). Un extrait se dit : ce qui élimine l'offre peut être dans le reste.
+function blocAnnonce(o) {
+  const texte = String(o.description || '').trim();
+  const incomplet = o.donnees_partielles || !texte;
+  const note = texte ? "Ce n'est qu'un extrait : lis l'annonce entière avant de postuler."
+    : "Aucun texte n'est enregistré pour cette offre.";
+  return `<section class="annonce">
+      <h3>L'annonce</h3>
+      ${incomplet ? `<p class="resume">${note}</p>` : ''}
+      ${texte ? `<div class="texte-annonce">${echapper(texte.replace(/\n\s*\n\s*/g, '\n\n'))}</div>
+        <button class="discret lire-suite" aria-expanded="false" hidden>Lire la suite</button>` : ''}
+      ${incomplet ? '<button class="discret" data-action="detail">Compléter le texte ›</button>' : ''}
+    </section>`;
+}
+
+// La fenêtre ouverte, et elle seule, dit si le texte dépasse. `deplie` : il l'était déjà, avant un
+// geste qui rouvre la même fiche.
+function brancherAnnonce(deplie) {
+  const texte = $('#fenetre-contenu .texte-annonce');
+  if (!texte || texte.scrollHeight <= texte.clientHeight) return;
+  const bouton = $('#fenetre-contenu .lire-suite');
+  const poser = ouvert => {
+    texte.classList.toggle('deplie', ouvert);
+    bouton.setAttribute('aria-expanded', String(ouvert));
+    bouton.textContent = ouvert ? 'Replier' : 'Lire la suite';
+  };
+  bouton.hidden = false;
+  bouton.onclick = () => poser(!texte.classList.contains('deplie'));
+  poser(deplie);
+}
+
 function contenuFiche(o) {
   const n = niveau(o.score);
   const meta = [o.employeur, o.lieu].filter(Boolean)
@@ -878,12 +960,14 @@ function contenuFiche(o) {
       <span class="score ${n}">${echapper(o.score)}</span>
     </div>
     <div class="meta">${meta}</div>
+    ${etiquettesOffre(o)}
     <div class="etat-et-annonce">
       <span class="etat-fiche">${echapper(etat)}</span>
       ${annonce}
     </div>
     ${blocArchivee(o)}
     <div class="actions ligne-actions">${actionsDeFiche(o)}</div>
+    ${blocAnnonce(o)}
     <details class="repli" data-repli="score">
       <summary>Pourquoi ce score</summary>
       <ul class="contribs">${contribs || '<li>aucune contribution</li>'}</ul>
@@ -909,11 +993,13 @@ async function ouvrirFiche(id) {
   const contenu = $('#fenetre-contenu');
   // Rouverte sur la même offre, après un geste, elle garde ouverts les volets qu'on avait ouverts.
   const avant = fenetre.open ? $('.fiche', contenu) : null;
-  const ouverts = avant && Number(avant.dataset.id) === Number(o.id)
-    ? $$('details[open]', avant).map(d => d.dataset.repli) : [];
+  const meme = Boolean(avant) && Number(avant.dataset.id) === Number(o.id);
+  const ouverts = meme ? $$('details[open]', avant).map(d => d.dataset.repli) : [];
+  const annonceDepliee = meme && Boolean($('.texte-annonce.deplie', avant));
   contenu.innerHTML = contenuFiche(o);
   $$('details[data-repli]', contenu).forEach(d => { d.open = ouverts.includes(d.dataset.repli); });
   ouvrirFenetre();
+  brancherAnnonce(annonceDepliee);
 }
 
 // Le statut, puis la fiche sur le nouvel état ; `changerStatut` recharge la vue de derrière.

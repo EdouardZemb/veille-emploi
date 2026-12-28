@@ -13,7 +13,10 @@ tes **documents** et ajuster tes **réglages**. Elle a trois onglets.
 « À faire » montre d'abord « À finir » : une relance due, un dossier prêt à
 envoyer, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
 du seuil, avec des liens vers les autres et vers celles sous le seuil. Puis
-« Plus tard », replié. Chaque carte d'« À voir » a trois boutons :
+« Plus tard », replié. Chaque carte d'« À voir » dit le salaire, le contrat, la
+source et l'âge de l'annonce : « publiée il y a 3 jours », « reçue par mail »
+quand la date est celle de l'alerte, « collectée » quand la source n'en donne
+pas ; passé 30 jours, l'âge se remarque. La carte a trois boutons :
 « Je postule », « Plus tard » et « Non » (un motif, les fréquents en un
 toucher, ou « N'est plus en ligne »). Toucher une notification ouvre
 « À faire » ; celle d'une seule offre y ouvre aussi sa fiche, après la
@@ -64,7 +67,9 @@ pas (`src/veille/etats.py`, [ADR-0003](decisions/0003-le-parcours-jusqu-a-la-can
 | Close | `ecartee`, `refus`, `accepte`, avec leur motif |
 
 `differee`, la mise de côté automatique du score, est hors des cinq états et
-hors de la file. La fiche d'une offre n'a qu'une ligne d'actions, celle de son
+hors de la file. La fiche d'une offre montre les mêmes repères que sa carte et
+le texte de l'annonce, coupé après huit lignes ; elle dit quand ce n'est qu'un
+extrait, et mène à l'écran qui le complète. Elle n'a qu'une ligne d'actions, celle de son
 état. Sur une offre « À voir » ou mise de côté, « Je postule » passe l'offre à
 l'état « Je postule » et lance aussitôt la préparation de la candidature. Sur
 la fiche « Je postule » sans dossier, « Préparer ma candidature » la reprend,

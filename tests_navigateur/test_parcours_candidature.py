@@ -223,6 +223,13 @@ def deux_non(parcours):
 
 
 @pytest.fixture(scope="module")
+def situee(parcours):
+    """Une offre à voir, dont chaque test réécrit la source, les dates, le contrat et le texte."""
+    (offre_id,) = _inventer(["Offre située inventée"], "situee", "nouveau")
+    return offre_id
+
+
+@pytest.fixture(scope="module")
 def longue_candidature(parcours):
     """Une candidature envoyée à l'intitulé de 200 caractères sans espace."""
     (offre_id,) = _inventer([LONGUE], "longue", "candidature_envoyee")
@@ -342,6 +349,98 @@ def test_une_carte_a_voir_montre_ses_deux_raisons_les_plus_fortes(telephone, par
     assert texte.index("Raison inventée forte") < texte.index("Raison inventée moyenne")
     assert "Raison inventée faible" not in texte
     assert "Raison inventée contraire" not in texte
+
+
+def _dater(offre_id: int, **champs) -> None:
+    """Ce que la collecte écrit, et que `db.maj_champs` ne touche pas."""
+    from veille import db
+
+    with db.connexion() as cx:
+        for champ, valeur in champs.items():
+            cx.execute(f"UPDATE offres SET {champ} = ? WHERE id = ?", (valeur, offre_id))
+
+
+def _il_y_a(jours: int) -> str:
+    return (date.today() - timedelta(days=jours)).isoformat()
+
+
+@pytest.mark.parametrize("champs, attendues, ancienne", [
+    ({"source": "france_travail", "date_publication": 3, "type_contrat": "CDI",
+      "salaire_min": 45000, "salaire_max": 45000, "salaire_devise": "EUR"},
+     ["45\u202f000 EUR", "CDI", "France Travail", "publiée il y a 3 jours"], False),
+    # La date d'une alerte est celle du mail, pas celle de l'annonce.
+    ({"source": "mail:linkedin", "date_publication": 1, "type_contrat": "CDD", "duree_mois": 6},
+     ["CDD, 6 mois", "LinkedIn", "reçue par mail hier"], False),
+    # Sans date de publication, celle de la collecte, et elle le dit.
+    ({"source": "rss:flux_invente", "date_publication": None, "date_collecte": 0, "type_contrat": ""},
+     ["Flux invente", "collectée aujourd'hui"], False),
+    ({"source": "arbeitnow", "date_publication": 30}, ["Arbeitnow", "publiée il y a 30 jours"], False),
+    ({"source": "arbeitnow", "date_publication": 31}, ["Arbeitnow", "publiée il y a 31 jours"], True),
+    ({"source": "arbeitnow", "date_publication": 95}, ["Arbeitnow", "publiée il y a 3 mois"], True),
+    # Une date à venir ne donne pas un âge négatif.
+    ({"source": "arbeitnow", "date_publication": -2}, ["Arbeitnow", "publiée aujourd'hui"], False),
+])
+def test_la_carte_et_la_fiche_situent_l_offre(telephone, parcours, situee, champs, attendues, ancienne):
+    """Le salaire, le contrat, la source et l'âge, les mêmes sur la carte et dans la fiche."""
+    vides = {"type_contrat": "", "duree_mois": None, "salaire_min": None, "salaire_max": None}
+    _dater(situee, **{**vides, **champs, **{
+        c: _il_y_a(champs[c]) for c in ("date_publication", "date_collecte")
+        if champs.get(c) is not None}})
+    _ouvrir(telephone, parcours["url"])
+    carte = _carte(telephone, situee)
+    if "salaire_min" not in champs:
+        attendues = ["salaire non publie", *attendues]
+    expect(carte.locator(".etiquette")).to_have_text(attendues)
+    expect(carte.locator(".etiquette", has_text=re.compile("il y a|aujourd|hier"))).to_have_class(
+        "etiquette alerte" if ancienne else "etiquette")
+    carte.locator('[data-action="fiche"]').click()
+    expect(telephone.locator("#fenetre .fiche .etiquette")).to_have_text(attendues)
+
+
+def test_la_fiche_montre_l_annonce_et_la_replie(telephone, parcours, situee):
+    """Le texte entier sous les actions, coupé, puis déplié d'un toucher ; un geste qui rouvre la
+    fiche le laisse déplié. Le texte d'une annonce ne s'interprète pas."""
+    _dater(situee, donnees_partielles=0, description="Début inventé <b>brut</b>.\n\n\n\n"
+           + "Une ligne inventée de l'annonce.\n" * 40 + "Fin inventée.")
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, situee).locator('[data-action="fiche"]').click()
+    fiche = telephone.locator("#fenetre .fiche")
+    texte = fiche.locator(".texte-annonce")
+    expect(texte).to_contain_text("Début inventé <b>brut</b>.")
+    assert "brut</b>.\n\nUne ligne" in texte.text_content()
+    expect(fiche.locator(".annonce")).not_to_contain_text("extrait")
+    replie = texte.bounding_box()["height"]
+    suite = fiche.locator(".lire-suite")
+    expect(suite).to_have_text("Lire la suite")
+    assert suite.bounding_box()["height"] >= DOIGT
+    suite.click()
+    expect(suite).to_have_text("Replier")
+    expect(suite).to_have_attribute("aria-expanded", "true")
+    assert texte.bounding_box()["height"] > 3 * replie
+    fiche.locator('details[data-repli="notes"] summary').click()
+    with telephone.expect_response(f"**/api/offres/{situee}"):
+        fiche.get_by_role("button", name="Enregistrer").click()
+    expect(telephone.locator(".message")).to_have_text("Notes enregistrées.")
+    expect(suite).to_have_text("Replier")
+    suite.click()
+    assert texte.bounding_box()["height"] == replie
+
+
+@pytest.mark.parametrize("description, note", [
+    ("Extrait inventé, court.", "Ce n'est qu'un extrait"),
+    ("", "Aucun texte n'est enregistré"),
+])
+def test_la_fiche_dit_quand_l_annonce_est_incomplete(telephone, parcours, situee, description, note):
+    """Un texte court n'a pas de « Lire la suite » ; un extrait mène à l'écran qui le complète."""
+    _dater(situee, donnees_partielles=1, description=description)
+    _ouvrir(telephone, parcours["url"])
+    _carte(telephone, situee).locator('[data-action="fiche"]').click()
+    annonce = telephone.locator("#fenetre .annonce")
+    expect(annonce).to_contain_text(note)
+    expect(annonce.locator(".texte-annonce")).to_have_count(1 if description else 0)
+    expect(telephone.locator("#fenetre .lire-suite:visible")).to_have_count(0)
+    annonce.get_by_role("button", name="Compléter le texte ›").click()
+    expect(telephone.locator("#texte-annonce")).to_be_visible()
 
 
 def test_plus_tard_ne_compte_qu_une_fois(telephone, parcours):
