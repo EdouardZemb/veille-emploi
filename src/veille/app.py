@@ -934,17 +934,30 @@ def _ecrire_le_dossier(offre_id: int, geste: Callable[[], preparation.Etape]):
         return _erreur(409, "etat_incompatible")
     except retouche.LettreAbsente:
         raise HTTPException(404, "aucune lettre dans ce dossier") from None
+    except retouche.LettreChangee:
+        return _erreur(409, "lettre_changee")
 
 
 class DemandeLettre(BaseModel):
     texte: str
+    depart: str | None = None
 
 
 @app.get("/api/offres/{offre_id}/lettre", dependencies=[Depends(auth.exiger_session)])
 def api_ouvrir_lettre(offre_id: int):
     """La lettre du dossier, telle que l'éditeur la montre (`retouche.ouvrir`)."""
+    return _lire_la_lettre(lambda: retouche.ouvrir(offre_id))
+
+
+@app.get("/api/offres/{offre_id}/lettre/versions", dependencies=[Depends(auth.exiger_session)])
+def api_versions_lettre(offre_id: int):
+    """Les versions d'avant de la lettre (`retouche.versions`)."""
+    return _lire_la_lettre(lambda: {"versions": retouche.versions(offre_id)})
+
+
+def _lire_la_lettre(lecture: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     try:
-        return retouche.ouvrir(offre_id)
+        return lecture()
     except preparation.OffreInconnue:
         raise HTTPException(404, "offre inconnue") from None
     except retouche.LettreAbsente:
@@ -958,7 +971,7 @@ def api_enregistrer_lettre(offre_id: int, demande: DemandeLettre):
     refus = _refus_sans_configuration_hors_conteneur()
     if refus is not None:
         return refus
-    return _ecrire_le_dossier(offre_id, lambda: retouche.enregistrer(offre_id, demande.texte))
+    return _ecrire_le_dossier(offre_id, lambda: retouche.enregistrer(offre_id, demande.texte, demande.depart))
 
 
 @app.get("/api/offres/{offre_id}/lettre/lecture", dependencies=[Depends(auth.exiger_session)])
