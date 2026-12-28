@@ -71,6 +71,8 @@ LIBELLES = {
     preparation.ETIQUETTE_REGENERATION: "avant une régénération",
     ETIQUETTE: "retouchée",
     "affinee": "affinée",
+    "brouillon-claude": "écrite par Claude",
+    "avant-redaction": "avant la rédaction par Claude",
     "avant-retour-arriere": "avant un retour",
     "assemblee-restauree": "générée, puis reprise",
 }

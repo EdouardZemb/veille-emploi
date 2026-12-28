@@ -513,6 +513,38 @@ Si l'annonce n'a qu'un extrait, le paragraphe n'est pas écrit et la console le
 dit : *« colle le texte complet, le paragraphe se construira tout seul. »* Elle
 ne fabrique rien à partir de rien.
 
+Cette lettre est le point de départ : si la console a accès à Claude, son
+brouillon la remplace ensuite.
+
+### Claude rédige le corps
+
+Le dossier est rendu tout de suite, avec la lettre assemblée. Claude écrit
+ensuite un corps propre à l'offre, en arrière-plan : fermer l'écran n'arrête
+rien. « Dossier prêt » dit où il en est, puis montre le brouillon, le passage du
+CV dont vient chaque paragraphe, et ce que l'annonce demande et que le CV ne
+montre pas (ADR-0005).
+
+- **Les faits viennent du CV seul.** Les lettres types du kit ne donnent que la
+  voix.
+- **Aucun chiffre sur toi** : ni quantité, ni durée, ni date. Ceux du CV
+  vieillissent, et rien ne dit à la console qu'ils sont encore vrais. Tu peux en
+  ajouter en modifiant la lettre.
+- **Un brouillon est contrôlé avant d'être montré** : un passage introuvable, un
+  nombre ou un nom absent du CV et de l'annonce, une affirmation de
+  `affirmations_refusees`, ou une phrase que la seconde lecture ne trouve pas
+  prouvée le font refuser. Il est repris une fois ; refusé encore, la lettre
+  assemblée reste, avec les raisons.
+- **Ce qui change avec le corps** : l'objet, qui prend l'intitulé de l'annonce ;
+  le nom et l'adresse que l'annonce donne, là où tu n'en as pas saisi ; la liste
+  des pièces jointes du gabarit, qui part. Sans nom, les marqueurs du
+  destinataire disparaissent.
+- **Ta lettre n'est jamais remplacée** si tu l'as changée entre-temps : le
+  brouillon attend à côté, et tu choisis. L'ancienne reste dans l'historique.
+
+Le texte du CV, les lettres types et l'annonce sont envoyés à Anthropic. L'accès
+demande `ANTHROPIC_API_KEY` ; sans elle, rien ne part, et l'écran le dit. Quand
+les crédits de l'API sont épuisés, il le dit aussi, et la lettre en place reste.
+
 ### Le PDF
 
 Rendu par WeasyPrint, installé **dans le venv du projet** — aucun paquet
