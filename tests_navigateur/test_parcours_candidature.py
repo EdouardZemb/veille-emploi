@@ -271,6 +271,29 @@ def test_une_notification_mene_a_a_faire(telephone, parcours):
     expect(_actif(telephone)).to_have_attribute("data-vue", "a-faire")
 
 
+def test_la_notification_d_une_seule_offre_ouvre_sa_fiche(telephone, parcours):
+    """`/?offre=<id>` : la fiche, sur « À faire ». Le retour la ferme, et un rechargement ne la
+    rouvre pas : l'adresse est redevenue `/`."""
+    _ouvrir(telephone, parcours["url"], f"/?offre={parcours['temoin']}")
+    fiche = telephone.locator(f'#fenetre .fiche[data-id="{parcours["temoin"]}"]')
+    expect(fiche).to_be_visible()
+    expect(_actif(telephone)).to_have_attribute("data-vue", "a-faire")
+    assert telephone.url == f"{parcours['url']}/"
+    telephone.go_back()
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+    expect(telephone.locator("#vue-a-faire")).to_be_visible()
+    telephone.reload()
+    expect(telephone.locator("#contenu-a-faire")).not_to_be_empty()
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+
+
+@pytest.mark.parametrize("console_attendue", [["404"]])
+def test_la_notification_d_une_offre_disparue_le_dit(telephone, parcours):
+    _ouvrir(telephone, parcours["url"], "/?offre=999999999")
+    expect(telephone.locator(".message.erreur")).to_have_text("offre inconnue")
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+
+
 def test_un_autre_filtre_mene_a_toutes_les_offres(telephone, parcours):
     """Le serveur traduit le statut du lien en état (`etats.etat_du_lien`) : le filtre d'état."""
     telephone.goto(f"{parcours['url']}/?filtre=interessante")

@@ -16,7 +16,8 @@ du seuil, avec des liens vers les autres et vers celles sous le seuil. Puis
 « Plus tard », replié. Chaque carte d'« À voir » a trois boutons :
 « Je postule », « Plus tard » et « Non » (un motif, les fréquents en un
 toucher, ou « N'est plus en ligne »). Toucher une notification ouvre
-« À faire ».
+« À faire » ; celle d'une seule offre y ouvre aussi sa fiche, après la
+connexion s'il le faut.
 
 Dans « Plus », *Toutes les offres* montre une ligne par offre (l'intitulé,
 l'employeur, le score, l'état), qui ouvre sa fiche, sous trois filtres

@@ -625,12 +625,19 @@ def compter_offres(
     inclure_ecartees: bool = False,
     inclure_archivees: bool = False,
     statuts: Sequence[str] | None = None,
+    score_min: float | None = None,
 ) -> int:
-    """Le nombre d'offres qui repondent aux filtres de `lister_offres`, sans sa limite."""
+    """Le nombre d'offres qui repondent aux filtres de `lister_offres`, sans sa limite.
+
+    `score_min` ne compte que celles qui l'atteignent.
+    """
     where, params = _clauses_offres(
         statut, statuts, zone, famille, atout, source, recherche,
         inclure_ecartees, inclure_archivees,
     )
+    if score_min is not None:
+        where = f"{where} AND score >= ?" if where else "WHERE score >= ?"
+        params = [*params, score_min]
     with connexion() as cx:
         return cx.execute(f"SELECT COUNT(*) FROM offres {where}", params).fetchone()[0]
 

@@ -196,8 +196,8 @@ function resumeOffres(d, actifs, p) {
       : "Aucune offre en cours. Les closes et les mises de côté se voient par le filtre d'état.";
   }
   const total = Number(d.total ?? d.offres.length);
-  const bonnes = d.offres.filter(o => o.score >= SEUIL).length;
-  let html = `${total} offre(s), dont ${bonnes} au-dessus du seuil de ${SEUIL}.`;
+  // Le serveur compte les offres au-dessus du seuil sur toutes, pas sur les lignes rendues.
+  let html = `${total} offre(s), dont ${Number(d.au_dessus_du_seuil)} au-dessus du seuil de ${Number(d.seuil)}.`;
   // Plafonnée (200 lignes, `app.py`), la liste le dit : ses lignes viennent par score.
   if (total > d.offres.length) html += ` Les ${d.offres.length} premières, par score.`;
   return html + portee + (actifs.length ? ` Avec ${nommes}.` : '') + effacer;
@@ -2641,8 +2641,9 @@ synchroniserPush();
 // L'entrée dans la console (décision 15). Une entrée qui porte déjà sa vue, celle d'une page
 // rechargée, la montre, sans fenêtre ; si elle porte aussi la fenêtre, un retour retire cette
 // entrée morte, et son `popstate`, sur la même vue, ne la recharge pas. Sinon, « À faire » est la
-// première entrée, à l'adresse `/`. La notification ouvre `/?filtre=nouveau` : la file, qu'elle
-// annonce. Un ancien lien d'entrée ouvre « Toutes les offres », posée au-dessus d'« À faire »
+// première entrée, à l'adresse `/`. La notification de plusieurs offres ouvre `/?filtre=nouveau` :
+// la file, qu'elle annonce. Celle d'une seule ouvre `/?offre=<id>` : sa fiche, sur « À faire », que
+// le retour referme. Un ancien lien d'entrée ouvre « Toutes les offres », posée au-dessus d'« À faire »
 // (décision 3 du plan du lot 3) : `?filtre=<statut>`, que le serveur traduit en état
 // (`data-etat-demande`, le JS ne traduit aucun statut), ou `?atout=`.
 //
@@ -2658,9 +2659,14 @@ if (entreeChargee && entreeChargee.vue) {
   if (entreeChargee.fenetre) reculer(1);
 } else {
   const etatDemande = document.body.dataset.etatDemande || '';
-  const atoutDemande = new URLSearchParams(location.search).get('atout') || '';
+  const demande = new URLSearchParams(location.search);
+  const atoutDemande = demande.get('atout') || '';
+  const offreDemandee = Number(demande.get('offre'));
   history.replaceState({ vue: 'a-faire', precedente: null, profondeur: 0 }, '', '/');
   if (etatDemande) $('#f-etat').value = etatDemande;
   atoutFiltre = atoutDemande;
   afficherVue(etatDemande || atoutDemande ? 'offres' : 'a-faire');
+  if (Number.isInteger(offreDemandee) && offreDemandee > 0) {
+    ouvrirFiche(offreDemandee).catch(e => message(e.message, true));
+  }
 }

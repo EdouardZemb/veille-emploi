@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sqlite3
 import threading
 from contextlib import asynccontextmanager
@@ -219,10 +220,22 @@ def empreinte_statique(nom: str) -> str:
         return "0"
 
 
+def _avec_l_offre(chemin: str, request: Request) -> str:
+    """`chemin`, avec l'offre qu'une notification demande (`?offre=<id>`).
+
+    Seul un entier positif passe : la page de connexion est ouverte a tous, et cette
+    valeur finit dans une adresse.
+    """
+    demandee = request.query_params.get("offre", "")
+    if re.fullmatch(r"[1-9][0-9]{0,17}", demandee):
+        return f"{chemin}?offre={demandee}"
+    return chemin
+
+
 @app.get("/connexion", response_class=HTMLResponse)
 def page_connexion(request: Request, erreur: str = ""):
     if auth.session_courante(request):
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(_avec_l_offre("/", request), status_code=303)
     try:
         passkeys.origine_attendue()
         origine_connue = True
@@ -236,6 +249,7 @@ def page_connexion(request: Request, erreur: str = ""):
             "erreur": erreur,
             "nb_passkeys": db.compter_passkeys(),
             "origine_connue": origine_connue,
+            "suite": _avec_l_offre("/", request),
             "v_js": empreinte_statique("connexion.js"),
         },
     )
@@ -441,7 +455,7 @@ def _atout_mis_en_avant(criteres) -> dict[str, str] | None:
 @app.get("/", response_class=HTMLResponse)
 def console(request: Request):
     if not auth.session_courante(request):
-        return RedirectResponse("/connexion", status_code=303)
+        return RedirectResponse(_avec_l_offre("/connexion", request), status_code=303)
     criteres = charger_criteres()
     cles = notifications.charger_vapid()
     # Un ancien lien d'entree (?filtre=<statut>) se traduit ici : le JS ne connait aucun etat.
@@ -502,12 +516,15 @@ def api_offres(
     )
     offres = db.lister_offres(limite=limite, **filtres)
     total = db.compter_offres(**filtres)
+    # Compte en base, comme le total : les offres rendues s'arretent a `limite`.
+    seuil = reglages.lire_seuil()
+    au_dessus = db.compter_offres(**filtres, score_min=seuil)
     # La complétude voyage AVEC l'offre, mais dans sa propre clé : les deux axes
     # ne se rencontrent jamais dans un meme nombre.
     for o in offres:
         o["completude"] = _completude.evaluer(o).as_dict()
         o["etat"] = etats.etat_de(o)
-    return {"offres": offres, "total": total}
+    return {"offres": offres, "total": total, "au_dessus_du_seuil": au_dessus, "seuil": seuil}
 
 
 @app.get("/api/affinement", dependencies=[Depends(auth.exiger_session)])

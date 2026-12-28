@@ -302,6 +302,43 @@ def test_la_liste_dit_son_vrai_nombre(connecte):
     assert len(r["offres"]) == 1 and r["total"] == 1
 
 
+def test_la_liste_compte_au_dessus_du_seuil_au_dela_de_sa_limite(connecte):
+    """Le résumé ne comptait que les offres rendues : 200 au plus. Une offre au seuil juste compte,
+    et les filtres valent pour ce compte comme pour la liste."""
+    seuil = reglages.lire_seuil()
+    for score in (seuil + 20, seuil + 10, seuil, seuil - 1):
+        _offre(score=score)
+    _offre("ecartee", score=seuil + 30, motif="motif inventé")
+    r = connecte.get("/api/offres?limite=1").json()
+    assert (len(r["offres"]), r["total"], r["au_dessus_du_seuil"], r["seuil"]) == (1, 4, 3, seuil)
+    r = connecte.get("/api/offres?etat=close").json()
+    assert (r["total"], r["au_dessus_du_seuil"]) == (1, 1)
+    r = connecte.get("/api/offres?inclure_ecartees=true").json()
+    assert (r["total"], r["au_dessus_du_seuil"]) == (5, 4)
+
+
+@pytest.mark.parametrize("demande, suite", [
+    ("?offre=12", "?offre=12"),
+    ("", ""),
+    ("?offre=", ""),
+    ("?offre=0", ""),
+    ("?offre=-1", ""),
+    ("?offre=//ailleurs.invalid", ""),
+    ("?offre=1%26filtre%3Dclose", ""),
+    ('?offre=1"onload="x', ""),
+    ("?filtre=nouveau", ""),
+])
+def test_l_offre_d_une_notification_traverse_la_connexion(client, demande, suite):
+    """Sans session, `/` et `/connexion` portent l'offre demandée, et rien d'autre."""
+    client.cookies.clear()
+    r = client.get(f"/{demande}", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, f"/connexion{suite}")
+    assert f'data-suite="/{suite}"' in client.get(f"/connexion{demande}").text
+    connecter(client)
+    r = client.get(f"/connexion{demande}", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, f"/{suite}")
+
+
 def test_le_lien_d_entree_porte_l_etat_demande(connecte):
     for adresse, attendu in (
         ("/?filtre=a_traiter", "a_voir"),
@@ -337,7 +374,8 @@ def test_les_parametres_retires_ne_sont_plus_lus():
 
 def test_la_liste_ne_porte_plus_le_compte_a_documenter(connecte):
     _offre()
-    assert set(connecte.get("/api/offres").json()) == {"offres", "total"}
+    assert set(connecte.get("/api/offres").json()) == {
+        "offres", "total", "au_dessus_du_seuil", "seuil"}
 
 
 def test_la_liste_est_triee_par_score_puis_par_collecte_recente(connecte):
