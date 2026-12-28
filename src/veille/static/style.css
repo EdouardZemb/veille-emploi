@@ -229,6 +229,8 @@ details.plus-tard > .liste{margin-top:6px}
 /* L'éditeur de la lettre : la zone suit son texte (`ajusterHauteur`). À 16 px au moins, le
    téléphone ne zoome pas sur la zone touchée. */
 .etape .paragraphes-lettre textarea{display:block;min-height:44px;margin:0 0 8px;font-size:1rem;line-height:1.45;resize:none;overflow:hidden}
+/* Enregistrer reste sous le pouce, où qu'on soit dans la lettre. */
+.barre-lettre{position:sticky;bottom:0;background:var(--fond2);padding:8px 0;z-index:1}
 
 /* ---------- pilotage ---------- */
 .bloc{background:var(--fond2);border:1px solid var(--trait);border-radius:var(--rayon);padding:14px 16px;margin-bottom:12px}

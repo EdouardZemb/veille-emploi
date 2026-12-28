@@ -1246,9 +1246,12 @@ function afficherEditeur(id, enregistree, paragraphes, repris) {
     <div id="marqueurs-lettre"></div>
     <div class="paragraphes-lettre">${textes.map((_, i) =>
       `<textarea aria-label="Paragraphe ${i + 1}" rows="1"></textarea>`).join('')}</div>
-    <p class="menu">Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.</p>
-    <div class="actions ligne-actions">
+    <p class="menu">Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.
+      Entre deux paires d'étoiles, **comme ici**, le texte est en gras.</p>
+    <div class="actions ligne-actions barre-lettre">
       <button id="btn-enregistrer-lettre">Enregistrer et refaire le PDF</button>
+    </div>
+    <div class="actions ligne-actions">
       <button class="discret" id="btn-quitter-lettre">Revenir au dossier</button>
     </div>`);
   const zones = $$('.paragraphes-lettre textarea');
