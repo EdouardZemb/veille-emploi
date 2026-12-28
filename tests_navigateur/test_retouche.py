@@ -309,3 +309,47 @@ def test_un_paragraphe_en_gras_se_modifie_sans_ses_etoiles(telephone, dossier_in
     _bouton(telephone, "Enregistrer").click()
     expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
     assert lettre.read_text(encoding="utf-8") == "**Objet : changé**\n\n**Et sa suite**\n\nUn **mot** en gras."
+
+
+def test_une_version_reprise_garde_a_part_le_texte_non_enregistre(telephone, dossier_invente):
+    offre_id, lettre = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("Bonjour,")
+    _bouton(telephone, "Enregistrer").click()
+    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    _editer(telephone, offre_id).nth(1).fill("Mon texte pas enregistré")
+    _bouton(telephone, "Versions d'avant").click()
+    telephone.locator("#versions-lettre summary").click()
+    _bouton(telephone, "Reprendre cette version").click()
+    expect(zones.nth(1)).to_have_value("Madame, Monsieur,")
+    # Il survit aussi à l'application rechargée.
+    telephone.reload()
+    _editer(telephone, offre_id)
+    _bouton(telephone, "Retrouver mon texte").click()
+    expect(zones.nth(1)).to_have_value("Mon texte pas enregistré")
+    expect(_bouton(telephone, "Retrouver mon texte")).to_have_count(0)
+    # « Repartir de la lettre enregistrée » ne le perd pas non plus.
+    _bouton(telephone, "Repartir de la lettre enregistrée").click()
+    expect(zones.nth(1)).to_have_value("Bonjour,")
+    _bouton(telephone, "Retrouver mon texte").click()
+    expect(zones.nth(1)).to_have_value("Mon texte pas enregistré")
+    _bouton(telephone, "Enregistrer").click()
+    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    assert "Mon texte pas enregistré" in lettre.read_text(encoding="utf-8")
+
+
+def test_un_paragraphe_enleve_se_remet_a_sa_place(telephone, dossier_invente):
+    offre_id, _ = dossier_invente
+    zones = _editer(telephone, offre_id)
+    avant = [z.input_value() for z in zones.all()]
+    zones.nth(1).fill("Bonjour,")
+    remettre = _bouton(telephone, "Remettre")
+    expect(remettre).to_have_count(0)
+    for _ in range(4):
+        _bouton(telephone, "Enlever").click()
+    expect(zones).to_have_value("")
+    for _ in range(4):
+        remettre.click()
+    assert [z.input_value() for z in zones.all()] == [avant[0], "Bonjour,", *avant[2:]]
+    expect(remettre).to_have_count(0)
+    assert telephone.evaluate("id => lireBrouillon(id).paragraphes[1]", offre_id) == "Bonjour,"

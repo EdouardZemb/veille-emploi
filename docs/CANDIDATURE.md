@@ -429,6 +429,7 @@ console n'y ajoute rien.
 
 - Une ligne vide commence un nouveau paragraphe ; un paragraphe vidé disparaît.
 - Sous le paragraphe touché : « Monter », « Descendre », « Ajouter », « Enlever ».
+  « Remettre » rend un paragraphe enlevé.
 - « À compléter », en bas de l'écran, sélectionne le passage suivant :
   tu tapes par-dessus, puis tu touches de nouveau. Il dit combien il en reste.
 - Un paragraphe tout en gras, comme l'objet, se montre en gras, sans ses étoiles.
@@ -444,9 +445,10 @@ console n'y ajoute rien.
 La lettre remplacée reste dans l'historique du dossier, notes du gabarit
 comprises. « Versions d'avant », au bas de l'éditeur, les montre, la plus
 récente d'abord. « Reprendre cette version » la met dans l'éditeur, et rien ne
-s'écrit avant « Enregistrer », qui en fait une version de plus. Si le PDF ne peut
-pas être refait, ton texte est gardé, et « Dossier prêt » le dit jusqu'à ce qu'il
-le soit : enregistre de nouveau.
+s'écrit avant « Enregistrer », qui en fait une version de plus. Si tu avais un
+texte pas enregistré, il est gardé à part jusque-là : « Retrouver mon texte » le
+rend. Si le PDF ne peut pas être refait, ton texte est gardé, et « Dossier prêt »
+le dit jusqu'à ce qu'il le soit : enregistre de nouveau.
 
 Rien de ce que dit le texte n'empêche d'enregistrer. « Dossier prêt » avertit
 d'une lettre vide, d'une affirmation que ta configuration interdit
