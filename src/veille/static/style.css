@@ -13,6 +13,8 @@ body{
 }
 h1{font-size:1.15rem;margin:0}
 button,select,input{font:inherit}
+/* Sans elle, un lien sans classe prend le bleu du navigateur, illisible sur ce fond. */
+a{color:var(--accent)}
 code{background:var(--fond3);padding:1px 5px;border-radius:4px;font-size:.86em}
 /* Des titres aux lignes équilibrées, des paragraphes sans mot seul sur la dernière ligne. */
 h1,h2,h3,.offre-titre{text-wrap:balance}
@@ -334,6 +336,8 @@ dialog textarea#texte-annonce{min-height:150px;font-family:inherit}
   /* Les tableaux du Bilan tiennent dans l'écran, même sous une police large (DejaVu Sans du
      runner Linux, Verdana) : des cellules serrées, un corps un peu plus petit. Les en-têtes ne se
      coupent pas : ils donnent sa largeur minimale à une colonne de nombres. */
+  /* Celui des sources, dans Réglages, tient aussi sur 320 px : ses mots longs se coupent. */
+  #contenu-reglages th,#contenu-reglages td{padding:6px 4px;overflow-wrap:anywhere}
   #contenu-bilan table{font-size:.8rem}
   #contenu-bilan th,#contenu-bilan td{padding:6px 4px}
   #contenu-bilan th:first-child,#contenu-bilan td:first-child{padding-left:0}
