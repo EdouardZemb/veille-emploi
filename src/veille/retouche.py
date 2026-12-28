@@ -87,9 +87,12 @@ def versions(offre_id: int) -> list[dict[str, Any]]:
     base = _repertoire(offre)
     vus = [_montres(base)]
     anciennes = []
-    for v in reversed(lettre.versions(base)):
-        paragraphes = rendu.blocs_rendus(
-            lettre.texte_de_version(base, v.numero), notes_comprises=v.etiquette == ETIQUETTE)
+    rangees = [(v, lettre.texte_de_version(base, v.numero)) for v in lettre.versions(base)]
+    # Régénérer range la lettre une seconde fois, sous une autre étiquette : c'est le texte qui dit
+    # s'il est retouché, donc à montrer entier (`_montres`).
+    retouches = {texte for v, texte in rangees if v.etiquette == ETIQUETTE}
+    for v, texte in reversed(rangees):
+        paragraphes = rendu.blocs_rendus(texte, notes_comprises=texte in retouches)
         if not paragraphes or paragraphes in vus:
             continue
         vus.append(paragraphes)

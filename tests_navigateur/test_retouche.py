@@ -267,3 +267,9 @@ def test_rien_ne_se_tape_pendant_l_enregistrement(telephone, dossier_invente, co
     en_attente[0].fulfill(status=500, body="panne inventée")
     expect(_bouton(telephone, "Enregistrer et refaire le PDF")).to_be_enabled()
     assert zones.nth(1).evaluate("z => { z.focus(); return document.activeElement === z; }")
+
+
+def test_un_brouillon_de_la_premiere_version_de_l_editeur_se_reprend(telephone, dossier_invente):
+    offre_id, _ = dossier_invente
+    telephone.evaluate("id => localStorage.setItem(`veille-lettre-${id}`, '[\"Bonjour,\"]')", offre_id)
+    expect(_editer(telephone, offre_id)).to_have_value("Bonjour,")

@@ -1286,7 +1286,9 @@ const cleBrouillon = id => `veille-lettre-${Number(id)}`;
 // marche alors sans brouillon. `depart` est l'empreinte de la lettre d'où part le texte.
 function lireBrouillon(id) {
   try {
-    const garde = JSON.parse(localStorage.getItem(cleBrouillon(id)));
+    const lu = JSON.parse(localStorage.getItem(cleBrouillon(id)));
+    // Un brouillon de la première version de l'éditeur est la seule liste des paragraphes.
+    const garde = Array.isArray(lu) ? { paragraphes: lu } : lu;
     return garde?.paragraphes?.every(p => typeof p === 'string') ? garde : null;
   } catch { return null; }
 }

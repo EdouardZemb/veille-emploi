@@ -377,6 +377,16 @@ def test_une_version_retouchee_se_montre_entiere(pdf):
     assert retouche.versions(offre_id)[0]["paragraphes"] == texte.split("\n\n")
 
 
+def test_une_version_retouchee_rangee_deux_fois_reste_entiere(pdf):
+    """Régénérer range la retouche une seconde fois, sous l'étiquette de la régénération."""
+    texte = "Bonjour,\n\nVous demandez de ne pas envoyer de photo.\n\nCamille Exemple"
+    offre_id, repertoire = _offre()
+    retouche.enregistrer(offre_id, texte)
+    lettre.historiser(repertoire, preparation.ETIQUETTE_REGENERATION)
+    (repertoire / lettre.NOM_LETTRE).write_text("Une lettre refaite.", encoding="utf-8")
+    assert [v["paragraphes"] for v in retouche.versions(offre_id)] == [texte.split("\n\n"), MONTRES]
+
+
 def test_la_route_des_versions(pdf, client):
     offre_id, _ = _offre()
     client.post(f"/api/offres/{offre_id}/lettre", json={"texte": RETOUCHEE})
