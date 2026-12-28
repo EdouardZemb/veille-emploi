@@ -20,7 +20,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from . import suivi
 from .config import CHEMIN_DB, plier
-from .models import Contribution, Offre
+from .models import Contribution, Offre, meme_lieu
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS offres (
@@ -285,11 +285,14 @@ def enregistrer_offre(offre: Offre) -> tuple[int | None, bool]:
         # Cas du poste republie avec un nouvel identifiant, et cas de la meme
         # annonce arrivant par deux canaux. On garde la premiere vue et on
         # consigne la nouvelle apparition plutot que de creer un doublon.
+        # Dans une autre ville, c'est un autre poste : il entre.
         cle_titre = offre.empreinte_titre
         if cle_titre:
-            jumelle = cx.execute(
-                "SELECT id, source FROM offres WHERE empreinte_titre = ?", (cle_titre,)
-            ).fetchone()
+            candidates = cx.execute(
+                "SELECT id, lieu FROM offres WHERE empreinte_titre = ? ORDER BY id", (cle_titre,)
+            ).fetchall()
+            jumelle = next(
+                (c for c in candidates if meme_lieu(c["lieu"] or "", offre.lieu or "")), None)
             if jumelle:
                 cx.execute(
                     "INSERT INTO evenements (offre_id, type, detail, horodatage) VALUES (?,?,?,?)",
