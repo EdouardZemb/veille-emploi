@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -98,6 +99,11 @@ def versions(offre_id: int) -> list[dict[str, Any]]:
         vus.append(paragraphes)
         anciennes.append({"numero": v.numero, "date": v.lisible,
                           "libelle": LIBELLES.get(v.etiquette, ""), "paragraphes": paragraphes})
+    # L'historique date à la minute : deux versions du même titre se distinguent par leur numéro.
+    titres = Counter((v["date"], v["libelle"]) for v in anciennes)
+    for v in anciennes:
+        if titres[v["date"], v["libelle"]] > 1:
+            v["date"] += f" (n° {v['numero']})"
     return anciennes
 
 

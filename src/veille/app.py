@@ -730,6 +730,7 @@ def api_offre(offre_id: int):
     # au-dela de 400 caracteres, la collecte ne le marque pas partiel.
     o["extrait"] = preparation.est_un_extrait(o) or (
         (o["source"] or "").startswith("mail:") and not o["enrichi_le"])
+    preparation.dire_les_incomplets([o])
     return o
 
 
@@ -1439,13 +1440,16 @@ def api_entonnoir():
 def api_a_faire():
     seuil = reglages.lire_seuil()
     offres, sous_le_seuil = db.offres_pour_a_faire(seuil)
+    preparation.dire_les_incomplets(offres)
     composition = etats.composer_a_faire(offres, seuil, date.today())
     return {**composition, "sous_le_seuil": sous_le_seuil, "seuil": seuil}
 
 
 @app.get("/api/candidatures", dependencies=[Depends(auth.exiger_session)])
 def api_candidatures():
-    return etats.grouper_candidatures(db.offres_candidatures())
+    offres = db.offres_candidatures()
+    preparation.dire_les_incomplets(offres)
+    return etats.grouper_candidatures(offres)
 
 
 @app.get("/api/motifs", dependencies=[Depends(auth.exiger_session)])

@@ -90,6 +90,23 @@ def test_preparer_rend_le_dossier_pret(connecte):
     assert offre["statut"] == "interessante"
 
 
+def test_un_dossier_sans_lettre_se_dit_incomplet_partout(connecte):
+    """Le CV seul dans le paquet : la file, « Candidatures » et la fiche le disent comme l'écran."""
+    offre_id = _offre("interessante")
+    repertoire = dossier.CHEMIN_DOSSIERS / "d"
+    repertoire.mkdir()
+    (repertoire / "cv.fr.pdf").write_bytes(b"piece inventee")
+    with zipfile.ZipFile(repertoire / f"{rendu.prefixe()}-candidature.zip", "w") as paquet:
+        paquet.writestr(rendu.nom_pour_envoi("cv.fr.pdf"), b"piece inventee")
+    db.maj_champs(offre_id, dossier_chemin=str(repertoire))
+    [a_finir] = connecte.get("/api/a-faire").json()["a_finir"]
+    assert a_finir["raison"] == "a_completer"
+    [candidature] = connecte.get("/api/candidatures").json()["je_postule"]
+    assert candidature["dossier_incomplet"] is True
+    assert connecte.get(f"/api/offres/{offre_id}").json()["dossier_incomplet"] is True
+    assert _preparer(connecte, offre_id).json()["dossier"]["incomplet"] is True
+
+
 def test_le_texte_colle_d_un_extrait_mene_au_dossier_pret(connecte):
     offre_id = _offre(description="Court.", donnees_partielles=1)
     r = _preparer(connecte, offre_id)

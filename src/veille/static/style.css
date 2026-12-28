@@ -216,6 +216,8 @@ details.plus-tard > .liste{margin-top:6px}
 #fenetre-contenu .resume{overflow-wrap:anywhere}
 /* Les dates du suivi : un champ par ligne, au doigt. */
 .panneau-dates{display:flex;flex-direction:column;gap:10px;margin:10px 0}
+.panneau-dates .refus{margin:0;color:var(--mauvais)}
+.panneau-dates .refus:empty{display:none}
 .champ-date{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
 .champ-date input{min-height:44px;min-width:150px;color-scheme:dark}
 .panneau-dates button,dialog [data-canal]{min-height:44px}
@@ -249,8 +251,11 @@ details.plus-tard > .liste{margin-top:6px}
 .etape .paragraphes-lettre textarea{display:block;min-height:44px;margin:0 0 8px;font-size:1rem;line-height:1.45;resize:none;overflow:hidden}
 .outils-paragraphe{margin:0 0 14px}
 .version-lettre{white-space:pre-wrap;margin:0 0 8px}
-/* Enregistrer reste sous le pouce, où qu'on soit dans la lettre. */
-.barre-lettre{position:sticky;bottom:0;background:var(--fond2);padding:8px 0;z-index:1}
+/* Le passage suivant et Enregistrer restent sous le pouce, où qu'on soit dans la lettre. La barre
+   descend sur les 20 px de marge de la fenêtre, où le texte paraîtrait sinon sous elle. */
+.barre-lettre{position:sticky;bottom:-20px;margin-inline:-4px;background:var(--fond2);padding:8px 4px 20px;z-index:1}
+.etape .barre-lettre button{flex:1 1 0;width:auto}
+.paragraphes-lettre textarea[data-gras]{font-weight:700}
 
 /* ---------- pilotage ---------- */
 .bloc{background:var(--fond2);border:1px solid var(--trait);border-radius:var(--rayon);padding:14px 16px;margin-bottom:12px}
@@ -302,6 +307,9 @@ dialog{
 }
 dialog::backdrop{background:rgba(0,0,0,.66)}
 dialog h2{margin-top:0}
+/* Au bas de la fiche, la place du message d'un geste (`#messages`) : il ne couvre pas « Fermer ».
+   Toujours là : une place qui viendrait avec le message ferait bouger les boutons. */
+dialog:has(.fiche){padding-bottom:84px}
 dialog textarea{
   width:100%;min-height:90px;background:var(--fond3);color:var(--texte);
   border:1px solid var(--trait);border-radius:var(--rayon);padding:9px;resize:vertical;

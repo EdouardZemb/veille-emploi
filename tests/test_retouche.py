@@ -369,6 +369,16 @@ def test_une_version_reprise_n_en_efface_aucune_et_ne_parait_qu_une_fois(pdf):
     assert [v["paragraphes"] for v in retouche.versions(offre_id)] == [["Une autre lettre."], MONTRES]
 
 
+def test_deux_versions_de_la_meme_minute_se_distinguent(pdf, monkeypatch):
+    monkeypatch.setattr(lettre.Version, "lisible", "28/12 07:44")
+    offre_id, _ = _offre()
+    for texte in ("Une lettre.", "Une autre lettre.", "Une dernière lettre."):
+        retouche.enregistrer(offre_id, texte)
+    assert [(v["date"], v["libelle"]) for v in retouche.versions(offre_id)] == [
+        ("28/12 07:44 (n° 3)", "retouchée"), ("28/12 07:44 (n° 2)", "retouchée"),
+        ("28/12 07:44", "générée")]
+
+
 def test_une_version_retouchee_se_montre_entiere(pdf):
     texte = "Bonjour,\n\nVous demandez de ne pas envoyer de photo.\n\nCamille Exemple"
     offre_id, _ = _offre()
