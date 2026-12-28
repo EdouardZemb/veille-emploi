@@ -30,7 +30,7 @@ CLE_VISITE = "veille:archive-vue-le"
 ECRANS = ["Chercher une offre", "Toutes les offres", "Mes critères", "Bilan", "Documents",
           "Réglages"]
 TITRES_BILAN = ["Entonnoir", "Par canal de candidature", "Par famille de métier",
-                "Rendement des sources", "Motifs d'écartement : ce que le score rate"]
+                "Rendement des sources", "Tes « Non » : ce que le score rate", "Écartées par le score, sans toi"]
 RAPPEL = ("Les critères se changent dans la configuration de l'instance (criteres.yaml), qui "
           "arrive par le déploiement. « Recalculer tous les scores » les applique ensuite aux "
           "offres déjà collectées.")
@@ -187,7 +187,8 @@ def _entonnoir(motifs: int = 1) -> dict:
             "par_source": [{"source": "source inventée", "collectees": 5, "retenues": 3,
                             "candidatures": 2}],
             "motifs_ecartement": [{"motif": f"motif inventé {k}", "n": 2, "score_moyen": 40.0}
-                                  for k in range(1, motifs + 1)]}
+                                  for k in range(1, motifs + 1)],
+            "rejets_automatiques": [{"motif": "rejet inventé", "n": 3, "score_moyen": 12.0}]}
 
 
 # ---------------------------------------------------------------------------
@@ -1075,7 +1076,7 @@ def test_le_bilan_tient_dans_l_ecran_sous_une_police_large(telephone, serveur, p
     _ouvrir_bilan(telephone, serveur)
     assert "Verdana" in telephone.evaluate(
         "getComputedStyle(document.querySelector('#contenu-bilan th')).fontFamily")
-    expect(telephone.locator("#contenu-bilan table")).to_have_count(4)
+    expect(telephone.locator("#contenu-bilan table")).to_have_count(5)
     _tient_dans_l_ecran(telephone)
     # Plus strict que la page : un tableau ne déborde pas de son bloc, même quand la marge de la
     # vue cache le débordement au défilement.

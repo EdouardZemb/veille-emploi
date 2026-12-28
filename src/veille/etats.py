@@ -36,7 +36,7 @@ _STATUTS_RELANCABLES = ("candidature_envoyee", "relance_envoyee")
 # Ce qui a une échéance passe devant, chaque groupe par date ; puis les dossiers.
 _ORDRE_RAISON = {"entretien": 0, "relance_due": 1, "a_reprendre": 1, "apres_entretien": 1,
                  "entretien_a_dater": 1,
-                 "a_envoyer": 2, "a_preparer": 3}
+                 "a_envoyer": 2, "a_completer": 3, "a_preparer": 4}
 
 
 def etat_de(offre: Mapping[str, Any]) -> str:
@@ -77,6 +77,7 @@ def revenue(offre: Mapping[str, Any], aujourd_hui: date) -> bool:
 
 
 def raison_a_finir(offre: Mapping[str, Any], aujourd_hui: date) -> str | None:
+    """`dossier_incomplet` ne se lit pas en base : `preparation.dire_les_incomplets` le pose."""
     statut = offre.get("statut")
     if statut == "entretien":
         # Le jour seul compte : un entretien de ce matin reste affiché jusqu'à ce soir.
@@ -93,7 +94,9 @@ def raison_a_finir(offre: Mapping[str, Any], aujourd_hui: date) -> str | None:
             return "relance_due"
         return None
     if statut == "interessante":
-        return "a_envoyer" if offre.get("dossier_chemin") else "a_preparer"
+        if not offre.get("dossier_chemin"):
+            return "a_preparer"
+        return "a_completer" if offre.get("dossier_incomplet") else "a_envoyer"
     return None
 
 
@@ -161,7 +164,8 @@ def composer_a_faire(
     a_voir = _par_echeance(revenues) + _par_score(a_voir)
     return {
         "a_finir": (_par_echeance(du_rang(0), "date_entretien") + _par_echeance(du_rang(1))
-                    + _par_score(du_rang(2)) + _par_score(du_rang(3))),
+                    + _par_score(du_rang(2)) + _par_score(du_rang(3))
+                    + _par_score(du_rang(4))),
         "a_voir": a_voir[:limite_a_voir],
         "a_voir_restantes": max(0, len(a_voir) - limite_a_voir),
         "plus_tard": _par_echeance(plus_tard),

@@ -144,7 +144,7 @@ def parcours(serveur):
 
 
 @pytest.fixture(scope="module")
-def fiches(parcours, tmp_path_factory):
+def fiches(parcours):
     """Une offre inventée par entrée de `FICHES`, créée après celles de la file. Celles de
     `AVEC_DOSSIER` ont un dossier : un dossier temporaire (décision 7 du lot 1) ; « destinataire »
     a les quatre champs du destinataire."""
@@ -176,11 +176,27 @@ def fiches(parcours, tmp_path_factory):
     for cle, statut in FICHES.items():
         db.changer_statut(ids[cle], statut, motif=MOTIF if statut == "ecartee" else None)
     for cle in AVEC_DOSSIER:
-        db.maj_champs(ids[cle], dossier_chemin=str(tmp_path_factory.mktemp(f"dossier-{cle}")))
+        db.maj_champs(ids[cle], dossier_chemin=_dossier_complet(f"dossier-{cle}"))
     db.maj_champs(ids["destinataire"], **DESTINATAIRE)
     db.maj_champs(ids["reponse"], date_relance_due=(date.today() + timedelta(days=3)).isoformat())
     db.changer_statut(ids["refus"], "refus")
     return ids
+
+
+def _dossier_complet(nom: str) -> str:
+    """Un dossier sur le disque, dont le paquet a un CV et une lettre ; rend son chemin."""
+    import zipfile
+
+    from veille import dossier, rendu
+
+    repertoire = dossier.CHEMIN_DOSSIERS / nom
+    repertoire.mkdir(parents=True, exist_ok=True)
+    prefixe = rendu.prefixe()
+    with zipfile.ZipFile(repertoire / f"{prefixe}-candidature.zip", "w") as paquet:
+        for piece in ("cv.fr.pdf", f"{prefixe}-Lettre-de-motivation.pdf"):
+            (repertoire / piece).write_bytes(b"%PDF-1.4 piece inventee")
+            paquet.writestr(rendu.nom_pour_envoi(piece), b"%PDF-1.4 piece inventee")
+    return str(repertoire)
 
 
 def _inventer(titres: list[str], chemin: str, statut: str, source: str = SOURCE) -> list[int]:
@@ -404,7 +420,7 @@ def test_la_carte_et_la_fiche_situent_l_offre(telephone, parcours, situee, champ
     _ouvrir(telephone, parcours["url"])
     carte = _carte(telephone, situee)
     if "salaire_min" not in champs:
-        attendues = ["salaire non publie", *attendues]
+        attendues = ["salaire non publié", *attendues]
     expect(carte.locator(".etiquette")).to_have_text(attendues)
     expect(carte.locator(".etiquette", has_text=re.compile("il y a|aujourd|hier"))).to_have_class(
         "etiquette alerte" if ancienne else "etiquette")
@@ -1223,7 +1239,8 @@ _MEME = object()
 
 
 def _dossier(pieces: list[dict] = PIECES, archive: bool = True, lettre=_MEME,
-             en_rouge: bool = False, lisible: bool = False, **destinataire) -> dict:
+             en_rouge: bool = False, lisible: bool = False, incomplet: bool = False,
+             langue: bool = False, choisie: str = "", **destinataire) -> dict:
     """Le `dossier` d'une étape `pret`, tel que `preparation.dossier_pret` le rend
     (`test_le_dossier_simule_a_les_cles_du_vrai`). `destinataire` est celui de la base ;
     `lettre`, celui de la note de la lettre : par défaut le même, comme après une génération,
@@ -1235,6 +1252,7 @@ def _dossier(pieces: list[dict] = PIECES, archive: bool = True, lettre=_MEME,
             "destinataire": base,
             "destinataire_lettre": dict(base) if lettre is _MEME else lettre,
             "destinataire_en_rouge": en_rouge, "lettre": lisible, "retouchee": False,
+            "incomplet": incomplet, "langue_a_choisir": langue, "langue_choisie": choisie,
             "avertissements": []}
 
 
@@ -1285,7 +1303,7 @@ def _simuler_preparation(page, offre_id: int, reponses: list[dict]) -> list[dict
     prend, et sur `pret`, le dossier d'une offre qui n'en a pas (une régénération change son
     chemin, que l'écran ne lit pas). Un appel de trop reçoit une erreur 500, que la console du
     navigateur signale : la fixture `telephone` le refuse."""
-    from veille import db, dossier
+    from veille import db
     from veille.preparation import STATUTS_A_PRENDRE
 
     corps: list[dict] = []
@@ -1301,8 +1319,7 @@ def _simuler_preparation(page, offre_id: int, reponses: list[dict]) -> list[dict
         if offre["statut"] in STATUTS_A_PRENDRE:
             db.changer_statut(offre_id, "interessante")
         if reponse["etape"] == "pret" and not offre["dossier_chemin"]:
-            db.maj_champs(offre_id, dossier_chemin=str(
-                dossier.CHEMIN_DOSSIERS / reponse["dossier"]["nom"]))
+            db.maj_champs(offre_id, dossier_chemin=_dossier_complet(reponse["dossier"]["nom"]))
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps(reponse, ensure_ascii=False))
 

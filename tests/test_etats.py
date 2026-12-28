@@ -43,6 +43,9 @@ def test_un_statut_inconnu_leve(offre):
     ({"statut": "candidature_envoyee", "date_relance_due": None}, None),
     ({"statut": "reponse_recue", "date_relance_due": "2026-11-01"}, None),
     ({"statut": "interessante", "dossier_chemin": "2026-11-20_x_y"}, "a_envoyer"),
+    ({"statut": "interessante", "dossier_chemin": "d", "dossier_incomplet": False}, "a_envoyer"),
+    ({"statut": "interessante", "dossier_chemin": "d", "dossier_incomplet": True}, "a_completer"),
+    ({"statut": "interessante", "dossier_chemin": "", "dossier_incomplet": True}, "a_preparer"),
     ({"statut": "interessante", "dossier_chemin": ""}, "a_preparer"),
     ({"statut": "interessante", "dossier_chemin": None}, "a_preparer"),
     ({"statut": "nouveau"}, None),
@@ -139,6 +142,15 @@ def test_une_reponse_d_attente_se_trie_par_sa_reprise():
     offres = [_o(1, "candidature_envoyee", date_relance_due="2026-11-25"),
               _o(2, "reponse_recue", date_relance_due="2026-11-01", date_reprise="2026-11-28")]
     assert _ids(etats.grouper_candidatures(offres)["envoyee"]) == [1, 2]
+
+
+def test_un_dossier_incomplet_vient_entre_le_pret_et_l_a_preparer():
+    file = etats.composer_a_faire([
+        _o(1, "interessante", 90),
+        _o(2, "interessante", 80, dossier_chemin="d", dossier_incomplet=True),
+        _o(3, "interessante", 10, dossier_chemin="d"),
+    ], 45, AUJ)
+    assert [o["raison"] for o in file["a_finir"]] == ["a_envoyer", "a_completer", "a_preparer"]
 
 
 def test_le_seuil_est_inclus():

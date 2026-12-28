@@ -182,7 +182,7 @@ def test_echec_des_deux_canaux_est_consigne(monkeypatch):
             "SELECT dernier_resultat FROM etat_collecte WHERE source = 'notification'"
         ).fetchone()
     assert ligne is not None
-    assert "ECHEC" in ligne["dernier_resultat"]
+    assert "ÉCHEC" in ligne["dernier_resultat"]
 
 
 # --------------------------------------------------------------------------

@@ -1396,7 +1396,7 @@ def desarchiver(offre_id: int, motif: str = "") -> None:
                WHERE id = ?""",
             (offre_id,),
         )
-    journaliser(offre_id, "desarchivee", motif or "remise dans le flux a la main")
+    journaliser(offre_id, "desarchivee", motif or "remise dans le flux à la main")
 
 
 def compter_archivees_depuis(horodatage: str | None) -> int:
@@ -1442,11 +1442,11 @@ def marquer_verifiee_par_edouard(offre_id: int, encore_en_ligne: bool) -> None:
                    archive_protegee = CASE WHEN ? THEN 1 ELSE archive_protegee END
                WHERE id = ?""",
             (quand, verdict,
-             "constate en ligne par Edouard" if encore_en_ligne
-             else "constate retiree par Edouard",
+             "constatée en ligne par Edouard" if encore_en_ligne
+             else "constatée retirée par Edouard",
              encore_en_ligne, quand,
              encore_en_ligne, quand,
-             encore_en_ligne, "constate retiree par Edouard",
+             encore_en_ligne, "constatée retirée par Edouard",
              encore_en_ligne,
              offre_id),
         )

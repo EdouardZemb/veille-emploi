@@ -25,7 +25,7 @@ import logging
 import re
 import shutil
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -131,7 +131,7 @@ def preparer(
     lien = offre["url"] or offre["url_canonique"] or ""
     alertes: list[str] = []
     if (texte or "").strip():
-        refus = _enregistrer(offre_id, texte, "colle a la main", alertes)
+        refus = _enregistrer(offre_id, texte, "collé à la main", alertes)
         if refus is not None:
             return Etape("texte", message=refus, url=lien)
     offre = db.lire_offre(offre_id)
@@ -243,7 +243,7 @@ def _lire_l_annonce(offre_id: int, offre: Mapping[str, Any], alertes: list[str])
     texte, message = enrichissement.recuperer(adresse)
     if not texte:
         return message
-    return _enregistrer(offre_id, texte, f"recupere sur {politique.domaine}", alertes)
+    return _enregistrer(offre_id, texte, f"récupéré sur {politique.domaine}", alertes)
 
 
 def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -266,7 +266,13 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     complète laisse dans le dossier, ou None sans note (un dossier d'avant le lot 2, une
     génération en échec). Quand les deux diffèrent, un dernier avertissement le dit.
     `destinataire_en_rouge` dit si le PDF montre un marqueur de destinataire, et `lettre`, si le
-    dossier a une lettre à lire."""
+    dossier a une lettre à lire.
+
+    `incomplet` : le paquet n'a pas de CV, pas de lettre, ou une lettre qui n'est que le
+    squelette ; l'écran s'intitule alors « Dossier incomplet », et l'envoi reste possible.
+    `langue_a_choisir` : aucune lettre dans le paquet, parce que l'annonce ne dit pas sa langue,
+    ou en dit une que le code ne sert pas. `langue_choisie` : celle qu'Edouard a choisie, que
+    « Régénérer le dossier » propose de changer."""
     repertoire = dossier.chemin_du_dossier(offre)
     if repertoire is None or not repertoire.is_dir():
         return None
@@ -294,8 +300,10 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
         avertissements.append(DOSSIER_INACHEVE)
     if (repertoire / lettre.NOM_PDF_A_REFAIRE).exists():
         avertissements.append(PDF_A_REFAIRE)
+    essentiels, a_completer = _manques_du_paquet(repertoire, pieces)
     if archive:
-        avertissements += _manques_du_paquet(repertoire, pieces)
+        avertissements += [*essentiels, *a_completer]
+    sans_lettre = not any(piece["nom"] == _nom_de_la_lettre() for piece in pieces)
     avertissements += [
         f"{', '.join(memes)} partent sous le même nom, {nom} : le recruteur n'en recevra "
         f"qu'une. Renomme les autres dans le kit."
@@ -316,15 +324,44 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
         "destinataire_en_rouge": dossier.destinataire_en_rouge(repertoire),
         "lettre": dossier.lire_lettre(repertoire) is not None,
         "retouchee": lettre.est_retouchee(repertoire),
+        "incomplet": bool(essentiels),
+        "langue_a_choisir": (
+            archive and sans_lettre
+            and dossier.detecter_langue(offre) not in dossier.LANGUES_SERVIES
+        ),
+        "langue_choisie": offre.get("langue_choisie") or "",
         "avertissements": avertissements,
     }
 
 
-def _manques_du_paquet(repertoire: Path, pieces: list[dict[str, str]]) -> list[str]:
-    """Ce qui manque au paquet d'envoi : tout, sinon le CV, la lettre, ou ce que la lettre laisse
-    à compléter, et si elle n'est encore que le squelette. Les phrases de `dossier` sont celles de la génération."""
+def dire_les_incomplets(offres: Iterable[dict[str, Any]]) -> None:
+    """Pose `dossier_incomplet` sur chaque offre « Je postule » qui a un dossier : les listes et la
+    fiche disent alors la même chose que l'écran du dossier. Un dossier qui a quitté le disque
+    n'est pas dit prêt. Un dossier qui ne se lit pas (une génération l'écrit peut-être en ce
+    moment, ou un fichier est abîmé) non plus, et n'empêche pas la file de s'afficher."""
+    for offre in offres:
+        if offre["statut"] != "interessante" or not offre["dossier_chemin"]:
+            continue
+        try:
+            lu = dossier_pret(offre)
+        except Exception:
+            log.exception("offre %s : dossier illisible", offre["id"])  # pragma: no mutate
+            lu = None
+        offre["dossier_incomplet"] = lu is None or lu["incomplet"]
+
+
+def _nom_de_la_lettre() -> str:
+    return f"{rendu.prefixe()}-Lettre-de-motivation.pdf"
+
+
+def _manques_du_paquet(
+    repertoire: Path, pieces: list[dict[str, str]],
+) -> tuple[list[str], list[str]]:
+    """Ce qui manque au paquet d'envoi : l'essentiel (tout, sinon le CV, la lettre, ou une lettre
+    qui n'est encore que le squelette), puis ce que la lettre laisse à compléter. Les phrases de
+    `dossier` sont celles de la génération."""
     if not pieces:
-        return [dossier.AVERTISSEMENT_PAQUET_VIDE]
+        return [dossier.AVERTISSEMENT_PAQUET_VIDE], []
     manques = []
     nom_cv = f"{rendu.prefixe()}-CV"
     if not any(
@@ -333,13 +370,10 @@ def _manques_du_paquet(repertoire: Path, pieces: list[dict[str, str]]) -> list[s
         for piece in pieces
     ):
         manques.append(dossier.AVERTISSEMENT_AUCUN_CV)
-    nom_lettre = f"{rendu.prefixe()}-Lettre-de-motivation.pdf"
-    if not any(piece["nom"] == nom_lettre for piece in pieces):
-        return [*manques, AUCUNE_LETTRE]
+    if not any(piece["nom"] == _nom_de_la_lettre() for piece in pieces):
+        return [*manques, AUCUNE_LETTRE], []
     squelette = dossier.avertissement_squelette(repertoire)
     if squelette:
         manques.append(squelette)
     restants = dossier.marqueurs_restants(repertoire)
-    if restants:
-        manques.append(dossier.avertissement_marqueurs(restants))
-    return manques
+    return manques, [dossier.avertissement_marqueurs(restants)] if restants else []

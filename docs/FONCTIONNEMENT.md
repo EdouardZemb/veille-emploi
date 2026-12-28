@@ -7,12 +7,12 @@ tes **documents** et ajuster tes **réglages**. Elle a trois onglets.
 | Onglet | Ce qu'on y fait |
 |--------|-----------------|
 | **À faire** | ce qui attend un geste, puis les offres à décider |
-| **Candidatures** | trois groupes : *Je postule* (« dossier prêt » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
+| **Candidatures** | trois groupes : *Je postule* (« dossier prêt », « dossier incomplet » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
 | **Plus** | six lignes : *Chercher une offre*, *Toutes les offres*, *Mes critères*, *Bilan*, *Documents* et *Réglages* (notifications, appareils connectés, seuil de notification, fréquence de collecte, état des sources) |
 
 « À faire » montre d'abord « À finir » : un entretien à venir, une relance due
 ou un contact à reprendre, un entretien sans nouvelles, un dossier prêt à
-envoyer, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
+envoyer, un dossier incomplet, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
 du seuil, dix d'abord, puis dix de plus à chaque « Voir la suite », avec des liens vers les autres et vers celles sous le seuil. Puis
 « Plus tard », replié. Une offre remise à plus tard revient sept jours après,
 en tête d'« À voir » et quel que soit son score ; « Changer la date » choisit un
@@ -46,8 +46,8 @@ porte les offres à classer, « Recalculer tous les scores » et le rappel que
 les critères se changent dans la configuration de l'instance ; la pastille de
 « Plus » compte les offres à classer. Le *Bilan* porte l'entonnoir (une
 candidature y compte par son état : revenue « À voir », elle ne compte plus), les
-tableaux par canal, par famille et par source, les motifs d'écartement, puis
-trois listes repliées : les archivées, les closes et les mises de côté. Une
+tableaux par canal, par famille et par source, tes motifs d'écartement
+et, à part, les rejets du score, puis trois listes repliées : les archivées, les closes et les mises de côté. Une
 pastille sur sa ligne compte les archivées nouvelles, et s'éteint quand on
 déplie leur liste. *Réglages* porte les notifications en tête et « Quitter »
 au pied. Le retour d'Android ferme la fenêtre ouverte ; sans fenêtre, il

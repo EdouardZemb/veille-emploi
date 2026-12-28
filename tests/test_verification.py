@@ -729,7 +729,7 @@ def test_un_410_archive_des_la_premiere_passe(monkeypatch):
     o = db.lire_offre(oid)
     assert o["archivee_le"]
     assert "410" in o["archive_motif"]
-    assert "definitiv" in o["archive_motif"].lower(), o["archive_motif"]
+    assert "définitiv" in o["archive_motif"].lower(), o["archive_motif"]
 
 
 def test_un_404_attend_toujours_la_seconde_passe(monkeypatch):
@@ -890,5 +890,5 @@ def test_le_motif_distingue_les_deux_regimes(monkeypatch):
     m410 = db.lire_offre(a)["archive_motif"]
     m404 = db.lire_offre(b)["archive_motif"]
     assert m410 != m404
-    assert "410" in m410 and "declare" in m410.lower()
-    assert "verification" in m404.lower() and "410" not in m404
+    assert "410" in m410 and "déclare" in m410.lower()
+    assert "vérification" in m404.lower() and "410" not in m404
