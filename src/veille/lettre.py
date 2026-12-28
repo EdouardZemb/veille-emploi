@@ -60,6 +60,8 @@ NOM_DESTINATAIRE = "lettre.destinataire.json"
 # Présent tant qu'une génération n'est pas allée au bout (`dossier.generer`) : le dossier peut
 # alors mêler la lettre neuve et l'ancien paquet. `preparation.dossier_pret` le dit.
 NOM_GENERATION = "generation.en-cours"
+# Où en est la rédaction par Claude, et d'où vient chaque paragraphe (`redaction.lire_etat`).
+NOM_REDACTION = "lettre.redaction.json"
 # Présent tant que le PDF et les paquets ne portent pas la lettre du disque : une retouche
 # enregistrée dont le rendu a échoué (`dossier.regenerer_pdf`). `preparation.dossier_pret` le dit.
 NOM_PDF_A_REFAIRE = "pdf.a-refaire"
@@ -68,7 +70,7 @@ NOM_PDF_A_REFAIRE = "pdf.a-refaire"
 # `fiche-offre.md` n'est exclu du paquet d'envoi aujourd'hui que parce qu'il
 # finit par `.md`, ce qui est un controle accidentel et non une intention.
 JAMAIS_AU_RECRUTEUR = (NOM_META, NOM_HISTORIQUE, NOM_GABARIT, NOM_ASSEMBLEE,
-                       NOM_PROPOSITION, NOM_DESTINATAIRE, NOM_GENERATION, NOM_PDF_A_REFAIRE,
+                       NOM_PROPOSITION, NOM_DESTINATAIRE, NOM_GENERATION, NOM_PDF_A_REFAIRE, NOM_REDACTION,
                        "fiche-offre.md", "preparation-entretien.md")
 
 ETATS = ("assemblee", "proposee", "redigee")

@@ -1186,7 +1186,7 @@ def test_une_langue_non_servie_se_dit_en_une_phrase(tmp_path, monkeypatch, langu
     monkeypatch.setattr(dossier, "CHEMIN_DOSSIERS", tmp_path / "dossiers")
     offre = ANNONCE_DE if langue else {"titre": "x", "description": "<p>1</p>"}
     offre = {"id": 1, "employeur": "Société Exemple", "famille": "", "atouts": [], **offre}
-    assert dossier.generer(offre).avertissements == [f"{debut}le paquet n'a ni lettre ni CV."]
+    assert dossier.generer(offre).avertissements == [f"{debut}le paquet n'a ni lettre ni CV en PDF."]
     # Un CV sans étiquette de langue part toujours.
     (kit / "cv.pdf").write_bytes(b"%PDF-1.4")
     assert dossier.generer(offre).avertissements == [f"{debut}le paquet n'a pas de lettre."]
@@ -1221,6 +1221,26 @@ def test_une_autre_langue_ne_laisse_pas_l_ancien_cv(tmp_path, monkeypatch):
     assert paquet(anglais) == attendu
     assert dossier.regenerer_pdf(anglais)["ok"]
     assert paquet(anglais) == attendu
+
+
+def test_le_meme_poste_dans_deux_villes_a_deux_dossiers(tmp_path, monkeypatch):
+    """Même employeur, même intitulé, même jour : préparer Belfort ne touche pas à la lettre
+    de Mulhouse (constat AM-4)."""
+    from veille import dossier
+
+    _kit_langues(tmp_path, monkeypatch, lettre_fr__md=LETTRE_FR)
+    monkeypatch.setattr(dossier, "CHEMIN_DOSSIERS", tmp_path / "dossiers")
+    offre = {"id": 1, "employeur": "Société Exemple", "titre": "x", "description": "",
+             "famille": "", "atouts": [], "langue_choisie": "fr"}
+
+    mulhouse = dossier.generer({**offre, "lieu": "Mulhouse"}).chemin
+    (mulhouse / "lettre-de-motivation.md").write_text("Retouchée.", encoding="utf-8")
+    belfort = dossier.generer({**offre, "id": 2, "lieu": "Belfort"}).chemin
+
+    assert belfort != mulhouse
+    assert (mulhouse / "lettre-de-motivation.md").read_text(encoding="utf-8") == "Retouchée."
+    # Refaite le même jour, une offre garde son dossier, donc l'historique de sa lettre.
+    assert dossier.generer({**offre, "lieu": "Mulhouse"}).chemin == mulhouse
 
 
 def test_aucun_cv_etiquete_ne_part_sur_une_annonce_allemande():

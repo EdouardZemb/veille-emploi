@@ -20,7 +20,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from . import suivi
 from .config import CHEMIN_DB, plier
-from .models import Contribution, Offre, meme_lieu
+from .models import Contribution, Offre, meme_lieu, precise_le_lieu
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS offres (
@@ -274,12 +274,21 @@ def enregistrer_offre(offre: Offre) -> tuple[int | None, bool]:
     Retourne (id, nouvelle). Une offre deja connue n'est jamais re-inseree ni
     remise a 'nouveau' : une offre ecartee ne doit jamais remonter.
     """
+    oid, nouvelle, precisee = _enregistrer(offre)
+    if precisee:
+        rescorer_offre(oid)
+    return oid, nouvelle
+
+
+def _enregistrer(offre: Offre) -> tuple[int | None, bool, bool]:
+    """(id, nouvelle, lieu precise) : une annonce revue a donne sa ville a l'offre gardee, dont
+    le score, qui lit le lieu, est a refaire."""
     with connexion() as cx:
         existante = cx.execute(
             "SELECT id FROM offres WHERE empreinte = ?", (offre.empreinte,)
         ).fetchone()
         if existante:
-            return existante["id"], False
+            return existante["id"], False, False
 
         # Deuxieme filet : meme intitule, meme employeur, URL differente.
         # Cas du poste republie avec un nouvel identifiant, et cas de la meme
@@ -291,9 +300,17 @@ def enregistrer_offre(offre: Offre) -> tuple[int | None, bool]:
             candidates = cx.execute(
                 "SELECT id, lieu FROM offres WHERE empreinte_titre = ? ORDER BY id", (cle_titre,)
             ).fetchall()
-            jumelle = next(
-                (c for c in candidates if meme_lieu(c["lieu"] or "", offre.lieu or "")), None)
+            jumelles = [c for c in candidates if meme_lieu(c["lieu"] or "", offre.lieu or "")]
+            # Celle qui dit deja la ville passe avant celle qui ne la dit pas.
+            jumelle = min(
+                jumelles, key=lambda c: precise_le_lieu(c["lieu"] or "", offre.lieu or ""),
+                default=None)
             if jumelle:
+                # Sans ce lieu, une offre qui dit « France » avalerait ensuite toutes les villes.
+                precisee = precise_le_lieu(jumelle["lieu"] or "", offre.lieu or "")
+                if precisee:
+                    cx.execute(
+                        "UPDATE offres SET lieu = ? WHERE id = ?", (offre.lieu, jumelle["id"]))
                 cx.execute(
                     "INSERT INTO evenements (offre_id, type, detail, horodatage) VALUES (?,?,?,?)",
                     (
@@ -303,7 +320,7 @@ def enregistrer_offre(offre: Offre) -> tuple[int | None, bool]:
                         datetime.now().isoformat(timespec="seconds"),
                     ),
                 )
-                return jumelle["id"], False
+                return jumelle["id"], False, precisee
 
         cur = cx.execute(
             """
@@ -359,7 +376,7 @@ def enregistrer_offre(offre: Offre) -> tuple[int | None, bool]:
             "INSERT INTO evenements (offre_id, type, detail, horodatage) VALUES (?,?,?,?)",
             (oid, "collectee", offre.source, datetime.now().isoformat(timespec="seconds")),
         )
-        return oid, True
+        return oid, True, False
 
 
 def journaliser(offre_id: int, type_evt: str, detail: str = "") -> None:

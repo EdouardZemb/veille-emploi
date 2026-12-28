@@ -131,15 +131,22 @@ qui lit ou écrit des données la porte aussi.
 
 ---
 
-## 5. Aucune prose inventée dans les candidatures
+## 5. Aucun fait inventé dans les candidatures
 
-`dossier.py` ne rédige rien. Il prend un gabarit **écrit par Édouard**,
+`redaction.py` fait écrire par Claude le corps de la lettre, à la demande
+d'Edouard (ADR-0005). Tout fait y vient du CV du kit, jamais des lettres types,
+et trois gardes le vérifient avant de montrer le brouillon. N'en retire aucune,
+et n'ajoute aucune autre source de faits : une lettre qui prête à quelqu'un ce
+qu'il n'a pas se retourne contre lui en entretien. Personne d'autre que lui
+n'envoie la lettre.
+
+`dossier.py`, lui, ne rédige rien. Il prend un gabarit **écrit par Édouard**,
 remplace des marqueurs par les éléments de l'offre, et copie les pièces
 jointes. Un marqueur non résolu reste **visible** dans le fichier généré, sous
 la forme `[[nom - A COMPLETER]]`, pour qu'il le voie à la relecture.
 
-Ne fais pas générer de lettre de motivation par un modèle de langage sans qu'il
-l'ait demandé explicitement.
+Le CV, la relance et les réponses d'un formulaire ne se rédigent pas par un
+modèle : cette demande ne portait que sur la lettre.
 
 ---
 
@@ -182,7 +189,7 @@ Ce qui est proposé à la place, dans la fiche de l'offre :
 | Site en panne, 429, 503, coupure réseau | `injoignable` | ne fait ni avancer ni reculer le compteur |
 | Page rendue en JavaScript (arrive vide) | `injoignable` | on ne sait pas lire, donc on ne conclut pas |
 | Redirection vers l'accueil | `indice_retrait` | beaucoup de sites redirigent aussi pour d'autres raisons — trois confirmations exigées, pas deux |
-| Annonce republiée sous une nouvelle URL | non détecté ici | la déduplication par intitulé, employeur et lieu la rattrape à la collecte ; une ville écrite dans deux langues (« Bâle », « Basel »), ou une région sans ville (« Grand Est »), y échappe |
+| Annonce republiée sous une nouvelle URL | non détecté ici | la déduplication par intitulé, employeur et lieu la rattrape à la collecte ; une ville écrite de deux façons (« Bâle » et « Basel », « Boulogne » et « Boulogne-Billancourt »), ou une région sans ville (« Grand Est »), y échappe |
 | Annonce toujours en ligne mais déjà pourvue | `vivante` | rien sur la page ne le dit |
 
 ### L'asymétrie assumée

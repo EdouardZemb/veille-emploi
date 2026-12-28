@@ -114,7 +114,7 @@ def avertissement_langue(langue: str, *, cv: bool) -> str:
     `cv` : le paquet en a un quand même, sans étiquette de langue."""
     debut = (f"L'annonce est en {langue_lisible(langue)}" if langue
              else "La langue de l'annonce n'est pas reconnue")
-    return f"{debut} : le paquet n'a " + ("pas de lettre." if cv else "ni lettre ni CV.")
+    return f"{debut} : le paquet n'a " + ("pas de lettre." if cv else "ni lettre ni CV en PDF.")
 
 
 def avertissement_marqueurs(nombre: int) -> str:
@@ -842,7 +842,11 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
     if provisoire:
         avertissements.append(AVERTISSEMENT_KIT_PROVISOIRE)
 
+    # Le numero de l'offre : le meme poste dans deux villes donne deux offres, et chacune garde
+    # sa lettre et son paquet.
     nom_dossier = f"{date.today().isoformat()}_{_ardoise(offre.get('employeur') or 'employeur')}_{_ardoise(offre.get('titre'), 40)}"
+    if offre.get("id"):
+        nom_dossier += f"_{int(offre['id'])}"
     cible = CHEMIN_DOSSIERS / nom_dossier
     cible.mkdir(parents=True, exist_ok=True)
     # Ces dossiers contiennent ses lettres et le detail des offres. L'umask par
@@ -862,6 +866,8 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
     # en echec laisse le dossier sans note, et « Dossier prêt » n'affirme alors
     # aucun destinataire.
     (cible / lettre.NOM_DESTINATAIRE).unlink(missing_ok=True)
+    # De meme l'etat de la redaction : le brouillon qu'il decrit n'est plus la lettre.
+    (cible / lettre.NOM_REDACTION).unlink(missing_ok=True)
 
     valeurs = _valeurs(offre)
     langue = detecter_langue(offre)
