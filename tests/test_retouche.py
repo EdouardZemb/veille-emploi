@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import shutil
 import tempfile
 import zipfile
@@ -454,6 +455,14 @@ def test_un_destinataire_change_ou_vide_defait_l_accord_d_avant():
     # Le champ vidé redevient un passage à compléter ; la référence n'en a pas.
     assert r["paragraphes"] == ["La part de Marie Durand",
                                 "[[civilité du contact - À COMPLÉTER]], réf. R-2"]
+
+
+def test_un_passage_a_completer_garde_son_apostrophe_dans_le_pdf():
+    """Le texte du marqueur s'échappait deux fois : le PDF imprimait « l&#x27;entreprise »."""
+    rendu_html = rendu.lettre_en_html("[[adresse de l'entreprise - À COMPLÉTER]] <b>")
+    assert html.unescape(rendu_html) == (
+        '<p><span class="acompleter">[adresse de l\'entreprise - À COMPLÉTER]</span> <b></p>')
+    assert "<b>" not in rendu_html
 
 
 COURT = {"contact_nom": "Rose", "contact_civilite": "Madame", "adresse_entreprise": "Bâle",

@@ -258,6 +258,11 @@ details.plus-tard > .liste{margin-top:6px}
 /* Le clavier ouvert réduit la page (`interactive-widget`, dans la page) : la barre reste au-dessus
    de lui, et la ligne qu'on tape au-dessus d'elle. */
 dialog:has(.barre-lettre){scroll-padding-bottom:84px}
+/* Téléphone couché, clavier ouvert : il ne reste qu'une bande de page, que la barre prendrait. */
+@media (max-height:300px){
+  .barre-lettre{position:static}
+  dialog:has(.barre-lettre){scroll-padding-bottom:8px}
+}
 .etape .barre-lettre button{flex:1 1 0;width:auto}
 .paragraphes-lettre textarea[data-gras]{font-weight:700}
 

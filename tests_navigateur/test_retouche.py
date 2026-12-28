@@ -415,3 +415,25 @@ def test_la_barre_reste_au_dessus_du_clavier(telephone, dossier_invente):
     bas_du_texte = zones.nth(2).evaluate("z => z.getBoundingClientRect().bottom")
     haut_de_la_barre = telephone.locator(".barre-lettre").evaluate("b => b.getBoundingClientRect().top")
     assert 0 < bas_du_texte <= haut_de_la_barre + 1
+
+
+def test_couche_clavier_ouvert_la_ligne_tapee_se_voit(telephone, dossier_invente):
+    """Le téléphone couché ne laisse qu'une bande de page : la barre n'y est plus fixée."""
+    offre_id, _ = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(2).click()
+    telephone.set_viewport_size({"width": 844, "height": 121})
+    telephone.keyboard.press("Control+End")
+    telephone.keyboard.press("Enter")
+    telephone.keyboard.type("fin")
+    zone = zones.nth(2).evaluate("""z => {
+      const f = document.querySelector('#fenetre').getBoundingClientRect();
+      const style = getComputedStyle(z);
+      const bas = z.getBoundingClientRect().bottom - parseFloat(style.paddingBottom)
+        - parseFloat(style.borderBottomWidth);
+      return {bas, debut: bas - parseFloat(style.lineHeight), haut: f.top, fond: f.bottom};
+    }""")
+    # La dernière ligne, où se tient le curseur, tient entière dans la fenêtre.
+    assert zone["haut"] <= zone["debut"] and zone["bas"] <= zone["fond"]
+    assert telephone.locator(".barre-lettre").evaluate(
+        "b => b.getBoundingClientRect().top") >= zone["bas"]

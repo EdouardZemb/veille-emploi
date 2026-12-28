@@ -145,9 +145,11 @@ def _en_html(markdown: str) -> tuple[str, int]:
     for bloc in blocs_rendus(markdown):
         restants += len(_A_COMPLETER.findall(bloc))
         echappe = _markdown_minimal(html.escape(bloc).replace(chr(10), "<br>"))
-        # Apres echappement, les crochets sont intacts : on les repere ici.
+        # Apres echappement, les crochets sont intacts : on les repere ici. Le
+        # texte du marqueur est deja echappe : une seconde fois, l'apostrophe
+        # de « l'entreprise » s'imprimait « &#x27; » dans le PDF.
         echappe = _A_COMPLETER.sub(
-            lambda m: f'<span class="acompleter">[{html.escape(m.group(1))}]</span>',
+            lambda m: f'<span class="acompleter">[{m.group(1)}]</span>',
             echappe,
         )
         paragraphes.append(f"<p>{echappe}</p>")
