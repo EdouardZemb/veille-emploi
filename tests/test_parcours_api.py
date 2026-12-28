@@ -116,6 +116,109 @@ def test_candidatures_groupe_les_trois_etats(connecte):
     assert e not in tous
 
 
+def _dans(jours: int) -> str:
+    return (date.today() + timedelta(days=jours)).isoformat()
+
+
+def _poser(client, offre_id: int, **corps):
+    return client.post(f"/api/offres/{offre_id}/statut", json=corps)
+
+
+def test_je_l_ai_envoyee_prend_les_dates_choisies(connecte):
+    offre_id = _offre("interessante")
+    r = _poser(connecte, offre_id, statut="candidature_envoyee", canal="LinkedIn",
+               date_candidature=_dans(-3), date_relance_due=_dans(4))
+    assert r.status_code == 200
+    offre = db.lire_offre(offre_id)
+    assert (offre["date_candidature"], offre["date_relance_due"]) == (_dans(-3), _dans(4))
+    assert offre["canal_candidature"] == "LinkedIn"
+
+
+@pytest.mark.parametrize("corps, phrase", [
+    ({"date_relance_due": "2027-02-30"}, "La date de relance n'est pas une date valide."),
+    ({"date_candidature": _dans(2)}, "La date d'envoi est dans le futur."),
+    ({"date_candidature": _dans(-1), "date_relance_due": _dans(-2)}, "La relance ne peut pas"),
+])
+def test_une_date_refusee_ne_change_rien(connecte, corps, phrase):
+    offre_id = _offre("interessante")
+    r = _poser(connecte, offre_id, statut="candidature_envoyee", **corps)
+    assert r.status_code == 400
+    assert r.json()["detail"].startswith(phrase)
+    assert db.lire_offre(offre_id)["statut"] == "interessante"
+
+
+def test_une_relance_invalide_est_refusee_a_la_mise_a_jour(connecte):
+    offre_id = _offre("candidature_envoyee")
+    avant = db.lire_offre(offre_id)
+    r = connecte.post(f"/api/offres/{offre_id}", json={"date_relance_due": "n'importe quoi",
+                                                      "notes": "note inventée"})
+    assert r.status_code == 400
+    assert db.lire_offre(offre_id) == avant
+
+
+def test_les_dates_se_changent_et_se_journalisent(connecte):
+    offre_id = _offre("candidature_envoyee")
+    r = connecte.post(f"/api/offres/{offre_id}", json={"date_relance_due": _dans(20)})
+    assert r.status_code == 200
+    offre = db.lire_offre(offre_id)
+    assert offre["date_relance_due"] == _dans(20)
+    assert offre["evenements"][-1]["type"] == "dates"
+
+
+def test_mettre_a_jour_une_offre_inconnue_repond_404(connecte):
+    assert connecte.post("/api/offres/99999", json={"notes": "x"}).status_code == 404
+
+
+def test_une_reponse_d_attente_fait_taire_la_relance_jusqu_au_jour_choisi(connecte):
+    offre_id = _offre("candidature_envoyee", date_relance_due=_dans(-1))
+    assert _poser(connecte, offre_id, statut="reponse_recue",
+                  date_reprise=_dans(5)).status_code == 200
+    assert offre_id not in _ids(connecte.get("/api/a-faire").json()["a_finir"])
+    db.maj_champs(offre_id, date_reprise=_dans(0))
+    fini = {o["id"]: o for o in connecte.get("/api/a-faire").json()["a_finir"]}
+    assert fini[offre_id]["raison"] == "a_reprendre"
+
+
+def test_une_relance_apres_une_reponse_d_attente_garde_la_reponse(connecte):
+    offre_id = _offre("reponse_recue", date_reprise=_dans(-1))
+    assert connecte.post(f"/api/offres/{offre_id}/relance/envoyee").status_code == 200
+    offre = db.lire_offre(offre_id)
+    assert (offre["statut"], offre["date_reprise"]) == ("reponse_recue", _dans(10))
+    assert "relance_envoyee" in [e["type"] for e in offre["evenements"]]
+
+
+def test_un_entretien_date_est_en_tete_d_a_finir(connecte):
+    relance = _offre("candidature_envoyee", date_relance_due=_dans(-1))
+    offre_id = _offre("candidature_envoyee")
+    r = _poser(connecte, offre_id, statut="entretien", date_entretien=f"{_dans(3)}T14:30")
+    assert r.status_code == 200
+    a_finir = connecte.get("/api/a-faire").json()["a_finir"]
+    assert [o["id"] for o in a_finir] == [offre_id, relance]
+    assert a_finir[0]["date_entretien"] == f"{_dans(3)}T14:30"
+    assert db.lire_offre(offre_id)["date_reprise"] == _dans(10)
+
+
+def test_plus_tard_revient_le_jour_venu_meme_sous_le_seuil(connecte):
+    offre_id = _offre("a_traiter", score=reglages.lire_seuil() - 10)
+    assert db.lire_offre(offre_id)["date_reprise"] == _dans(7)
+    assert offre_id in _ids(connecte.get("/api/a-faire").json()["plus_tard"])
+    db.maj_champs(offre_id, date_reprise=_dans(0))
+    d = connecte.get("/api/a-faire").json()
+    assert offre_id in _ids(d["a_voir"])
+    assert offre_id not in _ids(d["plus_tard"])
+
+
+def test_une_base_d_avant_recoit_les_dates_sans_rien_perdre(connecte):
+    offre_id = _offre("entretien")
+    with db.connexion() as cx:
+        cx.execute("ALTER TABLE offres DROP COLUMN date_entretien")
+        cx.execute("ALTER TABLE offres DROP COLUMN date_reprise")
+    db.initialiser()
+    offre = db.lire_offre(offre_id)
+    assert (offre["statut"], offre["date_entretien"], offre["date_reprise"]) == (
+        "entretien", None, None)
+
+
 def test_les_motifs_frequents_sans_les_automatiques(connecte):
     for _ in range(3):
         _offre("ecartee", motif="motif inventé A")

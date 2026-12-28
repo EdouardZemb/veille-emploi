@@ -178,7 +178,7 @@ def fiches(parcours, tmp_path_factory):
     for cle in AVEC_DOSSIER:
         db.maj_champs(ids[cle], dossier_chemin=str(tmp_path_factory.mktemp(f"dossier-{cle}")))
     db.maj_champs(ids["destinataire"], **DESTINATAIRE)
-    db.maj_champs(ids["reponse"], date_relance_due=(date.today() + timedelta(days=10)).isoformat())
+    db.maj_champs(ids["reponse"], date_relance_due=(date.today() + timedelta(days=3)).isoformat())
     db.changer_statut(ids["refus"], "refus")
     return ids
 
@@ -249,6 +249,10 @@ def _ouvrir(page, url: str, chemin: str = "/") -> None:
 
 def _carte(page, offre_id: int):
     return page.locator(f'#vue-a-faire .carte-a-voir[data-id="{offre_id}"]')
+
+
+def _en_francais(iso: str) -> str:
+    return date.fromisoformat(iso).strftime("%d/%m/%Y")
 
 
 def _actif(page):
@@ -581,6 +585,7 @@ def test_le_parcours_de_la_file_a_l_entretien(telephone, parcours, fiches):
     _ligne_candidature(telephone, "envoyee", offre_id).click()
     with _statut_ecrit(telephone):
         fiche.locator('[data-action="reponse"][data-statut="entretien"]').click()
+        telephone.get_by_role("button", name="Pas encore de date").click()
     expect(fiche.locator('[data-action="entretien"]')).to_have_count(1)
     expect(fiche.locator(".etat-fiche")).to_have_text("Entretien")
     assert db.lire_offre(offre_id)["statut"] == "entretien"
@@ -592,11 +597,11 @@ def test_la_fiche_ne_montre_que_les_actions_de_son_etat(telephone, parcours, fic
     _ligne_candidature(telephone, "envoyee", offre_id).click()
     fiche = _fiche(telephone, offre_id)
     expect(fiche.locator('[data-action="relance"]')).to_have_count(1)
-    expect(fiche.locator('[data-action="reponse"]')).to_have_count(3)
+    expect(fiche.locator('[data-action="reponse"]')).to_have_count(4)
     expect(fiche.locator('[data-action="postuler"]')).to_have_count(0)
     statuts = fiche.locator('[data-action="reponse"]').evaluate_all(
         "bs => bs.map(b => b.dataset.statut)")
-    assert statuts == ["entretien", "refus", "accepte"]
+    assert statuts == ["reponse_recue", "entretien", "refus", "accepte"]
 
 
 def test_chaque_etat_a_sa_ligne_d_actions(telephone, parcours, fiches):
@@ -607,12 +612,13 @@ def test_chaque_etat_a_sa_ligne_d_actions(telephone, parcours, fiches):
     attendu = {
         "a_voir": ("À voir", ["postuler", "plus-tard", "non"], False),
         "de_cote": ("Mise de côté", ["postuler", "plus-tard", "non"], True),
-        "plus_tard": ("Plus tard", ["postuler", "non"], False),
+        "plus_tard": ("Plus tard", ["postuler", "non", "dates"], False),
         # Sans dossier, « Je l'ai envoyée » suit la préparation (décision 20 du plan du lot 3).
         "a_preparer": ("Je postule", ["preparer", "envoyee"], True),
         "pret": ("Je postule", ["envoyee", "preparer"], True),
-        "envoyee": ("Envoyée", ["relance", "reponse", "reponse", "reponse"], True),
-        "entretien": ("Entretien", ["entretien", "reponse", "reponse"], True),
+        "envoyee": ("Envoyée", ["relance", "reponse", "reponse", "reponse", "reponse", "dates"],
+                    True),
+        "entretien": ("Entretien", ["entretien", "reponse", "reponse", "dates"], True),
         "close": ("Close", [], True),
     }
     _ouvrir(telephone, parcours["url"])
@@ -631,7 +637,8 @@ def test_chaque_etat_a_sa_ligne_d_actions(telephone, parcours, fiches):
     expect(_fiche(telephone, fiches["pret"]).locator(".ligne-actions a[download]")).to_have_count(0)
     telephone.evaluate("id => ouvrirFiche(id)", fiches["envoyee"])
     relance = db.lire_offre(fiches["envoyee"])["date_relance_due"]
-    expect(_fiche(telephone, fiches["envoyee"]).locator(".ligne-actions")).to_contain_text(relance)
+    expect(_fiche(telephone, fiches["envoyee"]).locator(".ligne-actions")).to_contain_text(
+        _en_francais(relance))
     telephone.evaluate("id => ouvrirFiche(id)", fiches["close"])
     expect(_fiche(telephone, fiches["close"]).locator(".ligne-actions")).to_contain_text(MOTIF)
 
@@ -662,7 +669,7 @@ def test_candidatures_groupent_les_offres_par_etat(telephone, parcours, fiches):
         "à préparer")
     relance = db.lire_offre(fiches["envoyee"])["date_relance_due"]
     expect(_ligne_candidature(telephone, "envoyee", fiches["envoyee"])).to_contain_text(
-        f"relance le {relance}")
+        f"relance le {_en_francais(relance)}")
     expect(_ligne_candidature(telephone, "entretien", fiches["entretien"])).to_be_visible()
     for cle in ("a_voir", "plus_tard", "de_cote", "close"):
         expect(telephone.locator(f'#vue-candidatures [data-id="{fiches[cle]}"]')).to_have_count(0)
@@ -696,7 +703,7 @@ def test_revenir_puis_plus_tard_rouvrent_la_fiche(telephone, parcours, fiches):
         fiche.locator('.ligne-actions [data-action="plus-tard"]').click()
     expect(fiche.locator('.ligne-actions [data-action="plus-tard"]')).to_have_count(0)
     expect(fiche.locator(".etat-fiche")).to_have_text("Plus tard")
-    assert _actions(fiche) == ["postuler", "non"]
+    assert _actions(fiche) == ["postuler", "non", "dates"]
     assert db.lire_offre(offre_id)["statut"] == "a_traiter"
 
 
@@ -748,7 +755,7 @@ def test_preparer_recharge_a_finir(telephone, parcours, fiches):
 
 
 def test_une_reponse_recue_ne_montre_pas_de_relance(telephone, parcours, fiches):
-    """Sa relance n'est jamais due (`db.relances_dues`) : ni « Candidatures » ni sa fiche ne
+    """Elle attend sa reprise (`etats.py`), jamais sa relance : ni « Candidatures » ni sa fiche ne
     la datent, même si la date de l'envoi reste en base."""
     from veille import db
 
@@ -758,11 +765,11 @@ def test_une_reponse_recue_ne_montre_pas_de_relance(telephone, parcours, fiches)
     _ouvrir_candidatures(telephone, parcours["url"])
     ligne = _ligne_candidature(telephone, "envoyee", offre_id)
     expect(ligne).to_be_visible()
-    expect(ligne).not_to_contain_text(relance)
+    expect(ligne).not_to_contain_text(_en_francais(relance))
     ligne.click()
     fiche = _fiche(telephone, offre_id)
     expect(fiche.locator(".etat-fiche")).to_have_text("Envoyée")
-    expect(fiche.locator(".ligne-actions")).not_to_contain_text(relance)
+    expect(fiche.locator(".ligne-actions")).not_to_contain_text(_en_francais(relance))
 
 
 def test_une_close_ne_montre_que_le_motif_d_un_ecartement(telephone, parcours, fiches):

@@ -126,3 +126,8 @@ def test_le_resultat_est_deterministe():
     a = relance.preparer(o, aujourdhui=date(2026, 10, 2))
     b = relance.preparer(o, aujourdhui=date(2026, 10, 2))
     assert a.texte == b.texte
+
+
+def test_apres_une_reponse_d_attente_le_mot_doit_en_parler():
+    r = relance.preparer(_offre(statut="reponse_recue"))
+    assert any("déjà répondu" in a for a in r.avertissements)

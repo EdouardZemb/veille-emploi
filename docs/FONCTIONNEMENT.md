@@ -7,13 +7,16 @@ tes **documents** et ajuster tes **réglages**. Elle a trois onglets.
 | Onglet | Ce qu'on y fait |
 |--------|-----------------|
 | **À faire** | ce qui attend un geste, puis les offres à décider |
-| **Candidatures** | trois groupes : *Je postule* (« dossier prêt » ou « à préparer »), *Envoyée* (avec la date de relance) et *Entretien* |
+| **Candidatures** | trois groupes : *Je postule* (« dossier prêt » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
 | **Plus** | six lignes : *Chercher une offre*, *Toutes les offres*, *Mes critères*, *Bilan*, *Documents* et *Réglages* (notifications, appareils connectés, seuil de notification, fréquence de collecte, état des sources) |
 
-« À faire » montre d'abord « À finir » : une relance due, un dossier prêt à
+« À faire » montre d'abord « À finir » : un entretien à venir, une relance due
+ou un contact à reprendre, un entretien sans nouvelles, un dossier prêt à
 envoyer, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
 du seuil, avec des liens vers les autres et vers celles sous le seuil. Puis
-« Plus tard », replié. Chaque carte d'« À voir » a trois boutons :
+« Plus tard », replié. Une offre remise à plus tard revient sept jours après,
+en tête d'« À voir » et quel que soit son score ; « Changer la date » choisit un
+autre jour. Chaque carte d'« À voir » a trois boutons :
 « Je postule », « Plus tard » et « Non » (un motif, les fréquents en un
 toucher, ou « N'est plus en ligne »). Toucher une notification ouvre
 « À faire ».
@@ -50,8 +53,7 @@ d'entrée (`/?filtre=…`) ne vaut qu'au premier chargement, l'adresse redevenan
 
 ### Les cinq états d'une offre
 
-L'état n'est qu'une lecture des onze statuts enregistrés : la base ne change
-pas (`src/veille/etats.py`, [ADR-0003](decisions/0003-le-parcours-jusqu-a-la-candidature.md), § 1).
+L'état n'est qu'une lecture des onze statuts enregistrés (`src/veille/etats.py`, [ADR-0003](decisions/0003-le-parcours-jusqu-a-la-candidature.md), § 1).
 
 | État affiché | Statuts lus |
 |---|---|
@@ -77,6 +79,12 @@ hors de l'état À voir, au retour à cet état. La fiche d'une archivée le dit
 avec son motif, et propose « Remettre dans le flux » : « Plus tard » et le
 retour à « À voir » n'y paraissent qu'après, puisqu'ils n'y auraient aucun
 effet visible.
+
+Après l'envoi, la fiche dit ce que l'offre attend et quand, et « Changer les
+dates » le modifie. « Réponse d'attente » demande quand reprendre contact ;
+« Entretien » demande le jour, et l'heure si elle est connue. Les dates et leurs
+défauts sont dans `src/veille/suivi.py`
+([ADR-0004](decisions/0004-les-dates-du-suivi.md)).
 
 La configuration (critères, sources, gabarits) est un dossier que désigne
 `VEILLE_CONFIG`. Sans lui, la console sert l'exemple livré avec le code,

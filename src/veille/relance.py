@@ -137,6 +137,10 @@ def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
             "Tu as déjà relancé cette offre une fois. Une seconde relance se "
             "fait, mais elle se voit : vérifie que tu as quelque chose de "
             "nouveau à dire.")
+    if (offre.get("statut") or "") == "reponse_recue":
+        r.avertissements.append(
+            "Ils t'ont déjà répondu d'attendre : le gabarit n'en dit rien. Ajoute-le, "
+            "pour que ton mot parle de leur réponse.")
     if offre.get("archivee_le"):
         r.avertissements.append(
             "Cette annonce est archivée : la vérification l'a trouvée retirée "
