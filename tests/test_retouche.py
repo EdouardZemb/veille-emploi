@@ -442,7 +442,8 @@ def test_le_destinataire_se_met_dans_le_texte_sans_toucher_au_reste(avant, apres
     offre_id, repertoire = _offre()
     db.maj_champs(offre_id, **NOUVEAU)
     r = retouche.poser_destinataire(offre_id, ["Mon texte.", avant], [ANCIEN])
-    assert r == {"paragraphes": ["Mon texte.", apres], "pose": avant != apres}
+    assert r["paragraphes"] == ["Mon texte.", apres]
+    assert bool(r["remplacements"]) == (avant != apres)
     assert _sur_le_disque(repertoire) == LETTRE
 
 
@@ -455,12 +456,57 @@ def test_un_destinataire_change_ou_vide_defait_l_accord_d_avant():
                                 "[[civilité du contact - À COMPLÉTER]], réf. R-2"]
 
 
+COURT = {"contact_nom": "Rose", "contact_civilite": "Madame", "adresse_entreprise": "Bâle",
+         "reference_annonce": ""}
+COURT_APRES = {"contact_nom": "Bruno Petit", "contact_civilite": "Monsieur",
+               "adresse_entreprise": "Colmar", "reference_annonce": ""}
+
+
+@pytest.mark.parametrize("avant, apres", [
+    ("Madame,", "Monsieur,"),
+    ("Je vous prie d'agréer, Madame, mes salutations.", "Je vous prie d'agréer, Monsieur, mes salutations."),
+    ("À l'attention de Madame Rose", "À l'attention de Monsieur Bruno Petit"),
+    ("Madame [[nom du contact - À COMPLÉTER]]", "Monsieur Bruno Petit"),
+    ("auprès de Rose, par écrit", "auprès de Bruno Petit, par écrit"),
+    ("Bâle", "Colmar"),
+    # Un mot de la lettre n'est pas le destinataire.
+    ("Je vous prie d'agréer, Madame, Monsieur, mes salutations.", None),
+    ("Monsieur, Madame,", None),
+    ("Madame,\nMonsieur,", None),
+    ("Madame ou Monsieur,", None),
+    ("Madame la Directrice,", None),
+    ("la Rose des Vents", None),
+    ("La Rose, un café", None),
+    ("l'équipe de Rose Martin", None),
+    ("le projet Rose-Marie", None),
+    ("J'habite à Bâle depuis dix ans", None),
+])
+def test_un_mot_de_la_lettre_n_est_pas_pris_pour_le_destinataire(avant, apres):
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **COURT_APRES)
+    r = retouche.poser_destinataire(offre_id, [avant], [COURT])
+    assert r["paragraphes"] == [apres or avant]
+    assert bool(r["remplacements"]) == bool(apres)
+
+
+def test_chaque_remplacement_se_montre_avec_ses_mots_voisins():
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **NOUVEAU)
+    r = retouche.poser_destinataire(
+        offre_id, ["Un début. Je vous écris auprès de Marie Durand, par une phrase bien longue."], [ANCIEN])
+    assert r["remplacements"] == [{
+        "avant": "vous écris auprès de Marie Durand, par une phrase",
+        "apres": "vous écris auprès d'Anne Petit, par une phrase"}]
+
+
 def test_la_route_du_destinataire(client):
     offre_id, _ = _offre()
     db.maj_champs(offre_id, **NOUVEAU)
     corps = {"paragraphes": ["Madame Durand,"], "anciens": [ANCIEN]}
     route = f"/api/offres/{offre_id}/lettre/destinataire"
-    assert client.post(route, json=corps).json() == {"paragraphes": ["Madame Petit,"], "pose": True}
+    assert client.post(route, json=corps).json() == {
+        "paragraphes": ["Madame Petit,"],
+        "remplacements": [{"avant": "Madame Durand,", "apres": "Madame Petit,"}]}
     assert client.post("/api/offres/999/lettre/destinataire", json=corps).status_code == 404
     client.cookies.clear()
     assert client.post(route, json=corps).status_code == 401
