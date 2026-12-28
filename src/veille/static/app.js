@@ -1084,8 +1084,15 @@ function libelleEtat(o) {
   return o.statut === 'a_traiter' ? 'Plus tard' : (LIBELLES_ETAT[o.etat] || o.etat || '');
 }
 
+// L'employeur et le lieu d'une ligne : sans le lieu, le même poste ouvert dans deux villes
+// donne deux lignes identiques.
+function employeurEtLieu(o) {
+  const dits = [o.employeur, o.lieu].filter(Boolean).map(echapper).join(' · ');
+  return dits ? `<span class="menu">${dits}</span>` : '';
+}
+
 // Une ligne d'offre (décision 6 du plan du lot 3) : un bouton qui ouvre la fiche, avec
-// l'intitulé, l'employeur, le score, l'état et, au Bilan, ce qui la situe (`precision`).
+// l'intitulé, l'employeur, le lieu, le score, l'état et, au Bilan, ce qui la situe (`precision`).
 function ligneOffre(o, precision = '') {
   const n = niveau(o.score);
   return `<button class="offre ligne-offre" data-action="fiche" data-id="${Number(o.id)}">
@@ -1093,7 +1100,7 @@ function ligneOffre(o, precision = '') {
       <span class="offre-titre">${echapper(o.titre)}</span>
       <span class="score ${n}">${echapper(o.score)}</span>
     </span>
-    ${o.employeur ? `<span class="menu">${echapper(o.employeur)}</span>` : ''}
+    ${employeurEtLieu(o)}
     <span class="ligne-offre-bas">
       <span class="etat-ligne">${echapper(libelleEtat(o))}</span>
       ${precision ? `<span class="precision">${echapper(precision)}</span>` : ''}
@@ -1127,7 +1134,7 @@ function ligneAFinir(o) {
   return `<button class="offre ligne-a-finir" data-action="fiche" data-id="${Number(o.id)}">
     <span class="raison ${echapper(o.raison)}">${echapper(raisonLisible(o))}</span>
     <span class="offre-titre">${echapper(o.titre)}</span>
-    ${o.employeur ? `<span class="menu">${echapper(o.employeur)}</span>` : ''}
+    ${employeurEtLieu(o)}
   </button>`;
 }
 
@@ -1772,9 +1779,8 @@ function afficherDossierPret(id, r) {
     <h2>${d.incomplet ? 'Dossier incomplet' : 'Dossier prêt'}</h2>
     ${provisoire}
     <div id="zone-redaction" aria-live="polite"></div>
-    ${d.langue_a_choisir ? `<p class="resume">Le paquet n'a pas de lettre, et l'annonce ne dit pas
-      s'il la faut en français ou en anglais. Choisis : la lettre et les pièces se refont dans
-      cette langue. ${d.lettre ? remplace : ''}</p>${boutonsLangue()}` : ''}
+    ${d.langue_a_choisir ? `<p class="resume">Choisis la langue de ta candidature : la lettre et
+      les pièces se refont dans cette langue. ${d.lettre ? remplace : ''}</p>${boutonsLangue()}` : ''}
     ${adressee}
     ${reference}
     ${d.lettre ? `<details class="repli" id="volet-lettre"><summary>Lire la lettre</summary>
@@ -2237,7 +2243,7 @@ function ligneCandidature(o, groupe) {
   }
   return `<button class="offre ligne-candidature" data-action="fiche" data-id="${Number(o.id)}">
     <span class="offre-titre">${echapper(o.titre)}</span>
-    ${o.employeur ? `<span class="menu">${echapper(o.employeur)}</span>` : ''}
+    ${employeurEtLieu(o)}
     ${repere ? `<span class="repere">${echapper(repere)}</span>` : ''}
   </button>`;
 }
