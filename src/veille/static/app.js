@@ -2553,15 +2553,18 @@ function rafraichir() {
   return Promise.all([compterPastilles(), (CHARGEURS[vueCourante] || chargerOffres)()]);
 }
 
-// L'offre d'une notification, que le réseau a empêché d'ouvrir. L'adresse ne la porte plus : elle
-// s'oublierait. Elle attend la reprise, et s'oublie dès que l'écran se recharge pour autre chose.
+// L'offre d'une notification, tant que sa fiche n'est pas lue : l'adresse ne la porte plus. Une panne
+// la laisse attendre la reprise. Elle s'oublie dès que l'écran se recharge pour autre chose, et un
+// échec arrivé après ne la remet pas.
 let offreEnAttente = null;
 
 async function ouvrirOffreDemandee(id) {
+  offreEnAttente = id;
   try {
     await ouvrirFiche(id, { siLibre: true });
+    offreEnAttente = null;
   } catch (e) {
-    if (e instanceof ConsoleInjoignable) offreEnAttente = id;
+    if (!(e instanceof ConsoleInjoignable)) offreEnAttente = null;
     message(e.message, true);
   }
 }

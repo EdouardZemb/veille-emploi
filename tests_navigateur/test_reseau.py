@@ -13,7 +13,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .test_cibles_tactiles import DOIGT, page_au_telephone
-from .test_parcours_candidature import _inventer, _ouvrir
+from .test_parcours_candidature import _attendre, _inventer, _ouvrir, _retenir
 
 A_FAIRE = re.compile(r"/api/a-faire$")
 PANNE = "La console n'a pas pu être jointe"
@@ -110,14 +110,23 @@ def test_l_offre_d_une_notification_revient_avec_le_reseau(telephone, serveur, o
     expect(fiche).to_be_hidden()
 
 
-def test_l_offre_attendue_s_oublie_quand_on_change_d_ecran(telephone, serveur, offre):
-    lecture = re.compile(rf"/api/offres/{offre}$")
-    telephone.route(lecture, lambda route: route.abort())
+@pytest.mark.parametrize("tardif", [False, True], ids=["avant", "apres"])
+def test_l_offre_attendue_s_oublie_quand_on_change_d_ecran(telephone, serveur, offre, tardif):
+    """Que sa lecture échoue avant ou après le changement d'écran."""
+    lectures = _retenir(telephone, re.compile(rf"/api/offres/{offre}$"))
     _ouvrir(telephone, serveur, f"/?offre={offre}")
-    expect(_panne(telephone)).to_be_visible()
-    telephone.unroute(lecture)
-    telephone.context.set_offline(True)
+    _attendre(telephone, lectures)
+    if not tardif:
+        lectures[0].abort()
+        expect(_panne(telephone)).to_be_visible()
     telephone.click('.onglet[data-vue="candidatures"]')
+    expect(telephone.locator("#contenu-candidatures")).not_to_be_empty()
+    if tardif:
+        lectures[0].abort()
+        expect(_panne(telephone)).to_be_visible()
+    telephone.unroute_all()
+    telephone.context.set_offline(True)
+    telephone.evaluate("lecturesEnPanne.size || rafraichir()")
     expect(_panne(telephone)).to_be_visible()
     telephone.context.set_offline(False)
     expect(_panne(telephone)).to_be_hidden()
