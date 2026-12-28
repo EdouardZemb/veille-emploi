@@ -542,7 +542,8 @@ montre pas (ADR-0005).
   brouillon attend à côté, et tu choisis. L'ancienne reste dans l'historique.
 
 Le texte du CV, les lettres types et l'annonce sont envoyés à Anthropic. L'accès
-demande `ANTHROPIC_API_KEY` ; sans elle, rien ne part, et l'écran le dit.
+demande `ANTHROPIC_API_KEY` ; sans elle, rien ne part, et l'écran le dit. Quand
+les crédits de l'API sont épuisés, il le dit aussi, et la lettre en place reste.
 
 ### Le PDF
 

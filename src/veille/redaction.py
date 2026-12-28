@@ -258,6 +258,25 @@ def disponible() -> Disponibilite:
     return Disponibilite(True)
 
 
+CREDITS_EPUISES = (
+    "Les crédits de l'API Claude sont épuisés, ou leur plafond est atteint : Claude n'a rien rédigé. "
+    "La lettre en place reste. Réessaie quand les crédits du mois suivant arrivent.")
+
+
+def _credits_epuises(erreur: Any) -> bool:
+    """Le service dit-il qu'il n'y a plus de quoi payer ?
+
+    Il a un type (402) et un code (429) pour le dire, mais pas dans tous les cas : un solde vide et
+    un plafond posé à la main rendent un 400 ordinaire, que seul son texte distingue. Si ce texte
+    change, l'écran retombe sur l'erreur générale, et la lettre en place reste aussi."""
+    if erreur.status_code == 402 or erreur.type == "billing_error":
+        return True
+    if erreur.error_code == "enforced_spend_limit_reached":
+        return True
+    texte = (erreur.api_message or "").lower()
+    return erreur.status_code == 400 and ("credit balance" in texte or "usage limits" in texte)
+
+
 def appeler(consigne: str, demande: str, forme: type[BaseModel], effort: str) -> Any:
     """Un appel au modèle, dont la réponse a la forme demandée. Lève `RedactionImpossible`."""
     # Importés ici : la bibliothèque pèse près de 90 Mo en mémoire, et la console n'en a que 384.
@@ -280,15 +299,17 @@ def appeler(consigne: str, demande: str, forme: type[BaseModel], effort: str) ->
         )
     except anthropic.AuthenticationError as erreur:
         raise RedactionImpossible("La clé d'accès à Claude est refusée : vérifie-la.") from erreur
-    except anthropic.RateLimitError as erreur:
-        raise RedactionImpossible("Claude limite les demandes en ce moment : réessaie plus tard.") from erreur
     except anthropic.APITimeoutError as erreur:
         raise RedactionImpossible(f"Claude n'a pas répondu en {DELAI} secondes.") from erreur
     except anthropic.APIStatusError as erreur:
         log.warning("rédaction : %s", erreur)
+        if _credits_epuises(erreur):
+            raise RedactionImpossible(CREDITS_EPUISES) from erreur
+        if erreur.status_code == 429:
+            raise RedactionImpossible(
+                "Claude limite les demandes en ce moment : réessaie plus tard.") from erreur
         raise RedactionImpossible(
-            f"Claude a répondu par une erreur ({erreur.status_code}). Le crédit du compte est "
-            f"peut-être épuisé : la console d'Anthropic le dit.") from erreur
+            f"Claude a répondu par une erreur ({erreur.status_code}). La lettre en place reste.") from erreur
     except anthropic.APIConnectionError as erreur:
         raise RedactionImpossible("Claude est injoignable depuis le serveur.") from erreur
     except ValidationError as erreur:

@@ -12,6 +12,7 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -496,3 +497,39 @@ def test_le_texte_d_un_vrai_pdf_se_lit(tmp_path):
         sauter("WeasyPrint absent")
     HTML(string="<p>Automatisation des tests avec Appium</p>").write_pdf(tmp_path / "cv.pdf")
     assert "Automatisation des tests avec Appium" in redaction._texte_du_pdf(tmp_path / "cv.pdf")
+
+
+def _reponse_en_erreur(monkeypatch, statut, erreur):
+    """La vraie bibliothèque, devant un service qui rend cette erreur : aucun appel ne sort."""
+    import anthropic
+
+    corps = {"type": "error", "error": erreur}
+    service = anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(
+        lambda _: httpx2.Response(statut, json=corps, headers={"x-should-retry": "false"})))
+    client = anthropic.Anthropic
+    monkeypatch.setattr(anthropic, "Anthropic", lambda **options: client(**options, http_client=service))
+    monkeypatch.setenv(redaction.VARIABLE_CLE, "cle-de-test")
+    with pytest.raises(redaction.RedactionImpossible) as refus:
+        redaction.appeler("consigne", "demande", Relecture, "low")
+    return str(refus.value)
+
+
+@pytest.mark.parametrize("statut, erreur", [
+    (402, {"type": "billing_error", "message": "There's an issue with your billing."}),
+    (400, {"type": "invalid_request_error", "message": "Your credit balance is too low to access the API."}),
+    (400, {"type": "invalid_request_error", "message": "You have reached your specified API usage limits."}),
+    (429, {"type": "rate_limit_error", "message": "x", "details": {"error_code": "enforced_spend_limit_reached"}}),
+])
+def test_des_credits_epuises_se_disent(monkeypatch, statut, erreur):
+    message = _reponse_en_erreur(monkeypatch, statut, erreur)
+    assert "crédits" in message and "La lettre en place reste" in message
+
+
+@pytest.mark.parametrize("statut, erreur, attendu", [
+    (429, {"type": "rate_limit_error", "message": "Too many requests."}, "limite les demandes"),
+    (400, {"type": "invalid_request_error", "message": "max_tokens: too large"}, "erreur (400)"),
+    (401, {"type": "authentication_error", "message": "invalid x-api-key"}, "refusée"),
+])
+def test_une_autre_erreur_n_accuse_pas_les_credits(monkeypatch, statut, erreur, attendu):
+    message = _reponse_en_erreur(monkeypatch, statut, erreur)
+    assert attendu in message and "crédit" not in message

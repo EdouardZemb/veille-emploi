@@ -1,7 +1,7 @@
 # ADR-0005 — La lettre : Claude en rédige le corps depuis le CV, et la personne valide
 
-- **Statut** : accepté le 2026-12-28 dans son principe (« Claude rédige, tu valides ») ; l'accès à
-  Claude, au § 4 de la décision, est proposé et attend l'accord d'Edouard
+- **Statut** : accepté le 2026-12-28 dans son principe (« Claude rédige, tu valides »), et le même jour
+  pour l'accès à Claude (§ 4 de la décision)
 - **Contexte amont** : le retour d'usage du 2026-12-28 : la lettre générée ne part jamais sans une
   reprise pénible ; ADR-0003 (« Dossier prêt ») ; `docs/LIMITES.md`, § 5, que cette décision change
 
@@ -42,18 +42,22 @@ dans l'image.
    L'objet et le destinataire viennent de l'annonce, et la liste des pièces jointes du gabarit part.
 4. **L'accès passe par une clé d'API**, `ANTHROPIC_API_KEY`, et la bibliothèque `anthropic`. Un
    abonnement Claude passerait par le SDK Agent, dont le programme pèse plus de 300 Mo, et dont la
-   documentation demande une clé d'API pour un service. Sans clé, rien ne part, et l'écran le dit.
+   documentation demande une clé d'API pour un service. La clé est celle d'une organisation dont les
+   crédits mensuels sont inclus dans un abonnement, sans recharge automatique : épuisés, ils arrêtent
+   la rédaction au lieu de coûter. L'écran le dit, et la lettre en place reste. Sans clé, rien ne
+   part, et l'écran le dit aussi.
 
 ## Conséquences
 
 - Le texte du CV, les lettres types et l'annonce quittent le serveur à chaque rédaction. L'écran le
   dit. Le modèle retenu demande à Anthropic de les garder trente jours.
-- Chaque lettre a un coût, facturé au compte de la clé.
+- Chaque lettre consomme les crédits du compte de la clé. Un solde vide se reconnaît en partie au
+  texte de l'erreur, faute de code : si ce texte change, l'écran donne l'erreur générale.
 - « Aucune prose inventée » devient « aucun fait inventé » : un texte écrit par un modèle peut
   partir, relu, si chaque fait vient du CV.
 - La bibliothèque pèse près de 90 Mo en mémoire : elle n'est chargée qu'à la première rédaction.
-- La pose de la clé en prod (`compose.projet.yml`, `prod.cles`) vient dans une PR à part, une fois la
-  clé dans les secrets de l'instance : la CI des données refuse un nom sans valeur.
+- La pose de la clé en prod (`compose.projet.yml`, `prod.cles`) vient dans une PR à part,
+  fusionnée juste avant celle des secrets de l'instance : la CI des données refuse un nom sans valeur.
 
 ### Difficile à changer
 
