@@ -329,10 +329,17 @@ async function chargerDocuments() {
         const statut = d.statut ? `<span class="etiquette">${echapper(d.statut.replace(/_/g, ' '))}</span>` : '';
         html += `<h3 class="sous-titre">${echapper(d.titre)}
           ${d.employeur ? '— ' + echapper(d.employeur) : ''} ${statut}
-          <span class="menu">${echapper(d.cree_le)}</span></h3><ul class="fichiers">`;
-        html += d.fichiers.map(f =>
-          ligneFichier(`/api/documents/dossiers/${encodeURIComponent(d.dossier)}/${encodeURIComponent(f.nom)}`, f)).join('');
-        html += '</ul>';
+          <span class="menu">${echapper(d.cree_le)}</span></h3>`;
+        // Le paquet du recruteur d'abord ; le reste du dossier attend replié.
+        const lignes = fichiers => `<ul class="fichiers">${fichiers.map(f =>
+          ligneFichier(`/api/documents/dossiers/${encodeURIComponent(d.dossier)}/${encodeURIComponent(f.nom)}`, f)).join('')}</ul>`;
+        const envoi = d.fichiers.filter(f => f.envoi);
+        const reste = d.fichiers.filter(f => !f.envoi);
+        if (envoi.length) html += lignes(envoi);
+        if (reste.length) {
+          html += `<details class="repli"><summary>${envoi.length ? 'Le reste du dossier' : 'Les fichiers du dossier'} (${reste.length})</summary>
+            ${lignes(reste)}</details>`;
+        }
       }
       html += '</div>';
     } else {
@@ -1067,6 +1074,23 @@ function afficherEtapeEchec(id, r, options = {}) {
   $('#btn-reessayer').onclick = ev => preparerCandidature(id, ev.currentTarget, options);
 }
 
+// La lettre, telle que le PDF la met en page : la route rend le même HTML, déjà échappé, à ne pas
+// échapper une seconde fois. Relue à chaque ouverture du volet : un affinement a pu la changer.
+function brancherLecture(id) {
+  const volet = $('#volet-lettre');
+  if (!volet) return;
+  volet.ontoggle = async () => {
+    if (!volet.open) return;
+    const zone = $('.lettre-lue', volet);
+    try {
+      const r = await api(`/api/offres/${Number(id)}/lettre/lecture`);
+      zone.innerHTML = r.html;
+    } catch (e) {
+      zone.textContent = `La lettre ne s'est pas chargée : ${e.message}`;
+    }
+  };
+}
+
 const REGENERER_REMPLACE =
   "Régénérer remplace la lettre, même affinée : l'ancienne reste dans l'historique du dossier.";
 
@@ -1098,7 +1122,10 @@ function afficherDossierPret(id, r) {
   if (qui.length) {
     adressee = `<p class="resume">${lettre ? 'Adressée à' : 'Destinataire enregistré :'} <b>${echapper(qui[0])}</b>${qui.slice(1).map(l => `<br>${echapper(l)}`).join('')}</p>`;
   } else if (lettre) {
-    adressee = `<p class="resume">La lettre n'a pas de destinataire : elle le laisse en rouge dans le PDF, à compléter.</p>`;
+    // Un gabarit qui dit « Madame, Monsieur, » ne laisse rien en rouge : ne l'annoncer que s'il y est.
+    adressee = `<p class="resume">${d.destinataire_en_rouge
+      ? "La lettre n'a pas de destinataire : elle le laisse en rouge dans le PDF, à compléter."
+      : 'La lettre ne nomme aucun destinataire.'}</p>`;
   } else {
     // Sans note, la lettre peut porter un destinataire d'avant : n'en rien affirmer.
     adressee = `<p class="resume">Aucun destinataire n'est enregistré.</p>`;
@@ -1128,6 +1155,8 @@ function afficherDossierPret(id, r) {
     ${provisoire}
     ${adressee}
     ${reference}
+    ${d.lettre ? `<details class="repli" id="volet-lettre"><summary>Lire la lettre</summary>
+      <div class="lettre-lue"></div></details>` : ''}
     ${pieces}
     <div class="actions ligne-actions">${paquet}</div>
     ${lienAnnonce(r.url, "Voir l'annonce ›")}
@@ -1140,6 +1169,7 @@ function afficherDossierPret(id, r) {
     <div id="zone-regenerer"></div>
     <div id="zone-destinataire"></div>
     <div id="zone-affinement"></div>`);
+  brancherLecture(id);
   $('#btn-envoyee-pret').onclick = () => demanderCanal(id);
   const regenerer = $('#btn-regenerer');
   if (regenerer) regenerer.onclick = () => preparerCandidature(id, regenerer, { regenerer: true });

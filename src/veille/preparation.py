@@ -255,7 +255,9 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     `destinataire` est celui de la base, que « Modifier le destinataire » préremplit ;
     `destinataire_lettre`, celui que porte la lettre, d'après la note que chaque génération
     complète laisse dans le dossier, ou None sans note (un dossier d'avant le lot 2, une
-    génération en échec). Quand les deux diffèrent, un dernier avertissement le dit."""
+    génération en échec). Quand les deux diffèrent, un dernier avertissement le dit.
+    `destinataire_en_rouge` dit si le PDF montre un marqueur de destinataire, et `lettre`, si le
+    dossier a une lettre à lire."""
     repertoire = dossier.chemin_du_dossier(offre)
     if repertoire is None or not repertoire.is_dir():
         return None
@@ -299,13 +301,15 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
         "archive": archive,
         "destinataire": enregistre,
         "destinataire_lettre": note,
+        "destinataire_en_rouge": dossier.destinataire_en_rouge(repertoire),
+        "lettre": dossier.lire_lettre(repertoire) is not None,
         "avertissements": avertissements,
     }
 
 
 def _manques_du_paquet(repertoire: Path, pieces: list[dict[str, str]]) -> list[str]:
     """Ce qui manque au paquet d'envoi : tout, sinon le CV, la lettre, ou ce que la lettre laisse
-    à compléter. Les phrases de `dossier` sont celles de la génération."""
+    à compléter, et si elle n'est encore que le squelette. Les phrases de `dossier` sont celles de la génération."""
     if not pieces:
         return [dossier.AVERTISSEMENT_PAQUET_VIDE]
     manques = []
@@ -319,6 +323,9 @@ def _manques_du_paquet(repertoire: Path, pieces: list[dict[str, str]]) -> list[s
     nom_lettre = f"{rendu.prefixe()}-Lettre-de-motivation.pdf"
     if not any(piece["nom"] == nom_lettre for piece in pieces):
         return [*manques, AUCUNE_LETTRE]
+    squelette = dossier.avertissement_squelette(repertoire)
+    if squelette:
+        manques.append(squelette)
     restants = dossier.marqueurs_restants(repertoire)
     if restants:
         manques.append(dossier.avertissement_marqueurs(restants))
