@@ -972,7 +972,7 @@ def test_les_marqueurs_hors_segment_restent_signales():
 
     t, manquants = dossier._remplir(PHRASE, {"reference": "R-1"})
     assert manquants == ["titre", "source_lisible"]
-    assert "[[titre - À COMPLÉTER]]" in t
+    assert "[[intitulé du poste - À COMPLÉTER]]" in t
 
 
 # --------------------------------------------------------------------------

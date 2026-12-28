@@ -233,8 +233,10 @@ de ton gabarit que la console retouche, dans la lettre et dans la relance.
 Un marqueur inconnu ou vide **reste visible** dans le fichier généré :
 
 ```
-[[nom_du_marqueur - A COMPLETER]]
+[[civilité du contact - À COMPLÉTER]]
 ```
+
+Il porte le nom de ce qui manque ; un marqueur inconnu garde le nom que ton gabarit écrit.
 
 C'est délibéré. Une case vide se voit à la relecture ; une valeur inventée,
 non.
@@ -263,7 +265,8 @@ Les délais par défaut sont dans `src/veille/suivi.py`.
 
 « Mot de relance », dans la fiche d'une offre envoyée, remplit ton gabarit
 (`relance.md`, ou `relance_en.md` pour une annonce en anglais). La console n'envoie
-rien : tu relis, tu copies, tu envoies.
+rien : tu relis, tu copies, tu envoies. Chaque passage à compléter a son bouton au-dessus
+du texte, comme dans « Modifier la lettre » : tu le touches, puis tu tapes par-dessus.
 
 Quand la langue de l'annonce n'est pas reconnue, ou n'est ni le français ni
 l'anglais, l'écran propose « Français » et « Anglais », puis rédige depuis le gabarit
@@ -494,7 +497,7 @@ ne fabrique rien à partir de rien.
 Rendu par WeasyPrint, installé **dans le venv du projet** — aucun paquet
 système, la règle d'isolation tient. Les marqueurs non remplis sont
 **surlignés en rouge** dans le PDF : impossible d'envoyer un
-`[[contact - A COMPLETER]]` sans le voir.
+`[[nom du contact - À COMPLÉTER]]` sans le voir.
 
 ### La phrase du CV
 

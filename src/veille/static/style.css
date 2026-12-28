@@ -99,6 +99,7 @@ button:disabled{opacity:.5;cursor:default}
 .actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}
 .actions button{padding:7px 11px;font-size:.86rem}
 .choix-langue{margin-bottom:12px}
+#marqueurs-relance:not(:empty) { margin-bottom: 12px; }
 .choix-langue button{min-height:44px}
 
 details.explication{margin-top:9px}
