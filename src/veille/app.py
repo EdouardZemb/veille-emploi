@@ -956,6 +956,18 @@ def api_ouvrir_lettre(offre_id: int):
     return _lire_la_lettre(lambda: retouche.ouvrir(offre_id))
 
 
+class DemandeDestinataire(BaseModel):
+    paragraphes: list[str]
+    ancien: dict[str, str]
+
+
+@app.post("/api/offres/{offre_id}/lettre/destinataire", dependencies=[Depends(auth.exiger_session)])
+def api_poser_destinataire(offre_id: int, demande: DemandeDestinataire):
+    """Le texte de l'éditeur avec le destinataire enregistré (`retouche.poser_destinataire`)."""
+    return _lire_la_lettre(
+        lambda: retouche.poser_destinataire(offre_id, demande.paragraphes, demande.ancien))
+
+
 @app.get("/api/offres/{offre_id}/lettre/versions", dependencies=[Depends(auth.exiger_session)])
 def api_versions_lettre(offre_id: int):
     """Les versions d'avant de la lettre (`retouche.versions`)."""

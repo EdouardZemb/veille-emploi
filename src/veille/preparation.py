@@ -54,7 +54,7 @@ CHAMPS_DESTINATAIRE = dossier.CHAMPS_DESTINATAIRE
 # régénérer, ou une régénération a échoué. Le geste nommé est celui de « Dossier prêt ».
 ECART_DESTINATAIRE = (
     "Un autre destinataire est enregistré, que la lettre n'a pas encore. Pour l'y mettre, touche "
-    "« Modifier le destinataire », puis « Enregistrer et régénérer »."
+    "« Modifier le destinataire »."
 )
 
 # La dernière génération n'est pas allée au bout : la lettre peut être neuve, et le zip l'ancien.

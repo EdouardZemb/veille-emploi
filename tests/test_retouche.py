@@ -421,3 +421,46 @@ def test_une_lettre_changee_entre_temps_ne_se_remplace_pas_sans_le_dire(pdf, cli
     assert client.post(route, json={"texte": RETOUCHEE, "depart": depart}).status_code == 200
     assert _sur_le_disque(repertoire) == RETOUCHEE
     assert retouche.versions(offre_id)[0]["paragraphes"] == ["Une autre lettre."]
+
+
+ANCIEN = {"contact_nom": "Marie Durand", "contact_civilite": "Madame Durand",
+          "adresse_entreprise": "9 rue Inventée\nBâle", "reference_annonce": ""}
+NOUVEAU = {"contact_nom": "Anne Petit", "contact_civilite": "Madame Petit",
+           "adresse_entreprise": "1 rue Fictive\nColmar", "reference_annonce": "R-2"}
+
+
+@pytest.mark.parametrize("avant, apres", [
+    ("auprès de Marie Durand, de l'équipe", "auprès d'Anne Petit, de l'équipe"),
+    ("Madame Durand,", "Madame Petit,"),
+    ("9 rue Inventée\nBâle", "1 rue Fictive\nColmar"),
+    ("de [[nom du contact - À COMPLÉTER]]", "d'Anne Petit"),
+    ("de [[contact - A COMPLETER]]", "d'Anne Petit"),
+    ("Réf. [[référence de l'annonce - À COMPLÉTER]]", "Réf. R-2"),
+    ("Durandal, [[ta ville]]", "Durandal, [[ta ville]]"),
+])
+def test_le_destinataire_se_met_dans_le_texte_sans_toucher_au_reste(avant, apres):
+    offre_id, repertoire = _offre()
+    db.maj_champs(offre_id, **NOUVEAU)
+    r = retouche.poser_destinataire(offre_id, ["Mon texte.", avant], ANCIEN)
+    assert r == {"paragraphes": ["Mon texte.", apres], "pose": avant != apres}
+    assert _sur_le_disque(repertoire) == LETTRE
+
+
+def test_un_destinataire_change_ou_vide_defait_l_accord_d_avant():
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **(ANCIEN | {"contact_civilite": ""}))
+    r = retouche.poser_destinataire(offre_id, ["La part d'Anne Petit", "Madame Petit, réf. R-2"], NOUVEAU)
+    # Le champ vidé redevient un passage à compléter ; la référence n'en a pas.
+    assert r["paragraphes"] == ["La part de Marie Durand",
+                                "[[civilité du contact - À COMPLÉTER]], réf. R-2"]
+
+
+def test_la_route_du_destinataire(client):
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **NOUVEAU)
+    corps = {"paragraphes": ["Madame Durand,"], "ancien": ANCIEN}
+    route = f"/api/offres/{offre_id}/lettre/destinataire"
+    assert client.post(route, json=corps).json() == {"paragraphes": ["Madame Petit,"], "pose": True}
+    assert client.post("/api/offres/999/lettre/destinataire", json=corps).status_code == 404
+    client.cookies.clear()
+    assert client.post(route, json=corps).status_code == 401

@@ -59,7 +59,7 @@ DESTINATAIRE_VIDE = {
 # L'avertissement de « Dossier prêt » quand la base porte un autre destinataire que la lettre.
 ECART = (
     "Un autre destinataire est enregistré, que la lettre n'a pas encore. Pour l'y mettre, touche "
-    "« Modifier le destinataire », puis « Enregistrer et régénérer »."
+    "« Modifier le destinataire »."
 )
 
 # Écrite en entier, comme les autres phrases de l'écran : un mot changé se voit ici.
@@ -1234,7 +1234,7 @@ def test_les_marqueurs_restes_dans_la_lettre_se_comptent():
     """Comme le PDF : un marqueur d'un commentaire ne se montre pas, il ne compte pas."""
     texte = "<!-- [[notice]] -->\nBonjour [[nom]],\n\nÀ [[ville]], une lettre inventée."
     assert _avertissements(COMPLET, texte) == [
-        "2 marqueur(s) encore à compléter dans la lettre : ils sont surlignés en rouge dans le PDF."
+        "2 passages à compléter dans la lettre, surlignés en rouge dans le PDF."
     ]
 
 
@@ -1242,7 +1242,7 @@ def test_un_dossier_inacheve_se_dit_en_premier():
     assert _avertissements(COMPLET, inacheve=True) == [INACHEVE]
     assert _avertissements([LETTRE_PDF], "[[nom]]", inacheve=True) == [
         INACHEVE, AUCUN_CV,
-        "1 marqueur(s) encore à compléter dans la lettre : ils sont surlignés en rouge dans le PDF.",
+        "1 passage à compléter dans la lettre, surligné en rouge dans le PDF.",
     ]
 
 

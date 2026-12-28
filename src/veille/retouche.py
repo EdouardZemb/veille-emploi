@@ -18,11 +18,12 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import db, dossier, etats, lettre, preparation, rendu
+from . import accord, db, dossier, etats, lettre, preparation, rendu
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,59 @@ def ouvrir(offre_id: int) -> dict[str, Any]:
     base = _repertoire(offre)
     return {"paragraphes": _montres(base), "empreinte": _empreinte(base),
             "retouchee": lettre.est_retouchee(base)}
+
+
+# Les marqueurs que remplit chaque champ du destinataire.
+MARQUEURS = {
+    "contact_nom": "contact", "contact_civilite": "contact_civilite",
+    "adresse_entreprise": "adresse_entreprise", "reference_annonce": "reference",
+}
+
+
+def poser_destinataire(offre_id: int, paragraphes: list[str],
+                       ancien: Mapping[str, str]) -> dict[str, Any]:
+    """Les paragraphes de l'éditeur, avec le destinataire enregistré à la place des marqueurs et de
+    l'`ancien`. N'écrit rien : un nom peut se lire ailleurs dans la lettre, donc il relit, puis
+    enregistre. `pose` dit si quelque chose a changé."""
+    offre = db.lire_offre(offre_id)
+    if offre is None:
+        raise preparation.OffreInconnue
+    _repertoire(offre)
+    valeurs = {marqueur: (offre.get(champ) or "").strip() for champ, marqueur in MARQUEURS.items()}
+    anciennes = {marqueur: (ancien.get(champ) or "").strip() for champ, marqueur in MARQUEURS.items()}
+    poses = [_poser(p, valeurs, anciennes) for p in paragraphes]
+    return {"paragraphes": poses, "pose": poses != paragraphes}
+
+
+def _poser(texte: str, valeurs: dict[str, str], anciennes: dict[str, str]) -> str:
+    # Du plus long au plus court : « Madame Durand » se remplace avant « Durand ».
+    motifs = []
+    for cle, valeur in sorted(anciennes.items(), key=lambda c: -len(c[1])):
+        # Une référence vidée n'a pas de marqueur à laisser à sa place.
+        if valeur and valeur != valeurs[cle] and (valeurs[cle] or cle != "reference"):
+            lignes = r"\s*\n\s*".join(re.escape(ligne.strip()) for ligne in valeur.splitlines())
+            motifs.append((cle, rf"(?<!\w){lignes}(?!\w)"))
+    for cle, valeur in valeurs.items():
+        if valeur:
+            noms = "|".join(re.escape(nom) for nom in (accord.LIBELLES[cle], cle))
+            motifs.append((cle, rf"\[\[\s*(?:{noms})\s*(?:-[^\]]*)?\]\]"))
+    if not motifs:
+        return texte
+    # Le tout en une passe : une valeur posée n'est jamais relue. « d' » redevient « de » devant ce
+    # qui change, et l'accord se refait comme à la génération.
+    unis = re.compile(r"(?:\b(?P<de>[dD])['’])?(?:"
+                      + "|".join(f"(?P<m{i}>{motif})" for i, (_, motif) in enumerate(motifs)) + ")")
+
+    def remplacer(m: re.Match) -> str:
+        cle = next(cle for i, (cle, _) in enumerate(motifs) if m[f"m{i}"] is not None)
+        avant = f"{m['de']}e " if m["de"] else ""
+        marque = f"{avant}{{{{{cle}}}}}"
+        return (accord.accorder(marque, valeurs)
+                .replace(f"{{{{{cle}}}}}", valeurs[cle] or accord.a_completer(cle)))
+
+    # « de » écrit en entier devant un marqueur : à élider si la valeur le demande.
+    elidable = re.compile(r"(?<![\w'’-])([dD])e[ \t]+(?=" + "|".join(m for _, m in motifs) + ")")
+    return unis.sub(remplacer, elidable.sub(r"\1'", texte))
 
 
 # Ce que l'écran dit de chaque étiquette de l'historique ; une autre se montre sans précision.

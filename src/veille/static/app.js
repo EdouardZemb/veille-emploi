@@ -1816,6 +1816,13 @@ function afficherDossierPret(id, r) {
   };
   $('#btn-destinataire-pret').onclick = ev => {
     ev.currentTarget.hidden = true;
+    // Une lettre reprise de sa main ne se régénère pas pour un nom : il s'y met, et il relit.
+    if (d.retouchee || enAttente) {
+      $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et le mettre dans la lettre',
+        'Tes retouches restent : tu relis la lettre avant de l\'enregistrer.');
+      brancherDestinataire(id, bouton => gesteNeuf(bouton, () => poserDestinataire(id, montre)));
+      return;
+    }
     $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et régénérer',
       remplace);
     brancherDestinataire(id, bouton => preparerCandidature(id, bouton, { regenerer: true }));
@@ -1878,17 +1885,40 @@ async function ouvrirEditeur(id, brouillon = lireBrouillon(id)) {
     brouillon.depart === enregistree.empreinte ? BROUILLON_REPRIS : LETTRE_CHANGEE, brouillon.avant);
 }
 
+const DESTINATAIRE_POSE = 'Le destinataire est mis dans la lettre. Relis-la, puis enregistre.';
+const DESTINATAIRE_SANS_PLACE = "La lettre n'a pas de place pour ce destinataire : écris-le où tu veux, puis enregistre.";
+
+// `ancien` est le destinataire que la lettre portait. Rien ne s'écrit : l'éditeur s'ouvre sur le
+// texte proposé, gardé comme une retouche qui attend.
+async function poserDestinataire(id, ancien) {
+  const brouillon = lireBrouillon(id);
+  const enregistree = await api(`/api/offres/${Number(id)}/lettre`);
+  const depart = brouillon ? brouillon.depart : enregistree.empreinte;
+  const r = await api(`/api/offres/${Number(id)}/lettre/destinataire`, {
+    method: 'POST',
+    body: JSON.stringify({
+      paragraphes: brouillon ? brouillon.paragraphes : enregistree.paragraphes, ancien,
+    }),
+  });
+  if (r.pose) garderBrouillon(id, depart, r.paragraphes, brouillon?.avant || null);
+  const change = depart !== enregistree.empreinte ? ` ${LETTRE_CHANGEE}` : '';
+  afficherEditeur(id, enregistree, r.paragraphes,
+    (r.pose ? DESTINATAIRE_POSE : DESTINATAIRE_SANS_PLACE) + change, brouillon?.avant || null);
+}
+
 // `enregistree` est la lettre du dossier, telle que la route la rend. `avis`, quand le texte montré
 // n'est pas la lettre enregistrée : il dit d'où il vient. `avant` est le texte pas enregistré que
 // celui-ci a remplacé : il reste à un bouton, jusqu'à l'enregistrement.
 function afficherEditeur(id, enregistree, paragraphes, avis, avant = null) {
+  // « Lettre enregistrée. », encore là si on revient aussitôt, couvrirait la barre du bas.
+  $$('#messages .message:not(.erreur):not(.action)').forEach(m => m.remove());
   // Une lettre vide garde une zone où écrire.
   const textes = paragraphes.length ? paragraphes : [''];
   montrerEtape(`<h2>Modifier la lettre</h2>
     ${avis ? `<p class="avert">${echapper(avis)}</p>
       <div class="actions ligne-actions"><button class="discret" id="btn-oublier-brouillon">Repartir de la lettre enregistrée</button></div>` : ''}
     ${avant ? `<p class="resume">Le texte que tu n'avais pas enregistré est gardé à part, jusqu'à ce que tu enregistres.</p>
-      <div class="actions ligne-actions"><button class="discret" id="btn-texte-avant">Retrouver mon texte</button></div>` : ''}
+      <div class="actions ligne-actions texte-avant"><button class="discret" id="btn-texte-avant">Retrouver mon texte</button></div>` : ''}
     <div class="paragraphes-lettre"></div>
     <p class="menu">« Enregistrer » refait aussi le PDF et le zip. Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.
       Entre deux paires d'étoiles, **comme ici**, le texte est en gras.</p>
