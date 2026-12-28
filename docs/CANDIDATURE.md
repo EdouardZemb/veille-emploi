@@ -380,6 +380,15 @@ chaque ouverture, pas seulement au passage qui génère :
 - la lettre porte encore des marqueurs à compléter, et combien ;
 - deux pièces partent sous le même nom.
 
+Sans CV, sans lettre, ou avec une lettre qui n'est que le squelette, l'écran
+s'intitule « Dossier incomplet ». « À faire », « Candidatures » et la fiche
+disent la même chose. L'envoi reste possible.
+
+Quand il n'y a pas de lettre parce que la langue de l'annonce n'est pas
+reconnue, ou n'est pas servie, l'écran propose « Français » et « Anglais » : la
+langue choisie reste sur l'offre, et le dossier se refait dans cette langue.
+« Régénérer le dossier » propose ensuite l'autre, pour corriger une erreur.
+
 Un paquet d'envoi absent ou illisible (un dossier ancien, un zip tronqué) ne
 donne aucune pièce. L'écran le dit, et « Régénérer le dossier » prend la place
 de « Tout en un zip ».
@@ -401,7 +410,8 @@ porte ; sans destinataire enregistré, il le dit, sans rien affirmer de la
 lettre.
 
 Sur la fiche d'une offre « Je postule » qui a déjà son dossier,
-« Dossier prêt › » ouvre cet écran sans rien générer.
+« Dossier prêt › » (ou « Dossier incomplet › ») ouvre cet écran sans rien
+générer.
 
 ### Deux paquets, et c'est le point important
 
@@ -429,12 +439,15 @@ console n'y ajoute rien.
 
 - Une ligne vide commence un nouveau paragraphe ; un paragraphe vidé disparaît.
 - Sous le paragraphe touché : « Monter », « Descendre », « Ajouter », « Enlever ».
-- Chaque passage encore à compléter a son bouton : touche-le, il se sélectionne
-  dans la lettre, et tu tapes par-dessus.
-- « Enregistrer et refaire le PDF » écrit la lettre, puis refait le PDF, le zip
-  d'envoi et le dossier complet, et revient à « Dossier prêt ».
+  « Remettre » rend un paragraphe enlevé.
+- « À compléter », en bas de l'écran, sélectionne le passage suivant :
+  tu tapes par-dessus, puis tu touches de nouveau. Il dit combien il en reste.
+- Un paragraphe tout en gras, comme l'objet, se montre en gras, sans ses étoiles.
+- « Enregistrer » écrit la lettre, puis refait le PDF, le zip d'envoi et le
+  dossier complet, et revient à « Dossier prêt ».
 - Un texte pas encore enregistré se garde sur l'appareil : fermer l'écran ou
   l'application ne le perd pas, et l'éditeur le reprend, en le disant.
+  « Dossier prêt » avertit que le PDF et le zip ne l'ont pas encore.
 - Si la lettre du dossier a changé pendant que tu écrivais, « Enregistrer » ne la
   remplace pas d'emblée : l'éditeur le dit et garde ton texte. Enregistre de
   nouveau pour garder le tien, ou repars de la lettre enregistrée.
@@ -442,9 +455,10 @@ console n'y ajoute rien.
 La lettre remplacée reste dans l'historique du dossier, notes du gabarit
 comprises. « Versions d'avant », au bas de l'éditeur, les montre, la plus
 récente d'abord. « Reprendre cette version » la met dans l'éditeur, et rien ne
-s'écrit avant « Enregistrer », qui en fait une version de plus. Si le PDF ne peut
-pas être refait, ton texte est gardé, et « Dossier prêt » le dit jusqu'à ce qu'il
-le soit : enregistre de nouveau.
+s'écrit avant « Enregistrer », qui en fait une version de plus. Si tu avais un
+texte pas enregistré, il est gardé à part jusque-là : « Retrouver mon texte » le
+rend. Si le PDF ne peut pas être refait, ton texte est gardé, et « Dossier prêt »
+le dit jusqu'à ce qu'il le soit : enregistre de nouveau.
 
 Rien de ce que dit le texte n'empêche d'enregistrer. « Dossier prêt » avertit
 d'une lettre vide, d'une affirmation que ta configuration interdit

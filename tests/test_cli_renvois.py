@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import argparse
 
+import pytest
+
 from veille import cli, db, notifications, verification
 
 
@@ -49,3 +51,18 @@ def test_tester_notification_dit_ou_naissent_les_cles_et_ou_s_abonner(monkeypatc
     assert "Plus › Réglages, « Activer les notifications »" in sortie
     assert "lance `veille init`" not in sortie
     assert "tailnet" not in sortie
+
+
+@pytest.mark.parametrize("resultat, signale", [
+    ("ÉCHEC TOTAL : 2 offre(s) non signalée(s)", True),
+    ("ECHEC TOTAL : 2 offre(s) non signalee(s)", True),
+    ("échec : délai dépassé", True),
+    ("12 lues, 0 échec", False),
+])
+def test_l_etat_signale_un_echec_avec_ou_sans_accent(capsys, resultat, signale):
+    """Les bases gardent des résultats écrits avant les accents."""
+    db.initialiser()
+    db.marquer_etat_collecte("source-inventee", resultat=resultat)
+    assert cli.cmd_etat(argparse.Namespace()) == 0
+    (ligne,) = [x for x in capsys.readouterr().out.splitlines() if "source-inventee" in x]
+    assert ("À REGARDER" in ligne) is signale

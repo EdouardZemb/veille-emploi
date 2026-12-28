@@ -202,7 +202,7 @@ def test_un_envoi_lent_ne_part_qu_une_fois_et_laisse_la_fiche_ouverte_depuis(tel
     fiche = _fiche(telephone, autre)
     assert len(retenues) == 1
     retenues[0].continue_()
-    expect(telephone.locator(".message", has_text="Statut mis à jour")).to_be_visible()
+    expect(telephone.locator(".message", has_text="Notée comme envoyée")).to_be_visible()
     expect(fiche).to_be_visible()
 
 

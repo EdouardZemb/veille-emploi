@@ -251,8 +251,11 @@ details.plus-tard > .liste{margin-top:6px}
 .etape .paragraphes-lettre textarea{display:block;min-height:44px;margin:0 0 8px;font-size:1rem;line-height:1.45;resize:none;overflow:hidden}
 .outils-paragraphe{margin:0 0 14px}
 .version-lettre{white-space:pre-wrap;margin:0 0 8px}
-/* Enregistrer reste sous le pouce, où qu'on soit dans la lettre. */
-.barre-lettre{position:sticky;bottom:0;background:var(--fond2);padding:8px 0;z-index:1}
+/* Le passage suivant et Enregistrer restent sous le pouce, où qu'on soit dans la lettre. La barre
+   descend sur les 20 px de marge de la fenêtre, où le texte paraîtrait sinon sous elle. */
+.barre-lettre{position:sticky;bottom:-20px;margin-inline:-4px;background:var(--fond2);padding:8px 4px 20px;z-index:1}
+.etape .barre-lettre button{flex:1 1 0;width:auto}
+.paragraphes-lettre textarea[data-gras]{font-weight:700}
 
 /* ---------- pilotage ---------- */
 .bloc{background:var(--fond2);border:1px solid var(--trait);border-radius:var(--rayon);padding:14px 16px;margin-bottom:12px}
@@ -304,6 +307,9 @@ dialog{
 }
 dialog::backdrop{background:rgba(0,0,0,.66)}
 dialog h2{margin-top:0}
+/* Au bas de la fiche, la place du message d'un geste (`#messages`) : il ne couvre pas « Fermer ».
+   Toujours là : une place qui viendrait avec le message ferait bouger les boutons. */
+dialog:has(.fiche){padding-bottom:84px}
 dialog textarea{
   width:100%;min-height:90px;background:var(--fond3);color:var(--texte);
   border:1px solid var(--trait);border-radius:var(--rayon);padding:9px;resize:vertical;
@@ -312,6 +318,8 @@ dialog textarea{
 .fichiers li{padding:4px 0}
 .fichiers a{color:var(--accent)}
 .avert{background:rgba(240,180,41,.12);border-left:3px solid var(--moyen);padding:9px 12px;border-radius:6px;margin:9px 0;font-size:.88rem}
+.avis-brouillon p{margin:0 0 7px}
+.texte-enregistre{white-space:pre-line}
 .avert.grave{background:rgba(239,100,97,.14);border-left-color:var(--mauvais);color:var(--texte)}
 /* Le bandeau de la console qui sert l'exemple par oubli : sous les onglets, sur toute la largeur. */
 .avert.bandeau{margin:0;border-radius:0;padding:10px 16px}
@@ -323,9 +331,13 @@ dialog textarea{
 dialog textarea#texte-annonce{min-height:150px;font-family:inherit}
 
 /* ---------- messages ---------- */
-#messages{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:60;display:flex;flex-direction:column;gap:8px}
+/* Sans largeur, `left:50%` ne laisserait aux messages que la moitié de l'écran. */
+#messages{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:60;display:flex;flex-direction:column;gap:8px;
+  width:max-content;max-width:calc(100vw - 28px)}
 .message{background:var(--fond3);border:1px solid var(--trait);border-radius:var(--rayon);padding:10px 16px;box-shadow:0 8px 28px rgba(0,0,0,.45);
   transition-property:opacity,translate;transition-duration:200ms;transition-timing-function:ease-out}
+.message.action{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:6px}
+.message.action button{min-height:44px;flex-shrink:0}
 .message.erreur{border-color:var(--mauvais);color:var(--mauvais)}
 /* Le message monte de 8 px en paraissant, et s'efface plus vite qu'il n'est venu :
    `message()` (app.js) pose `sortie`, puis le retire. */

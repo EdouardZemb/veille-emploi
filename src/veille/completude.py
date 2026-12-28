@@ -115,13 +115,13 @@ def evaluer(offre: dict[str, Any]) -> Bilan:
     # elle, une lettre ne peut qu'etre generique.
     if offre.get("donnees_partielles") or len(description) < 400:
         manques.append(Manque(
-            "Description complete de l'annonce", 35,
+            "Description complète de l'annonce", 35,
             "Ouvre l'annonce, copie tout son texte et colle-le dans la console : "
             "c'est le geste qui rapporte le plus.",
         ))
     else:
         score += 35
-        acquis.append(f"description complete ({len(description)} caracteres)")
+        acquis.append(f"description complète ({len(description)} caractères)")
 
     # --- Le salaire ------------------------------------------------------
     if offre.get("salaire_min") or offre.get("salaire_max"):
@@ -131,31 +131,31 @@ def evaluer(offre: dict[str, Any]) -> Bilan:
         manques.append(Manque(
             "Fourchette de salaire", 12,
             "Cherche la fourchette sur la page d'origine ou sur Glassdoor : sans "
-            "elle tu negocieras a l'aveugle, et tu ne sauras pas si l'offre passe "
+            "elle tu négocieras à l'aveugle, et tu ne sauras pas si l'offre passe "
             "ton plancher.",
         ))
 
     # --- Le lieu ---------------------------------------------------------
     if _lieu_precis(offre, criteres):
         score += 10
-        acquis.append("lieu precis")
+        acquis.append("lieu précis")
     else:
         manques.append(Manque(
             "Ville exacte du poste", 10,
-            "L'annonce ne donne qu'une region ou rien. Demande la ville au "
-            "premier contact : elle decide si le poste est tenable au quotidien.",
+            "L'annonce ne donne qu'une région ou rien. Demande la ville au "
+            "premier contact : elle décide si le poste est tenable au quotidien.",
         ))
 
     # --- L'employeur -----------------------------------------------------
     employeur = (offre.get("employeur") or "").strip()
     if employeur:
         score += 10
-        acquis.append(f"employeur identifie ({employeur})")
+        acquis.append(f"employeur identifié ({employeur})")
     else:
         manques.append(Manque(
             "Nom de l'employeur", 10,
             "L'annonce est anonyme ou passe par un cabinet. Sans le nom, impossible "
-            "d'ecrire une lettre qui parle d'eux — cherche l'annonce sur le site du "
+            "d'écrire une lettre qui parle d'eux — cherche l'annonce sur le site du "
             "recruteur, ou demande-le.",
         ))
 
@@ -166,12 +166,12 @@ def evaluer(offre: dict[str, Any]) -> Bilan:
                        + geo.get("presence_totale_motifs", []))
     if offre.get("zone") or any(contient(texte, m) for m in motifs_presence):
         score += 8
-        acquis.append("regime de presence connu")
+        acquis.append("régime de présence connu")
     else:
         manques.append(Manque(
-            "Teletravail ou presence sur site", 8,
-            "Rien dans l'annonce ne le dit. A poser au premier echange : c'est le "
-            "critere qui decide le plus souvent.",
+            "Télétravail ou présence sur site", 8,
+            "Rien dans l'annonce ne le dit. À poser au premier échange : c'est le "
+            "critère qui décide le plus souvent.",
         ))
 
     # --- La langue exigee ------------------------------------------------
@@ -187,8 +187,8 @@ def evaluer(offre: dict[str, Any]) -> Bilan:
     else:
         manques.append(Manque(
             "Niveau de langue attendu", 5,
-            "L'annonce n'en parle pas. Sur le bassin balois c'est determinant : "
-            "verifie sur la page d'origine avant d'investir du temps.",
+            "L'annonce n'en parle pas. Sur le bassin bâlois c'est déterminant : "
+            "vérifie sur la page d'origine avant d'investir du temps.",
         ))
 
     # --- La source -------------------------------------------------------
@@ -199,8 +199,8 @@ def evaluer(offre: dict[str, Any]) -> Bilan:
     else:
         manques.append(Manque(
             "Source primaire de l'annonce", 10,
-            "Tu n'as que la version agregee. Cherche l'annonce sur le site carriere "
-            "de l'employeur : elle est souvent plus complete, et donne le process "
+            "Tu n'as que la version agrégée. Cherche l'annonce sur le site carrière "
+            "de l'employeur : elle est souvent plus complète, et donne le process "
             "de recrutement.",
         ))
 
@@ -218,11 +218,11 @@ def evaluer(offre: dict[str, Any]) -> Bilan:
     # --- Un interlocuteur ------------------------------------------------
     if _CONTACT.search(description):
         score += 5
-        acquis.append("interlocuteur nomme")
+        acquis.append("interlocuteur nommé")
     else:
         manques.append(Manque(
             "Nom d'un interlocuteur", 5,
-            "Cherche le recruteur sur LinkedIn a la main. Une lettre adressee a "
+            "Cherche le recruteur sur LinkedIn à la main. Une lettre adressée à "
             "quelqu'un passe mieux qu'un « Madame, Monsieur ».",
         ))
 

@@ -7,12 +7,12 @@ tes **documents** et ajuster tes **réglages**. Elle a trois onglets.
 | Onglet | Ce qu'on y fait |
 |--------|-----------------|
 | **À faire** | ce qui attend un geste, puis les offres à décider |
-| **Candidatures** | trois groupes : *Je postule* (« dossier prêt » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
+| **Candidatures** | trois groupes : *Je postule* (« dossier prêt », « dossier incomplet » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
 | **Plus** | six lignes : *Chercher une offre*, *Toutes les offres*, *Mes critères*, *Bilan*, *Documents* et *Réglages* (notifications, appareils connectés, seuil de notification, fréquence de collecte, état des sources) |
 
 « À faire » montre d'abord « À finir » : un entretien à venir, une relance due
 ou un contact à reprendre, un entretien sans nouvelles, un dossier prêt à
-envoyer, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
+envoyer, un dossier incomplet, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
 du seuil, dix d'abord, puis dix de plus à chaque « Voir la suite », avec des liens vers les autres et vers celles sous le seuil. Puis
 « Plus tard », replié. Une offre remise à plus tard revient sept jours après,
 en tête d'« À voir » et quel que soit son score ; « Changer la date » choisit un
@@ -25,6 +25,16 @@ toucher, ou « N'est plus en ligne »). Toucher une notification ouvre
 « À faire » ; celle d'une seule offre y ouvre aussi sa fiche, après la
 connexion s'il le faut.
 
+Après un changement d'état (« Plus tard », « Non », « Je l'ai envoyée », une
+réponse), le message propose « Annuler » pendant huit secondes : l'offre retrouve
+son état d'avant, motif et dates compris. Seul le dernier geste s'annule ainsi.
+
+Une note ou un texte d'annonce pas encore enregistré se garde sur l'appareil :
+il revient dans son champ après un retour, une fenêtre fermée ou une session
+expirée. Si la note a changé entre-temps sur un autre appareil, la console la
+montre à côté de ta saisie, avant que tu l'enregistres. L'enregistrer efface le
+brouillon, se déconnecter efface tous les brouillons.
+
 Dans « Plus », *Toutes les offres* montre une ligne par offre (l'intitulé,
 l'employeur, le score, l'état), qui ouvre sa fiche, sous trois filtres
 toujours visibles : la recherche, l'état et la famille. Sans état choisi, elle
@@ -34,9 +44,10 @@ accents, la casse et l'ordre des mots, dans l'intitulé, l'employeur et le lieu.
 « Chercher une offre » l'ouvre, le curseur dans la recherche. *Mes critères*
 porte les offres à classer, « Recalculer tous les scores » et le rappel que
 les critères se changent dans la configuration de l'instance ; la pastille de
-« Plus » compte les offres à classer. Le *Bilan* porte l'entonnoir, les
-tableaux par canal, par famille et par source, les motifs d'écartement, puis
-trois listes repliées : les archivées, les closes et les mises de côté. Une
+« Plus » compte les offres à classer. Le *Bilan* porte l'entonnoir (une
+candidature y compte par son état : revenue « À voir », elle ne compte plus), les
+tableaux par canal, par famille et par source, tes motifs d'écartement
+et, à part, les rejets du score, puis trois listes repliées : les archivées, les closes et les mises de côté. Une
 pastille sur sa ligne compte les archivées nouvelles, et s'éteint quand on
 déplie leur liste. *Réglages* porte les notifications en tête et « Quitter »
 au pied. Le retour d'Android ferme la fenêtre ouverte ; sans fenêtre, il
@@ -61,7 +72,8 @@ d'entrée (`/?filtre=…`) ne vaut qu'au premier chargement, l'adresse redevenan
 Sans réseau, ou quand le serveur ne répond pas, un bandeau le dit sous les
 onglets, avec « Réessayer ». Ce que l'écran montrait y reste ; un écran resté
 vide dit ce qui n'a pas pu se charger. Tout se recharge seul au retour du
-réseau, ou quand l'application revient au premier plan. Une lecture sans
+réseau, ou quand l'application revient au premier plan, la fiche qu'une
+notification n'a pas pu ouvrir comprise. Une lecture sans
 réponse au bout de 20 secondes compte pour une panne. Un geste (« Plus tard »,
 « Je postule ») qui n'est pas parti le dit dans un message, et son bouton
 revient : il se touche de nouveau. Il n'y a aucun cache hors ligne : la console

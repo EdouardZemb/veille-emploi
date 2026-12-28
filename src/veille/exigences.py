@@ -47,54 +47,57 @@ from typing import Any
 
 ATTRIBUTS: dict[str, dict[str, Any]] = {
     "teletravail": {
-        "libelle": "Teletravail",
+        "libelle": "Télétravail",
         "valeurs": ("complet", "hybride", "aucun"),
         "agit_sur_le_score": True,
         "question": "L'annonce engage-t-elle un mode de travail ?",
     },
     "jours_sur_site": {
-        "libelle": "Jours de presence exiges par semaine",
+        "libelle": "Jours de présence exigés par semaine",
         "valeurs": ("0", "1", "2", "3", "4", "5"),
         "agit_sur_le_score": True,
-        "question": "Un nombre de jours de presence est-il exige ?",
+        "question": "Un nombre de jours de présence est-il exigé ?",
     },
     "allemand": {
         "libelle": "Allemand",
         "valeurs": ("aucun", "souhaite", "courant", "natif"),
         "agit_sur_le_score": True,
-        "question": "Quel niveau d'allemand est exige ?",
+        "question": "Quel niveau d'allemand est exigé ?",
     },
     "anglais": {
         "libelle": "Anglais",
         "valeurs": ("aucun", "souhaite", "courant"),
         "agit_sur_le_score": False,
-        "question": "Quel niveau d'anglais est exige ?",
+        "question": "Quel niveau d'anglais est exigé ?",
     },
     "annees_experience": {
-        "libelle": "Annees d'experience demandees",
+        "libelle": "Années d'expérience demandées",
         "valeurs": tuple(str(n) for n in range(0, 21)),
         "agit_sur_le_score": False,
-        "question": "Combien d'annees d'experience sont demandees ?",
+        "question": "Combien d'années d'expérience sont demandées ?",
     },
     "deplacements": {
-        "libelle": "Deplacements",
+        "libelle": "Déplacements",
         "valeurs": ("aucun", "occasionnels", "frequents"),
         "agit_sur_le_score": False,
-        "question": "Des deplacements sont-ils annonces ?",
+        "question": "Des déplacements sont-ils annoncés ?",
     },
     "astreinte": {
         "libelle": "Astreinte ou travail hors horaires",
         "valeurs": ("oui", "non"),
         "agit_sur_le_score": False,
-        "question": "Une astreinte ou du travail de nuit / week-end est-il annonce ?",
+        "question": "Une astreinte ou du travail de nuit / week-end est-il annoncé ?",
     },
     "permis_travail": {
-        "libelle": "Permis de travail suisse exige",
+        "libelle": "Permis de travail suisse exigé",
         "valeurs": ("oui", "non"),
         "agit_sur_le_score": False,
-        "question": "Un permis de travail ou une residence est-il exige ?",
+        "question": "Un permis de travail ou une résidence est-il exigé ?",
     },
 }
+
+# Les valeurs qui se lisent avec un accent : la clé, elle, ne change pas, la base la porte.
+VALEURS_LISIBLES = {"souhaite": "souhaité", "frequents": "fréquents"}
 
 ATTRIBUTS_QUI_AGISSENT = tuple(
     k for k, v in ATTRIBUTS.items() if v["agit_sur_le_score"])
@@ -122,6 +125,7 @@ class Exigence:
     def as_dict(self) -> dict[str, Any]:
         return {"attribut": self.attribut, "valeur": self.valeur,
                 "citation": self.citation, "libelle": self.libelle,
+                "valeur_lisible": VALEURS_LISIBLES.get(self.valeur, self.valeur),
                 "agit_sur_le_score": self.agit_sur_le_score}
 
 
@@ -193,13 +197,13 @@ def filtrer(brut: list[dict[str, Any]], texte: str) -> tuple[list[Exigence], lis
             rejetees.append(f"{attribut} : valeur hors domaine « {valeur[:40]} »")
             continue
         if attribut in vus:
-            rejetees.append(f"{attribut} : propose deux fois")
+            rejetees.append(f"{attribut} : proposé deux fois")
             continue
 
         exacte = _citation_litterale(citation, texte)
         if not exacte:
             rejetees.append(
-                f"{attribut} : la citation n'est pas dans le texte colle")
+                f"{attribut} : la citation n'est pas dans le texte collé")
             continue
         if not (MIN_CITATION <= len(exacte) <= MAX_CITATION):
             rejetees.append(f"{attribut} : citation de longueur invraisemblable")
@@ -282,7 +286,7 @@ def proposer(texte: str) -> Relevé:
 
     etat = disponible()
     if not etat.possible:
-        return Relevé(False, message=etat.raison)
+        return Relevé(False, message=f"Relevé indisponible : {etat.raison}. {etat.remede}")
     if len((texte or "").strip()) < 200:
         return Relevé(False, message="Texte trop court pour un relevé serieux.")
 

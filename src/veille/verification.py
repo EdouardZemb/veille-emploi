@@ -213,7 +213,7 @@ def sonder(url: str, titre: str = "") -> Sonde:
         # est definitivement supprimee. Ce n'est pas une absence constatee,
         # c'est une affirmation — elle se suffit a elle-meme.
         return Sonde("retiree_declaree",
-                     "HTTP 410 Gone — le site declare l'annonce definitivement supprimee")
+                     "HTTP 410 Gone — le site déclare l'annonce définitivement supprimée")
     if code == 404:
         # 404 est MUET sur la cause : route cassee, ressource deplacee, erreur
         # passagere, blocage. On constate, on ne conclut pas seul.
@@ -252,14 +252,14 @@ def sonder(url: str, titre: str = "") -> Sonde:
         chemin = (urlsplit(finale).path or "/").rstrip("/")
         if chemin.lower() in CHEMINS_GENERIQUES:
             return Sonde("indice_retrait",
-                         f"redirigee vers {finale[:70]} — page generique, pas l'annonce",
+                         f"redirigée vers {finale[:70]} — page générique, pas l'annonce",
                          texte=texte)
 
     # 4. Rien d'exploitable : rendu JavaScript, mur d'acces. On ne conclut pas.
     if len(texte) < LONGUEUR_UTILE:
         return Sonde("injoignable",
-                     f"page quasi vide ({len(texte)} caracteres) — rendu JavaScript "
-                     "ou mur d'acces : on ne peut rien en conclure")
+                     f"page quasi vide ({len(texte)} caractères) — rendu JavaScript "
+                     "ou mur d'accès : on ne peut rien en conclure")
 
     # 5. Le titre n'est pas sur la page, ou on n'a pas pu verifier.
     #
@@ -267,11 +267,11 @@ def sonder(url: str, titre: str = "") -> Sonde:
     #    des accusations fausses en serie : titres courts (« QA Lead ») et
     #    pages servies dans une autre langue que celle de l'alerte. Des offres
     #    ainsi accusees, aucune n'etait retiree.
-    raison = ("le titre de l'annonce n'y figure pas — mais la page peut etre "
-              "servie dans une autre langue, ou l'intitule avoir ete reformate : "
+    raison = ("le titre de l'annonce n'y figure pas — mais la page peut être "
+              "servie dans une autre langue, ou l'intitulé avoir été reformaté : "
               "on ne conclut pas"
               if vu is False else
-              "titre trop court pour etre cherche de facon fiable")
+              "titre trop court pour être cherché de façon fiable")
     return Sonde("injoignable", raison, texte=texte)
 
 
@@ -311,7 +311,7 @@ def verifier_offre(offre_id: int, maintenant: datetime | None = None,
         enrichie = False
         if enrichir and o["donnees_partielles"] and sonde.texte:
             rapport = enrichissement.appliquer_texte(
-                offre_id, sonde.texte, f"verification sur {enrichissement._domaine(url)}"
+                offre_id, sonde.texte, f"vérification sur {enrichissement._domaine(url)}"
             )
             enrichie = rapport.ok
         return Decision("vivante", sonde.detail, enrichie=enrichie)
@@ -332,7 +332,7 @@ def verifier_offre(offre_id: int, maintenant: datetime | None = None,
         if credible:
             db.enregistrer_verification(offre_id, "retiree_declaree", sonde.detail,
                                         maintenant, avance=True, reinitialise=False)
-            motif = (f"Retiree — le site declare l'annonce definitivement supprimee "
+            motif = (f"Retirée — le site déclare l'annonce définitivement supprimée "
                      f"(HTTP 410), le {maintenant.strftime('%d/%m/%Y')}")
             if protegee:
                 db.signaler_probablement_retiree(offre_id, motif)
@@ -365,8 +365,8 @@ def verifier_offre(offre_id: int, maintenant: datetime | None = None,
     if apres["echecs_verification"] < seuil:
         return Decision(sonde.verdict, sonde.detail)
 
-    motif = (f"Constatee absente a {apres['echecs_verification']} verifications "
-             f"espacees, la derniere le {maintenant.strftime('%d/%m/%Y')} : {sonde.detail}")
+    motif = (f"Constatée absente à {apres['echecs_verification']} vérifications "
+             f"espacées, la dernière le {maintenant.strftime('%d/%m/%Y')} : {sonde.detail}")
 
     if protegee:
         # Elle fait partie de son historique de candidature. On previent.

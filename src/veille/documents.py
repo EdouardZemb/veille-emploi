@@ -115,9 +115,8 @@ def lister_kit() -> dict[str, Any]:
             "present": False,
             "documents": [],
             "message": (
-                "Aucun kit a cet emplacement. En conteneur, copie-le dans le dossier des "
-                "donnees de l'instance ; sur le poste, renseigne VEILLE_KIT dans le fichier "
-                "que designe VEILLE_ENV — voir la section Réglages."
+                "Ton kit de candidature n'est pas encore sur le serveur. Il se copie dans le "
+                "dossier des données de la console, à l'emplacement ci-dessous."
             ),
         }
 
@@ -158,7 +157,7 @@ def _chemin_contenu(base: Path, nom: str) -> Path:
     racine = base.resolve()
     cible = (racine / nom).resolve()
     if not cible.is_relative_to(racine):
-        raise ValueError("chemin hors du dossier autorise")
+        raise ValueError("chemin hors du dossier autorisé")
     if not cible.is_file():
         raise ValueError("fichier introuvable")
     if cible.suffix.lower() not in EXTENSIONS:

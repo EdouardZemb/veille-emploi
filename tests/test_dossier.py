@@ -1159,8 +1159,8 @@ def test_aucune_lettre_nest_generee_pour_une_annonce_allemande(tmp_path, monkeyp
     chemin, alerte = dossier._choisir_lettre({**ANNONCE_DE, "famille": "", "atouts": []})
     assert chemin is None, "mieux vaut rien qu'une lettre eliminatoire"
     assert "ALLEMAND" in alerte
-    assert "eliminatoire" in alerte
-    assert "a la main" in alerte, "l'avertissement doit dire quoi faire"
+    assert "éliminatoire" in alerte
+    assert "à la main" in alerte, "l'avertissement doit dire quoi faire"
 
 
 def test_aucune_lettre_nest_generee_quand_la_langue_est_indeterminee(tmp_path, monkeypatch):
@@ -1170,7 +1170,7 @@ def test_aucune_lettre_nest_generee_quand_la_langue_est_indeterminee(tmp_path, m
     chemin, alerte = dossier._choisir_lettre(
         {"titre": "x", "description": "<p>1</p>", "famille": "", "atouts": []})
     assert chemin is None
-    assert "INDETERMINEE" in alerte
+    assert "INDÉTERMINÉE" in alerte
     assert "une chance sur trois" in alerte
 
 
