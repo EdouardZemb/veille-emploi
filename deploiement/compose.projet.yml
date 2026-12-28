@@ -9,8 +9,9 @@
 #
 # - Les secrets : les scripts du modèle déchiffrent deploiement/secrets/<env>.env.enc et les
 #   exportent avant d'appeler docker compose (lib.sh, charger_secrets), qui les lit ici. Ils sont
-#   nommés dans secrets/prod.cles. Le staging n'en a aucun (secrets/staging.cles) : ils y sont
-#   vides, d'où `:-`, et la collecte n'y tourne pas.
+#   nommés dans secrets/prod.cles. Le staging n'a aucun de ceux de la collecte (secrets/staging.cles) :
+#   ils y sont vides, d'où `:-`, et la collecte n'y tourne pas.
+# - La clé d'accès à Claude (ADR-0005), propre à chaque environnement. Vide, la lettre assemblée reste.
 # - Les serveurs de Gmail, qui ne sont pas secrets : en clair. Ce sont aussi les valeurs par défaut
 #   du code ; les écrire ici dit où les changer. Le libellé et le mode de la collecte des mails
 #   viennent du sources.yaml de la configuration montée : VEILLE_IMAP_DOSSIER et VEILLE_IMAP_MODE ne sont
@@ -23,6 +24,7 @@ services:
       VEILLE_IMAP_UTILISATEUR: ${VEILLE_IMAP_UTILISATEUR:-}
       VEILLE_IMAP_MOTDEPASSE: ${VEILLE_IMAP_MOTDEPASSE:-}
       VEILLE_MAIL_DESTINATAIRE: ${VEILLE_MAIL_DESTINATAIRE:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       VEILLE_IMAP_HOTE: imap.gmail.com
       VEILLE_IMAP_PORT: "993"
       VEILLE_SMTP_HOTE: smtp.gmail.com

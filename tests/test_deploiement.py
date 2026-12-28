@@ -83,9 +83,10 @@ def test_les_secrets_du_compose_sont_ceux_de_la_prod():
 
 
 def test_le_staging_demarre_sans_les_secrets_de_l_app():
-    """Le staging n'a que `HC_SONDE` : chaque secret lu par `compose.projet.yml`
-    a une valeur par defaut (`${NOM:-}`), sinon compose refuserait de lancer."""
-    assert _cles(DEPLOIEMENT / "secrets" / "staging.cles") == ["HC_SONDE"]
+    """Le staging n'a que `HC_SONDE` et sa cle d'acces a Claude, propre a lui (ADR-0005) : chaque
+    secret lu par `compose.projet.yml` a une valeur par defaut (`${NOM:-}`), sinon compose
+    refuserait de lancer."""
+    assert _cles(DEPLOIEMENT / "secrets" / "staging.cles") == ["HC_SONDE", "ANTHROPIC_API_KEY"]
     for nom, valeur in _environnement_app(DEPLOIEMENT / "compose.projet.yml").items():
         for reference in re.findall(r"\$\{[^}]*\}", valeur or ""):
             assert re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*:-[^}]*\}", reference), (nom, reference)

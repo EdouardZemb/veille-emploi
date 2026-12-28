@@ -56,8 +56,9 @@ dans l'image.
 - « Aucune prose inventée » devient « aucun fait inventé » : un texte écrit par un modèle peut
   partir, relu, si chaque fait vient du CV.
 - La bibliothèque pèse près de 90 Mo en mémoire : elle n'est chargée qu'à la première rédaction.
-- La pose de la clé en prod (`compose.projet.yml`, `prod.cles`) vient dans une PR à part,
-  fusionnée juste avant celle des secrets de l'instance : la CI des données refuse un nom sans valeur.
+- Le staging et la prod ont chacun leur clé (`staging.cles`, `prod.cles`). Le staging porte donc un
+  secret réel, ce que l'ADR-0002 (§ 9) excluait : l'essai demande de vrais appels, et il n'y part que
+  le CV et les offres factices.
 
 ### Difficile à changer
 
