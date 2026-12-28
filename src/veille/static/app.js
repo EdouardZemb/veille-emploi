@@ -876,7 +876,7 @@ function brancherPiedDeLaFile(cible, d) {
 // touchée pendant que les motifs fréquents arrivent.
 function demanderNon(id, titre) {
   $('#fenetre-contenu').innerHTML = `
-    <h2>Pourquoi non ?</h2>
+    <h2 tabindex="-1" autofocus>Pourquoi non ?</h2>
     <p class="titre-panneau">${echapper(titre)}</p>
     <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.
       Toucher un motif déjà donné écarte l'offre.</p>
@@ -885,10 +885,12 @@ function demanderNon(id, titre) {
     <div class="actions">
       <button id="btn-ecarter-non">Écarter</button>
       <button class="discret" id="btn-plus-en-ligne">N'est plus en ligne</button>
-      <button class="discret" id="btn-annuler-non">Annuler</button>
     </div>`;
   const fenetre = $('#fenetre');
   ouvrirFenetre();
+  // Le titre prend le curseur, ouvert depuis la file (`autofocus`) comme depuis la fiche : dans le
+  // champ, il ferait monter le clavier du téléphone alors qu'un motif touché suffit.
+  $('#fenetre-contenu h2').focus();
   // Un seul geste à la fois, quel que soit le bouton : deux touchés de suite écriraient tous les
   // deux. Sa fin ne ferme que ce panneau : un autre a pu prendre sa place entre-temps.
   const panneau = $('#fenetre-contenu .motifs');
@@ -905,7 +907,6 @@ function demanderNon(id, titre) {
   };
   const ecarter = (bouton, motif) => unSeul(bouton, () => changerStatut(id, 'ecartee', motif));
   remplirMotifs(panneau, ecarter);
-  $('#btn-annuler-non').onclick = () => fenetre.close();
   $('#btn-ecarter-non').onclick = ev => {
     const motif = $('#motif-non').value.trim();
     if (!motif) { message('Un motif est nécessaire.', true); return; }

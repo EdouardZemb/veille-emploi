@@ -583,7 +583,7 @@ def test_un_seul_geste_a_la_fois_dans_non(telephone, parcours, deux_gestes):
     fenetre.get_by_role("button", name="motif inventé deux").click()
     fenetre.get_by_role("button", name="N'est plus en ligne").click()
     _attendre(telephone, statuts)
-    fenetre.get_by_role("button", name="Annuler").click()
+    fenetre.get_by_role("button", name="Fermer").click()
     _carte(telephone, seconde).locator('[data-action="non"]').click()
     fenetre.locator("textarea").fill("motif en cours de frappe")
     assert statuts[0].request.post_data_json["motif"] == "motif inventé un"
@@ -595,8 +595,28 @@ def test_un_seul_geste_a_la_fois_dans_non(telephone, parcours, deux_gestes):
     assert (len(statuts), len(constats)) == (1, 0)
 
 
+@pytest.mark.parametrize("depuis_la_fiche", [False, True], ids=["file", "fiche"])
+def test_non_n_ouvre_pas_le_clavier(telephone, parcours, situee, depuis_la_fiche):
+    """Un motif touché suffit : le curseur va au titre, pas au champ. Une seule sortie, « Fermer »."""
+    _ouvrir(telephone, parcours["url"])
+    # Le focus passé par le champ, même un instant, ferait monter le clavier.
+    telephone.evaluate("""() => { window.champs = 0; document.addEventListener('focusin',
+        ev => { if (ev.target.matches('textarea')) window.champs += 1; }, true); }""")
+    zone = _carte(telephone, situee)
+    if depuis_la_fiche:
+        zone.locator('[data-action="fiche"]').click()
+        zone = telephone.locator("#fenetre .fiche")
+    zone.locator('[data-action="non"]').click()
+    fenetre = telephone.locator("#fenetre")
+    expect(fenetre.get_by_role("heading", name="Pourquoi non ?")).to_be_focused()
+    assert telephone.evaluate("window.champs") == 0
+    expect(fenetre.get_by_role("button", name="Annuler")).to_have_count(0)
+    fenetre.get_by_role("button", name="Fermer").click()
+    expect(fenetre).to_be_hidden()
+
+
 def test_non_rouvert_sur_la_meme_offre_n_ecarte_qu_une_fois(telephone, parcours, situee):
-    """« Non », « Annuler », « Non » : les motifs demandés par le premier panneau, arrivés dans le
+    """« Non », « Fermer », « Non » : les motifs demandés par le premier panneau, arrivés dans le
     second, y poseraient le geste du premier, hors du verrou du second."""
     motifs = _retenir(telephone, "**/api/motifs*")
     statuts = _retenir(telephone, "**/statut")
@@ -605,7 +625,7 @@ def test_non_rouvert_sur_la_meme_offre_n_ecarte_qu_une_fois(telephone, parcours,
     fenetre = telephone.locator("#fenetre")
     non.click()
     _attendre(telephone, motifs)
-    fenetre.get_by_role("button", name="Annuler").click()
+    fenetre.get_by_role("button", name="Fermer").click()
     non.click()
     _attendre(telephone, motifs, 2)
     with telephone.expect_response("**/api/motifs*"):
@@ -767,7 +787,7 @@ def test_non_nomme_l_offre_et_ecarte_la_bonne(telephone, parcours, deux_non):
 
 
 def test_le_panneau_non_se_touche_du_doigt(telephone, parcours):
-    """Les motifs fréquents, « Écarter », « N'est plus en ligne », « Annuler » et « Fermer »."""
+    """Les motifs fréquents, « Écarter », « N'est plus en ligne » et « Fermer »."""
     _ouvrir(telephone, parcours["url"])
     _carte(telephone, parcours["temoin"]).locator('[data-action="non"]').click()
     fenetre = telephone.locator("#fenetre")
@@ -776,11 +796,11 @@ def test_le_panneau_non_se_touche_du_doigt(telephone, parcours):
     mesures = fenetre.locator("button").evaluate_all(
         "bs => bs.map(b => [b.textContent.trim(), b.getBoundingClientRect().height])")
     textes = [texte for texte, _ in mesures]
-    for attendu in (MOTIF, "Écarter", "N'est plus en ligne", "Annuler", "Fermer"):
+    for attendu in (MOTIF, "Écarter", "N'est plus en ligne", "Fermer"):
         assert attendu in textes
     for texte, hauteur in mesures:
         assert hauteur >= DOIGT, (texte, hauteur)
-    fenetre.get_by_role("button", name="Annuler").click()
+    fenetre.get_by_role("button", name="Fermer").click()
     expect(fenetre).to_be_hidden()
 
 
