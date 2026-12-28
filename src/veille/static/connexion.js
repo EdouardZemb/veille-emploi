@@ -116,7 +116,8 @@
       dire('');
       try {
         await action();
-        location.href = '/';
+        // L'offre d'une notification touchée sans session (`data-suite`, écrit par le serveur).
+        location.href = document.body.dataset.suite || '/';
       } catch (erreur) {
         const deja = Boolean(erreur) && erreur.code === 'deja_enregistree';
         dire(messagePour(erreur), deja ? VERS_LA_CONNEXION : null);

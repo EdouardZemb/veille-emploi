@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sqlite3
 import threading
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -28,7 +30,7 @@ from pydantic import BaseModel
 
 from . import (
     auth, config, db, documents, dossier, enrichissement, etats, factice, notifications, passkeys,
-    preparation, reglages, rendu, suivi,
+    preparation, reglages, rendu, retouche, suivi,
 )
 from .config import CHEMIN_DOSSIERS, CHEMIN_KIT, charger_criteres, recharger
 from .debit import LimiteDebit, cle_client
@@ -219,10 +221,22 @@ def empreinte_statique(nom: str) -> str:
         return "0"
 
 
+def _avec_l_offre(chemin: str, request: Request) -> str:
+    """`chemin`, avec l'offre qu'une notification demande (`?offre=<id>`).
+
+    Seul un entier positif passe : la page de connexion est ouverte a tous, et cette
+    valeur finit dans une adresse.
+    """
+    demandee = request.query_params.get("offre", "")
+    if re.fullmatch(r"[1-9][0-9]{0,17}", demandee):
+        return f"{chemin}?offre={demandee}"
+    return chemin
+
+
 @app.get("/connexion", response_class=HTMLResponse)
 def page_connexion(request: Request, erreur: str = ""):
     if auth.session_courante(request):
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(_avec_l_offre("/", request), status_code=303)
     try:
         passkeys.origine_attendue()
         origine_connue = True
@@ -236,6 +250,7 @@ def page_connexion(request: Request, erreur: str = ""):
             "erreur": erreur,
             "nb_passkeys": db.compter_passkeys(),
             "origine_connue": origine_connue,
+            "suite": _avec_l_offre("/", request),
             "v_js": empreinte_statique("connexion.js"),
         },
     )
@@ -441,7 +456,7 @@ def _atout_mis_en_avant(criteres) -> dict[str, str] | None:
 @app.get("/", response_class=HTMLResponse)
 def console(request: Request):
     if not auth.session_courante(request):
-        return RedirectResponse("/connexion", status_code=303)
+        return RedirectResponse(_avec_l_offre("/connexion", request), status_code=303)
     criteres = charger_criteres()
     cles = notifications.charger_vapid()
     # Un ancien lien d'entree (?filtre=<statut>) se traduit ici : le JS ne connait aucun etat.
@@ -502,12 +517,15 @@ def api_offres(
     )
     offres = db.lister_offres(limite=limite, **filtres)
     total = db.compter_offres(**filtres)
+    # Compte en base, comme le total : les offres rendues s'arretent a `limite`.
+    seuil = reglages.lire_seuil()
+    au_dessus = db.compter_offres(**filtres, score_min=seuil)
     # La complétude voyage AVEC l'offre, mais dans sa propre clé : les deux axes
     # ne se rencontrent jamais dans un meme nombre.
     for o in offres:
         o["completude"] = _completude.evaluer(o).as_dict()
         o["etat"] = etats.etat_de(o)
-    return {"offres": offres, "total": total}
+    return {"offres": offres, "total": total, "au_dessus_du_seuil": au_dessus, "seuil": seuil}
 
 
 @app.get("/api/affinement", dependencies=[Depends(auth.exiger_session)])
@@ -574,18 +592,8 @@ def api_appliquer_affinement(offre_id: int):
     # premier affinement, et « retour a la version assemblee » restaurait un
     # texte produit par un modele.
     #
-    # Sauf si l'historique la connait deja : un premier affinement, que rien ne
-    # distingue d'une lettre assemblee sur le disque, y entrerait une seconde
-    # fois sous l'etiquette `assemblee`, et le retour le rendrait. Une copie
-    # `avant-...` ne compte pas : elle ne dit pas ce qu'est la lettre.
-    courante = _lettre.lire(base)
-    texte = (base / "lettre-de-motivation.md").read_text(encoding="utf-8")
-    connue = any(
-        not v.etiquette.startswith("avant-")
-        and _lettre.texte_de_version(base, v.numero) == texte
-        for v in _lettre.versions(base))
-    if not connue:
-        _lettre.historiser(base, courante.etat)
+    # Sauf si l'historique la connait deja (`historiser_si_inconnue`).
+    _lettre.historiser_si_inconnue(base, _lettre.lire(base).etat)
 
     # `lettre-assemblee.md` est garde pour la compatibilite, mais N'EST PLUS
     # ECRASE : il conserve la premiere assemblee, celle que son nom promet.
@@ -641,6 +649,8 @@ def api_annuler_affinement(offre_id: int):
         # du destinataire ne parle pas de lui. Dans le doute, elle part.
         (base / _lettre.NOM_DESTINATAIRE).unlink(missing_ok=True)
     (base / "lettre-de-motivation.md").write_text(contenu, encoding="utf-8")
+    # La lettre rendue n'est plus celle qu'il a retouchee.
+    (base / _lettre.NOM_META).unlink(missing_ok=True)
     _lettre.historiser(base, "assemblee-restauree")
     resultat = _dossier.regenerer_pdf(base)
     db.journaliser(offre_id, "lettre_assemblee_restauree", origine)
@@ -710,6 +720,10 @@ def api_offre(offre_id: int):
         raise HTTPException(404, "offre inconnue")
     o["etat"] = etats.etat_de(o)
     o["revenue"] = etats.revenue(o, date.today())
+    # La regle de la preparation, et le texte d'un mail, qui n'est jamais l'annonce entiere :
+    # au-dela de 400 caracteres, la collecte ne le marque pas partiel.
+    o["extrait"] = preparation.est_un_extrait(o) or (
+        (o["source"] or "").startswith("mail:") and not o["enrichi_le"])
     return o
 
 
@@ -856,28 +870,74 @@ _EN_PREPARATION: set[int] = set()
 _VERROU_PREPARATION = threading.Lock()
 
 
+class PreparationEnCours(RuntimeError):
+    """La préparation de cette offre tourne déjà, ou sa lettre s'enregistre."""
+
+
+@contextmanager
+def _seule_a_ecrire_le_dossier(offre_id: int) -> Iterator[None]:
+    """Une écriture à la fois dans le dossier d'une offre : sa préparation, ou l'enregistrement
+    de sa lettre."""
+    with _VERROU_PREPARATION:
+        if offre_id in _EN_PREPARATION:
+            raise PreparationEnCours
+        _EN_PREPARATION.add(offre_id)
+    try:
+        yield
+    finally:
+        with _VERROU_PREPARATION:
+            _EN_PREPARATION.discard(offre_id)
+
+
 @app.post("/api/offres/{offre_id}/preparer", dependencies=[Depends(auth.exiger_session)])
 def api_preparer(offre_id: int, demande: DemandePreparation):
     """« Je postule » : l'étape suivante de la candidature (`preparation.preparer`)."""
     refus = _refus_sans_configuration_hors_conteneur()
     if refus is not None:
         return refus
-    with _VERROU_PREPARATION:
-        if offre_id in _EN_PREPARATION:
-            return _erreur(409, "preparation_en_cours")
-        _EN_PREPARATION.add(offre_id)
+    return _ecrire_le_dossier(offre_id, lambda: preparation.preparer(
+        offre_id, texte=demande.texte, forcer=demande.forcer, regenerer=demande.regenerer,
+    ))
+
+
+def _ecrire_le_dossier(offre_id: int, geste: Callable[[], preparation.Etape]):
+    """L'étape que rend `geste`, seul à écrire dans le dossier, ou le refus dit en clair."""
     try:
-        etape = preparation.preparer(
-            offre_id, texte=demande.texte, forcer=demande.forcer, regenerer=demande.regenerer,
-        )
+        with _seule_a_ecrire_le_dossier(offre_id):
+            return geste().as_dict()
+    except PreparationEnCours:
+        return _erreur(409, "preparation_en_cours")
     except preparation.OffreInconnue:
         raise HTTPException(404, "offre inconnue") from None
     except preparation.EtatIncompatible:
         return _erreur(409, "etat_incompatible")
-    finally:
-        with _VERROU_PREPARATION:
-            _EN_PREPARATION.discard(offre_id)
-    return etape.as_dict()
+    except retouche.LettreAbsente:
+        raise HTTPException(404, "aucune lettre dans ce dossier") from None
+
+
+class DemandeLettre(BaseModel):
+    texte: str
+
+
+@app.get("/api/offres/{offre_id}/lettre", dependencies=[Depends(auth.exiger_session)])
+def api_ouvrir_lettre(offre_id: int):
+    """La lettre du dossier, telle que l'éditeur la montre (`retouche.ouvrir`)."""
+    try:
+        return retouche.ouvrir(offre_id)
+    except preparation.OffreInconnue:
+        raise HTTPException(404, "offre inconnue") from None
+    except retouche.LettreAbsente:
+        raise HTTPException(404, "aucune lettre dans ce dossier") from None
+
+
+@app.post("/api/offres/{offre_id}/lettre", dependencies=[Depends(auth.exiger_session)])
+def api_enregistrer_lettre(offre_id: int, demande: DemandeLettre):
+    """Enregistre la lettre retouchée et refait le PDF (`retouche.enregistrer`)."""
+    # Le PDF refait porterait le préfixe de l'exemple (`rendu.prefixe()`).
+    refus = _refus_sans_configuration_hors_conteneur()
+    if refus is not None:
+        return refus
+    return _ecrire_le_dossier(offre_id, lambda: retouche.enregistrer(offre_id, demande.texte))
 
 
 @app.get("/api/offres/{offre_id}/lettre/lecture", dependencies=[Depends(auth.exiger_session)])

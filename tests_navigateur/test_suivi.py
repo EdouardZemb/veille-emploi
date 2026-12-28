@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 from playwright.sync_api import expect
 
-from .test_cibles_tactiles import DOIGT, page_au_telephone
+from .test_cibles_tactiles import DOIGT
 
 SOURCE = "suivi"
 
@@ -19,19 +19,6 @@ def _dans(jours: int) -> str:
 
 def _lisible(jours: int) -> str:
     return (date.today() + timedelta(days=jours)).strftime("%d/%m/%Y")
-
-
-@pytest.fixture
-def console_attendue() -> list[str]:
-    return []
-
-
-@pytest.fixture
-def telephone(navigateur, serveur, console_attendue):
-    with page_au_telephone(navigateur, serveur, console_attendue) as page:
-        page.goto(serveur)
-        expect(page.locator("#contenu-a-faire")).not_to_be_empty()
-        yield page
 
 
 @pytest.fixture

@@ -1,0 +1,161 @@
+"""« Modifier la lettre » dans un vrai Chromium, au téléphone : la vraie route, un vrai dossier.
+
+Le PDF n'est pas regardé ici (`tests/test_retouche.py`) : le job du navigateur peut ne pas avoir
+WeasyPrint, et le texte s'enregistre de toute façon.
+"""
+
+from __future__ import annotations
+
+import itertools
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import expect
+
+from .test_cibles_tactiles import DOIGT, TELEPHONE
+
+LETTRE = """Camille Exemple
+
+Madame, Monsieur,
+
+<!-- Note du gabarit, inventée. -->
+
+Je postule auprès de [[contact - A COMPLETER]], par une phrase inventée assez longue pour tenir sur plusieurs lignes au téléphone.
+
+Au revoir, [[ta ville]].
+
+---
+
+Pour toi, pas pour le recruteur : note interne inventée.
+"""
+_NUMEROS = itertools.count(1)
+
+
+@pytest.fixture
+def dossier_invente(serveur, monkeypatch):
+    """Une offre « Je postule » neuve, son dossier et sa lettre sur le disque. L'exemple est désigné :
+    sans configuration, la console refuse d'écrire une lettre."""
+    from veille import db, dossier
+    from veille.models import Offre
+
+    monkeypatch.setenv("VEILLE_CONFIG", str(Path(__file__).resolve().parent.parent / "exemple"))
+    n = next(_NUMEROS)
+    offre_id, _ = db.enregistrer_offre(Offre(
+        titre=f"Lettre inventée à retoucher {n}", employeur=f"Employeur inventé {n}",
+        lieu="Lieu inventé", description="Texte inventé.",
+        url=f"https://exemple.invalid/retouche/{n}", source="retouche"))
+    repertoire = dossier.CHEMIN_DOSSIERS / f"retouche-{n}"
+    repertoire.mkdir(parents=True)
+    (repertoire / "lettre-de-motivation.md").write_text(LETTRE, encoding="utf-8")
+    db.changer_statut(offre_id, "interessante")
+    db.maj_champs(offre_id, dossier_chemin=str(repertoire))
+    return offre_id, repertoire / "lettre-de-motivation.md"
+
+
+def _editer(page, offre_id: int):
+    """La fiche, « Dossier prêt › », puis « Modifier la lettre » ; rend les paragraphes."""
+    page.evaluate("id => ouvrirFiche(id)", offre_id)
+    fenetre = page.locator("#fenetre")
+    fenetre.get_by_role("button", name="Dossier prêt ›").click()
+    fenetre.get_by_role("button", name="Modifier la lettre").click()
+    expect(fenetre.locator("h2")).to_have_text("Modifier la lettre")
+    return fenetre.locator(".paragraphes-lettre textarea")
+
+
+def _bouton(page, nom: str):
+    return page.locator("#fenetre").get_by_role("button", name=nom, exact=True)
+
+
+def test_un_marqueur_se_touche_se_remplace_et_s_enregistre(telephone, dossier_invente):
+    offre_id, lettre = dossier_invente
+    zones = _editer(telephone, offre_id)
+    expect(zones).to_have_count(4)
+    assert "Note" not in "".join(z.input_value() for z in zones.all())
+    _bouton(telephone, "contact").click()
+    telephone.keyboard.type("Dominique Inventé")
+    expect(_bouton(telephone, "contact")).to_have_count(0)
+    expect(_bouton(telephone, "ta ville")).to_be_visible()
+    # Une ligne vide commence un paragraphe ; une zone vidée en retire un.
+    zones.nth(0).fill("Camille Exemple\n\nUne ligne de plus")
+    zones.nth(1).fill("")
+    _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    assert lettre.read_text(encoding="utf-8").split("\n\n") == [
+        "Camille Exemple", "Une ligne de plus",
+        "Je postule auprès de Dominique Inventé, par une phrase inventée assez longue pour tenir "
+        "sur plusieurs lignes au téléphone.", "Au revoir, [[ta ville]].",
+    ]
+    assert telephone.evaluate("id => localStorage.getItem(cleBrouillon(id))", offre_id) is None
+
+
+def test_un_texte_non_enregistre_survit_a_l_application_rechargee(telephone, dossier_invente):
+    offre_id, lettre = dossier_invente
+    _editer(telephone, offre_id).nth(1).fill("Bonjour,")
+    telephone.reload()
+    expect(telephone.locator("#contenu-a-faire")).not_to_be_empty()
+    zones = _editer(telephone, offre_id)
+    expect(zones.nth(1)).to_have_value("Bonjour,")
+    expect(telephone.locator("#fenetre")).to_contain_text("pas encore enregistré")
+    assert lettre.read_text(encoding="utf-8") == LETTRE
+    _bouton(telephone, "Repartir de la lettre enregistrée").click()
+    expect(zones.nth(1)).to_have_value("Madame, Monsieur,")
+    _bouton(telephone, "Revenir au dossier").click()
+    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    expect(_editer(telephone, offre_id).nth(1)).to_have_value("Madame, Monsieur,")
+    expect(_bouton(telephone, "Repartir de la lettre enregistrée")).to_have_count(0)
+
+
+def test_un_enregistrement_en_echec_garde_le_texte(telephone, dossier_invente, console_attendue):
+    console_attendue.append("500 (Internal Server Error)")
+    offre_id, _ = dossier_invente
+    telephone.route(f"**/api/offres/{offre_id}/lettre", lambda route: (
+        route.fulfill(status=500, body="panne inventée") if route.request.method == "POST"
+        else route.continue_()))
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("Bonjour,")
+    _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    expect(_bouton(telephone, "Enregistrer et refaire le PDF")).to_be_enabled()
+    expect(zones.nth(1)).to_have_value("Bonjour,")
+    assert "Bonjour," in telephone.evaluate("id => lireBrouillon(id)", offre_id)
+
+
+def test_l_editeur_tient_dans_l_ecran_et_montre_tout_le_texte(telephone, dossier_invente):
+    offre_id, _ = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("Motinventésansespace" * 12 + "\n" * 6 + "fin")
+    for zone in zones.all():
+        assert zone.evaluate("z => z.scrollHeight <= z.clientHeight"), "du texte est caché"
+    hauteurs = telephone.locator("#fenetre").locator("button, textarea").evaluate_all(
+        "es => es.filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect().height)")
+    assert min(hauteurs) >= DOIGT
+    assert telephone.evaluate("document.documentElement.scrollWidth") <= TELEPHONE["viewport"]["width"]
+    assert telephone.eval_on_selector("#fenetre", "f => f.scrollWidth <= f.clientWidth")
+
+
+def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente):
+    offre_id, _ = dossier_invente
+    _editer(telephone, offre_id).nth(1).fill("Bonjour,")
+    _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    fenetre = telephone.locator("#fenetre")
+    expect(fenetre.locator("h2")).to_have_text("Dossier prêt")
+    fenetre.get_by_role("button", name="destinataire").click()
+    expect(fenetre).to_contain_text("régénérer la refait sans tes retouches")
+
+
+def test_rien_ne_se_tape_pendant_l_enregistrement(telephone, dossier_invente, console_attendue):
+    """La lettre enregistrée efface le brouillon : une frappe de plus partirait avec lui."""
+    console_attendue.append("500 (Internal Server Error)")
+    offre_id, _ = dossier_invente
+    en_attente = []
+    telephone.route(f"**/api/offres/{offre_id}/lettre", lambda route: (
+        en_attente.append(route) if route.request.method == "POST" else route.continue_()))
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("Bonjour,")
+    with telephone.expect_request(lambda r: r.method == "POST"):
+        _bouton(telephone, "Enregistrer et refaire le PDF").click()
+    telephone.keyboard.type("perdu")
+    assert zones.nth(1).evaluate("z => { z.focus(); return document.activeElement === z; }") is False
+    expect(zones.nth(1)).to_have_value("Bonjour,")
+    en_attente[0].fulfill(status=500, body="panne inventée")
+    expect(_bouton(telephone, "Enregistrer et refaire le PDF")).to_be_enabled()
+    assert zones.nth(1).evaluate("z => { z.focus(); return document.activeElement === z; }")
