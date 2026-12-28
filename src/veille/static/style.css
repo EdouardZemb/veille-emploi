@@ -255,6 +255,9 @@ details.plus-tard > .liste{margin-top:6px}
    descend sur les 20 px de marge de la fenêtre, où le texte paraîtrait sinon sous elle. */
 .ligne-actions + .paragraphes-lettre{margin-top:14px}
 .barre-lettre{position:sticky;bottom:-20px;margin-inline:-4px;background:var(--fond2);padding:8px 4px 20px;z-index:1}
+/* Le clavier ouvert réduit la page (`interactive-widget`, dans la page) : la barre reste au-dessus
+   de lui, et la ligne qu'on tape au-dessus d'elle. */
+dialog:has(.barre-lettre){scroll-padding-bottom:84px}
 .etape .barre-lettre button{flex:1 1 0;width:auto}
 .paragraphes-lettre textarea[data-gras]{font-weight:700}
 
