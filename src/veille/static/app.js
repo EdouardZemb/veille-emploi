@@ -694,6 +694,11 @@ const GESTES = {
   a_traiter: 'Remise à plus tard.',
   ecartee: 'Offre écartée.',
   candidature_envoyee: 'Notée comme envoyée.',
+  reponse_recue: "Réponse d'attente notée.",
+  entretien: 'Entretien noté.',
+  refus: 'Refus noté.',
+  accepte: 'Acceptation notée.',
+  nouveau: 'De retour dans « À voir ».',
 };
 
 async function changerStatut(id, statut, motif, canal, dates = {}) {

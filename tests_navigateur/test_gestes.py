@@ -407,3 +407,25 @@ def test_un_dossier_incomplet_se_dit_et_se_complete_par_la_langue(telephone, par
     expect(fenetre.locator(".choix-langue")).to_have_count(0)
     assert db.lire_offre(offre_id)["langue_choisie"] == "fr"
     assert corps == [{}, {"regenerer": True}, {"regenerer": True}]
+
+
+@pytest.mark.parametrize("statut, dit", [("refus", "Refus noté."), ("accepte", "Acceptation notée.")])
+def test_une_reponse_dit_son_geste_sans_couvrir_fermer(  # noqa: F811
+        telephone, parcours, statut, dit):
+    """Le message nomme le geste et, au bas de la fiche, « Fermer » se touche pendant qu'il est là."""
+    (offre_id,) = _inventer([f"Offre inventée, réponse {statut}"], f"reponse-{statut}",
+                            "candidature_envoyee", SOURCE)
+    _ouvrir(telephone, parcours["url"], f"/?offre={offre_id}")
+    fiche = telephone.locator(f'#fenetre .fiche[data-id="{offre_id}"]')
+    fiche.locator(f'[data-action="reponse"][data-statut="{statut}"]').click()
+    expect(telephone.locator(".message.action")).to_contain_text(dit)
+    expect(fiche.locator('[data-action="reponse"]')).to_have_count(0)
+    # Un écran bas, où la fiche défile : sans défiler, « Fermer » ne descend pas sous le message.
+    telephone.set_viewport_size({"width": 390, "height": 420})
+    fenetre = telephone.locator("#fenetre")
+    assert fenetre.evaluate("f => { f.scrollTop = f.scrollHeight; return f.scrollTop; }") > 0
+    fermer = fenetre.get_by_role("button", name="Fermer", exact=True)
+    bas = fermer.bounding_box()
+    assert telephone.locator(".message.action").bounding_box()["y"] >= bas["y"] + bas["height"]
+    fermer.click()
+    expect(fenetre).to_be_hidden()
