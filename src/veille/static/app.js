@@ -3369,7 +3369,7 @@ function afficherVue(nom, { historique = true } = {}) {
 // fiche, puis « Non », une étape, « Dossier prêt », le mot de relance, le canal, le détail) n'en
 // ajoute pas : le retour la ferme, quoi qu'elle montre, sans revenir à la fiche. Sans fenêtre, il
 // revient à la vue d'avant, rechargée ; depuis « À faire », la première entrée, il quitte
-// l'application.
+// l'application. Une exception : depuis « Modifier la lettre », il revient à « Dossier prêt ».
 // ---------------------------------------------------------------------------
 
 // Vrai entre le retour que lance la fermeture de la fenêtre et son `popstate`.
@@ -3426,6 +3426,20 @@ function ouvrirFenetre() {
   fenetre.append($('#messages'));
 }
 
+// Le retour depuis « Modifier la lettre » : celui de « Revenir au dossier ». Rend faux quand la
+// fenêtre doit se fermer : tout autre écran, une lettre qui s'enregistre, ou un second retour, sans
+// quoi un serveur qui ne répond pas retiendrait dans l'éditeur.
+function revenirAuDossier() {
+  const quitter = $('#btn-quitter-lettre');
+  if (!quitter || quitter.dataset.retour || quitter.closest('[inert]')) return false;
+  quitter.dataset.retour = 'oui';
+  quitter.click();
+  return true;
+}
+
+// Un Chrome récent demande d'abord à la fenêtre, par `cancel`, sans toucher à l'historique.
+$('#fenetre').addEventListener('cancel', ev => { if (revenirAuDossier()) ev.preventDefault(); });
+
 // Fermée sans traverser l'historique (« Fermer », Échap, un geste qui la ferme, ou le retour
 // d'Android quand Chrome la ferme lui-même, par `cancel` puis `close`), la fenêtre retire son
 // entrée par un retour. Fermée par le retour, rien à retirer : `close` part après le `popstate`,
@@ -3450,6 +3464,11 @@ window.addEventListener('popstate', ev => {
   if (retourDeFermeture) {
     retourDeFermeture = false;
     if (fenetre.open && !entree.fenetre) history.pushState({ ...ev.state, fenetre: true }, '');
+    return;
+  }
+  // Un Chrome plus ancien a déjà retiré l'entrée de la fenêtre : restée ouverte, elle la repose.
+  if (fenetre.open && revenirAuDossier()) {
+    history.pushState({ ...ev.state, fenetre: true }, '');
     return;
   }
   if (fenetre.open) fenetre.close();

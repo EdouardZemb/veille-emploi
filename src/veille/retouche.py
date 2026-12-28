@@ -149,8 +149,9 @@ def _poser(texte: str, valeurs: dict[str, str], anciennes: set[tuple[str, str]],
         marque = f"{avant}{{{{{cle}}}}}"
         pose = (accord.accorder(marque, valeurs)
                 .replace(f"{{{{{cle}}}}}", valeurs[cle] or accord.a_completer(cle)))
-        debut = re.search(r"(?:\S+[ \t]+){0,3}\S*$", texte[:m.start()])[0]
-        fin = re.match(r"\S*(?:[ \t]+\S+){0,3}", texte[m.end():])[0]
+        # `\Z`, pas `$`, qui s'arrête avant un retour à la ligne final et collerait les deux lignes.
+        debut = re.search(r"(?:\S+\s+){0,3}\S*\Z", texte[:m.start()])[0]
+        fin = re.match(r"\S*(?:\s+\S+){0,3}", texte[m.end():])[0]
         remplacements.append({"avant": f"{debut}{m[0]}{fin}", "apres": f"{debut}{pose}{fin}"})
         return pose
 
