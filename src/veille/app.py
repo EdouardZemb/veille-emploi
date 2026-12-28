@@ -1391,6 +1391,12 @@ def manifeste():
     )
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    # Le navigateur la demande de lui-meme, a la racine, connexion comprise.
+    return FileResponse(ICI / "static" / "icone-192.png", media_type="image/png")
+
+
 @app.get("/sw.js")
 def service_worker():
     # Servi a la racine pour que sa portee couvre toute la console.

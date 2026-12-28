@@ -14,6 +14,7 @@
 
   const MESSAGES = {
     lien_invalide: "Ce lien n'est plus valable. Demande-en un autre.",
+    injoignable: "La console n'a pas pu être jointe. Vérifie ta connexion, puis réessaie.",
     echec: 'La connexion a échoué. Réessaie.',
     trop_de_demandes: "Trop d'essais. Attends une minute.",
     origine_inconnue: "La connexion est indisponible : VEILLE_URL n'est pas définie sur le serveur.",
@@ -39,12 +40,19 @@
 
   // Une requête refusée devient une erreur qui porte le code de l'API et le statut HTTP.
   async function envoyer(url, corps) {
-    const rep = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(corps || {}),
-      credentials: 'same-origin',
-    });
+    let rep;
+    try {
+      rep = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(corps || {}),
+        credentials: 'same-origin',
+      });
+    } catch (_) {
+      const panne = new Error('console injoignable');
+      panne.code = 'injoignable';
+      throw panne;
+    }
     let donnees = null;
     try { donnees = await rep.json(); } catch (_) { donnees = null; }
     if (!rep.ok) {
@@ -59,6 +67,7 @@
   function messagePour(erreur) {
     const code = (erreur && erreur.code) || '';
     const statut = (erreur && erreur.statut) || 0;
+    if (code === 'injoignable') return MESSAGES.injoignable;
     if (code === 'lien_invalide') return MESSAGES.lien_invalide;
     if (code === 'deja_enregistree') return MESSAGES.deja_enregistree;
     if (code === 'trop_de_demandes' || statut === 429) return MESSAGES.trop_de_demandes;
