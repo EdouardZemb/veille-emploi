@@ -245,9 +245,19 @@ non.
 
 Sur « Dossier prêt », ou dans la fiche de l'offre, touche **« Je l'ai envoyée »** et choisis le canal. La console :
 
-- horodate l'envoi ;
-- programme la **relance à 10 jours** : sa date paraît sur la ligne « Envoyée » de « Candidatures », et la relance due passe en tête d'« À finir », sous « À faire » ;
+- date l'envoi du jour, ou du jour que tu choisis ;
+- programme la **relance à 10 jours**, ou au jour que tu choisis : sa date paraît sur la ligne « Envoyée » de « Candidatures », et la relance due passe dans « À finir », sous « À faire », devant les dossiers ;
 - compte ce canal dans l'entonnoir, pour que tu voies lesquels répondent.
+
+Ces dates se changent ensuite dans la fiche, par « Changer les dates ». Une date impossible, un envoi dans le futur ou une relance avant l'envoi sont refusés.
+
+Quand l'employeur répond, la fiche propose :
+
+- **« Réponse d'attente »** : la relance se tait, et l'offre revient dans « À finir » au jour choisi, dix jours après par défaut ;
+- **« Entretien »** : son jour et son heure se rappellent en tête d'« À finir ». Sept jours après, sans nouvelles, il y revient. Sans date, il y revient sept jours plus tard, pour la noter ; reporté, sa date s'efface par « Changer les dates » ;
+- **« Refus »** ou **« Acceptée »**.
+
+Les délais par défaut sont dans `src/veille/suivi.py`.
 
 ### Le mot de relance
 
@@ -260,8 +270,6 @@ l'anglais, l'écran propose « Français » et « Anglais », puis rédige depui
 de la langue choisie. Le choix est gardé sur l'offre, et vaut aussi pour sa lettre et
 ses pièces à la prochaine génération. L'écran propose ensuite l'autre langue, pour
 corriger une erreur.
-
-Le délai de relance se règle dans `db.changer_statut(delai_relance_jours=…)`.
 
 ---
 

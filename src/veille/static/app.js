@@ -135,6 +135,21 @@ function instantLisible(iso) {
   return `${jour} à ${heure}`;
 }
 
+// Une date de la base, « 2027-01-12 » ou « 2027-01-12T14:30 », sans fuseau : « 12/01/2027 » ou
+// « 12/01/2027 à 14:30 ». Une autre forme se montre telle quelle.
+function jourLisible(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?$/.exec(iso || '');
+  return m ? `${m[3]}/${m[2]}/${m[1]}${m[4] ? ` à ${m[4]}` : ''}` : String(iso ?? '');
+}
+
+// Le jour de cet appareil, `jours` plus tard, à la forme de la base.
+function dansNJours(jours, depart = '') {
+  const d = depart ? new Date(`${depart}T12:00`) : new Date();
+  d.setDate(d.getDate() + jours);
+  const deux = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
+}
+
 // Le salaire publié, ou son absence : la carte d'une offre et celle de « À voir ».
 function etiquetteSalaire(o) {
   if (!o.salaire_min && !o.salaire_max) {
@@ -144,6 +159,55 @@ function etiquetteSalaire(o) {
     ? `${Math.round(o.salaire_min).toLocaleString('fr-FR')} - ${Math.round(o.salaire_max).toLocaleString('fr-FR')}`
     : Math.round(o.salaire_max || o.salaire_min).toLocaleString('fr-FR');
   return `<span class="etiquette">${s} ${echapper(o.salaire_devise || '')}</span>`;
+}
+
+// Les sources, comme on les nomme. Une clé absente d'ici se montre sans son préfixe (« rss: »)
+// ni ses tirets bas.
+const NOMS_SOURCES = {
+  france_travail: 'France Travail', arbeitnow: 'Arbeitnow', linkedin: 'LinkedIn', indeed: 'Indeed',
+  jobs_ch: 'jobs.ch', generique: 'Alerte mail',
+};
+
+function nomSource(source) {
+  const cle = String(source || '').split(':').pop();
+  const nom = NOMS_SOURCES[cle] || cle.replace(/_/g, ' ');
+  return nom.charAt(0).toUpperCase() + nom.slice(1);
+}
+
+// Passé ce nombre de jours, l'âge d'une annonce se remarque : le poste est peut-être pourvu.
+const JOURS_ANCIENNE = 30;
+
+// Les jours écoulés depuis une date de la base (« 2026-11-02 », avec ou sans heure), à minuit de
+// cet appareil ; null si elle ne se lit pas. Une date à venir compte pour aujourd'hui.
+function joursDepuis(date) {
+  const [a, m, j] = String(date || '').slice(0, 10).split('-').map(Number);
+  const jour = new Date(a, m - 1, j);
+  if (Number.isNaN(jour.getTime())) return null;
+  // Arrondi : un changement d'heure donne une journée de 23 ou 25 heures.
+  return Math.max(0, Math.round((new Date().setHours(0, 0, 0, 0) - jour.getTime()) / 86400000));
+}
+
+// L'âge d'une annonce, et d'où il vient : sa publication, le mail qui l'a apportée, ou, sans date,
+// la collecte. Une date de collecte ne passe jamais pour une date de publication.
+function etiquetteAge(o) {
+  const publiee = joursDepuis(o.date_publication);
+  const jours = publiee ?? joursDepuis(o.date_collecte);
+  if (jours === null) return '';
+  let verbe = 'collectée';
+  if (publiee !== null) verbe = String(o.source || '').startsWith('mail:') ? 'reçue par mail' : 'publiée';
+  let quand = `il y a ${jours} jours`;
+  if (jours === 0) quand = "aujourd'hui";
+  else if (jours === 1) quand = 'hier';
+  else if (jours > 60) quand = `il y a ${Math.floor(jours / 30)} mois`;
+  return `<span class="etiquette${jours > JOURS_ANCIENNE ? ' alerte' : ''}">${verbe} ${quand}</span>`;
+}
+
+// De quoi situer une offre, sur sa carte et dans sa fiche : le salaire, le contrat, la source et
+// l'âge. Ce que la source n'a pas dit ne se montre pas, sauf le salaire, dont l'absence compte.
+function etiquettesOffre(o) {
+  const contrat = [o.type_contrat, o.duree_mois ? `${Number(o.duree_mois)} mois` : ''].filter(Boolean).join(', ');
+  return `<div class="etiquettes">${etiquetteSalaire(o)}${[contrat, nomSource(o.source)].filter(Boolean)
+    .map(t => `<span class="etiquette">${echapper(t)}</span>`).join('')}${etiquetteAge(o)}</div>`;
 }
 
 // Les lignes de « Pourquoi ce score » : une par contribution de `o.explication`.
@@ -257,8 +321,8 @@ function resumeOffres(d, actifs, p) {
       : "Aucune offre en cours. Les closes et les mises de côté se voient par le filtre d'état.";
   }
   const total = Number(d.total ?? d.offres.length);
-  const bonnes = d.offres.filter(o => o.score >= SEUIL).length;
-  let html = `${total} offre(s), dont ${bonnes} au-dessus du seuil de ${SEUIL}.`;
+  // Le serveur compte les offres au-dessus du seuil sur toutes, pas sur les lignes rendues.
+  let html = `${total} offre(s), dont ${Number(d.au_dessus_du_seuil)} au-dessus du seuil de ${Number(d.seuil)}.`;
   // Plafonnée (200 lignes, `app.py`), la liste le dit : ses lignes viennent par score.
   if (total > d.offres.length) html += ` Les ${d.offres.length} premières, par score.`;
   return html + portee + (actifs.length ? ` Avec ${nommes}.` : '') + effacer;
@@ -609,30 +673,184 @@ async function ajouterAppareil(ev) {
 // Actions
 // ---------------------------------------------------------------------------
 
-async function changerStatut(id, statut, motif, canal) {
+async function changerStatut(id, statut, motif, canal, dates = {}) {
   await api(`/api/offres/${id}/statut`, {
     method: 'POST',
-    body: JSON.stringify({ statut, motif, canal }),
+    body: JSON.stringify({ statut, motif, canal, ...dates }),
   });
-  message('Statut mis a jour.');
+  message('Statut mis à jour.');
   rafraichir();
+}
+
+// ---------------------------------------------------------------------------
+// Les dates du suivi (ADR-0004)
+//
+// Une date non touchée ne part pas : le serveur pose son défaut, à son heure à lui. Un
+// téléphone en avance d'un jour ne se voit donc pas refuser un envoi « dans le futur ».
+// ---------------------------------------------------------------------------
+
+function champDate(nom, libelle, valeur, type = 'date') {
+  return `<label class="champ-date"><span>${libelle}</span>
+    <input type="${type}" name="${nom}" value="${echapper(valeur || '')}"></label>`;
+}
+
+// Les dates changées, à la forme de l'API. L'heure s'ajoute au jour de l'entretien ; seule,
+// elle ne dit rien.
+function datesChangees(formulaire) {
+  const champs = $$('input[name]', formulaire);
+  const incomplet = champs.find(c => !c.validity.valid);
+  if (incomplet) throw new Error('Une date ou une heure est incomplète.');
+  const dates = {};
+  champs.filter(c => c.type === 'date' && c.value !== c.defaultValue)
+    .forEach(c => { dates[c.name] = c.value; });
+  const heure = champs.find(c => c.type === 'time');
+  if (heure) {
+    const jour = champs.find(c => c.name === 'date_entretien');
+    // Un jour effacé emporte son heure : l'entretien est reporté sans nouvelle date.
+    if (!jour.value && jour.defaultValue) return { ...dates, date_entretien: '' };
+    if (heure.value && !jour.value) throw new Error("Choisis d'abord le jour de l'entretien.");
+    if (heure.value !== heure.defaultValue || 'date_entretien' in dates) {
+      dates.date_entretien = jour.value + (heure.value ? `T${heure.value}` : '');
+    }
+  }
+  return dates;
+}
+
+// Un panneau de dates : ses champs, son bouton, et ce qu'il écrit. `ecrire` reçoit les dates
+// changées. Un refus laisse le panneau ouvert, avec ce qu'on y a mis ; écrit, il rend la fiche.
+// `sansDate`, s'il est donné, écrit sans rien lire.
+function ouvrirPanneauDates(id, { titre, intro, champs, ecrire, sansDate = null }) {
+  $('#fenetre-contenu').innerHTML = `
+    <h2>${titre}</h2>
+    <p class="resume">${intro}</p>
+    <form class="panneau-dates" novalidate>
+      ${champs}
+      <div class="actions"><button type="submit">Enregistrer</button>
+        ${sansDate ? '<button type="button" class="discret" data-sans-date>Pas encore de date</button>' : ''}</div>
+    </form>`;
+  ouvrirFenetre();
+  const formulaire = $('#fenetre-contenu .panneau-dates');
+  const envoyer = (bouton, geste) => gesteNeuf(bouton, async () => {
+    await geste();
+    // Fermée, ou passée à autre chose pendant l'envoi, la fenêtre ne se reprend pas.
+    if (formulaire.isConnected && $('#fenetre').open) await rouvrirFiche(id);
+  });
+  formulaire.onsubmit = ev => {
+    ev.preventDefault();
+    envoyer($('[type="submit"]', formulaire), () => ecrire(datesChangees(formulaire)));
+  };
+  const second = $('[data-sans-date]', formulaire);
+  if (second) second.onclick = () => envoyer(second, sansDate);
+}
+
+async function enregistrerDates(id, dates) {
+  if (Object.keys(dates).length) {
+    await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify(dates) });
+    message('Dates enregistrées.');
+    rafraichir();
+  }
+}
+
+// « Réponse d'attente » : ils ont répondu, sans dire oui ni non.
+function noterAttente(id) {
+  ouvrirPanneauDates(id, {
+    titre: "Réponse d'attente",
+    intro: "Ils t'ont répondu d'attendre. L'offre reviendra dans « À faire » au jour choisi.",
+    champs: champDate('date_reprise', 'Reprendre contact le', dansNJours(10)),
+    ecrire: dates => changerStatut(id, 'reponse_recue', null, null, dates),
+  });
+}
+
+function noterEntretien(id) {
+  ouvrirPanneauDates(id, {
+    titre: 'Entretien',
+    intro: "Quand a-t-il lieu ? « À faire » te le rappellera.",
+    champs: champDate('date_entretien', 'Le', '') + champDate('heure', 'À (facultatif)', '', 'time'),
+    sansDate: () => changerStatut(id, 'entretien'),
+    ecrire: dates => {
+      if (!dates.date_entretien) {
+        throw new Error('Choisis un jour, ou touche « Pas encore de date ».');
+      }
+      return changerStatut(id, 'entretien', null, null, dates);
+    },
+  });
+}
+
+// Les dates d'une offre, selon son statut : celles que `suivi.py` y admet.
+async function changerDates(id) {
+  const o = await api(`/api/offres/${id}`);
+  const [jour, heure] = (o.date_entretien || '').split('T');
+  const envoi = champDate('date_candidature', 'Envoyée le', o.date_candidature);
+  const champs = {
+    a_traiter: champDate('date_reprise', 'Me la remontrer le', o.date_reprise),
+    candidature_envoyee: envoi + champDate('date_relance_due', 'Relancer le', o.date_relance_due),
+    relance_envoyee: envoi + champDate('date_relance_due', 'Relancer le', o.date_relance_due),
+    reponse_recue: envoi + champDate('date_reprise', 'Reprendre contact le', o.date_reprise),
+    entretien: champDate('date_entretien', 'Entretien le', jour)
+      + champDate('heure', 'À (facultatif)', heure, 'time')
+      + champDate('date_reprise', jour ? 'Sans nouvelles, rappel le' : 'Rappel le', o.date_reprise),
+  }[o.statut];
+  if (!champs) return;
+  ouvrirPanneauDates(id, {
+    titre: 'Changer les dates',
+    intro: echapper(o.titre),
+    champs,
+    ecrire: dates => enregistrerDates(id, dates),
+  });
+}
+
+// Ce que l'offre attend, daté, au pied de ses actions, avec de quoi le changer.
+function lignesDates(o) {
+  const envoi = o.date_candidature ? `Envoyée le ${jourLisible(o.date_candidature)}` : '';
+  const reprise = o.date_reprise ? jourLisible(o.date_reprise) : '';
+  const textes = {
+    a_traiter: [o.revenue ? "Tu l'avais remise à plus tard"
+      : reprise ? `Revient dans « À voir » le ${reprise}` : 'Sans date de retour'],
+    candidature_envoyee: [envoi, relanceAttendue(o) ? `Relance le ${jourLisible(o.date_relance_due)}` : ''],
+    relance_envoyee: [envoi, relanceAttendue(o) ? `Relance le ${jourLisible(o.date_relance_due)}` : ''],
+    reponse_recue: [envoi, "Réponse d'attente", reprise ? `Reprendre contact le ${reprise}` : ''],
+    entretien: [o.date_entretien ? `Entretien le ${jourLisible(o.date_entretien)}` : "Date d'entretien à noter",
+      reprise ? `${o.date_entretien ? 'Sans nouvelles, rappel' : 'Rappel'} le ${reprise}` : ''],
+  }[o.statut];
+  if (!textes) return '';
+  return `<span class="menu">${echapper(textes.filter(Boolean).join(' · '))}</span>
+    <button class="discret" data-action="dates">Changer les dates</button>`;
 }
 
 function demanderCanal(id) {
   $('#fenetre-contenu').innerHTML = `
-    <h2>Candidature envoyee</h2>
-    <p class="resume">Par quel canal ? C'est ce qui permettra de savoir lesquels repondent.
-    La relance sera programmee dans 10 jours.</p>
+    <h2>Candidature envoyée</h2>
+    <form class="panneau-dates" novalidate>
+      ${champDate('date_candidature', 'Envoyée le', dansNJours(0))}
+      ${champDate('date_relance_due', 'Relancer le', dansNJours(10))}
+    </form>
+    <p class="resume">Par quel canal ? C'est ce qui permettra de savoir lesquels répondent.</p>
     <div class="actions">
       ${['site employeur', 'LinkedIn', 'mail direct', 'cabinet', 'cooptation', 'autre']
         .map(c => `<button class="discret" data-canal="${c}">${c}</button>`).join('')}
     </div>`;
   ouvrirFenetre();
-  $$('#fenetre-contenu [data-canal]').forEach(b => {
+  const formulaire = $('#fenetre-contenu .panneau-dates');
+  formulaire.onsubmit = ev => ev.preventDefault();
+  // La relance suit la date d'envoi, tant qu'on ne l'a pas choisie.
+  const { date_candidature: envoi, date_relance_due: relance } = formulaire.elements;
+  envoi.onchange = () => {
+    if (!envoi.value || relance.value !== relance.defaultValue) return;
+    relance.defaultValue = dansNJours(10, envoi.value);
+  };
+  // Un canal touché éteint les autres : un seul envoi. La fenêtre ne se ferme que sur ce panneau.
+  const canaux = $$('#fenetre-contenu [data-canal]');
+  const eteindre = eteints => canaux.forEach(c => { c.disabled = eteints; });
+  canaux.forEach(b => {
     b.onclick = async () => {
-      $('#fenetre').close();
-      try { await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal); }
-      catch (e) { message(e.message, true); }
+      eteindre(true);
+      try {
+        await changerStatut(id, 'candidature_envoyee', null, b.dataset.canal, datesChangees(formulaire));
+        if (formulaire.isConnected) $('#fenetre').close();
+      } catch (e) {
+        eteindre(false);
+        message(e.message, true);
+      }
     };
   });
 }
@@ -647,6 +865,10 @@ function demanderCanal(id) {
 
 const RAISONS = {
   relance_due: 'Relance due',
+  a_reprendre: 'Reprendre contact',
+  entretien: 'Entretien',
+  apres_entretien: "Sans nouvelles depuis l'entretien",
+  entretien_a_dater: "Date d'entretien à noter",
   a_envoyer: 'Dossier prêt à envoyer',
   a_preparer: 'Dossier à préparer',
 };
@@ -697,18 +919,27 @@ function gesteNeuf(bouton, geste) {
   geste().catch(e => { bouton.disabled = false; message(e.message, true); });
 }
 
+// L'entretien à venir se dit avec son jour : c'est ce qu'on vient y lire.
+function raisonLisible(o) {
+  if (o.raison !== 'entretien') return RAISONS[o.raison] || o.raison;
+  const [jour, heure] = o.date_entretien.split('T');
+  const proche = { [dansNJours(0)]: "aujourd'hui", [dansNJours(1)]: 'demain' }[jour];
+  return `Entretien ${proche || `le ${jourLisible(jour)}`}${heure ? ` à ${heure}` : ''}`;
+}
+
 function ligneAFinir(o) {
   return `<button class="offre ligne-a-finir" data-action="fiche" data-id="${Number(o.id)}">
-    <span class="raison ${echapper(o.raison)}">${echapper(RAISONS[o.raison] || o.raison)}</span>
+    <span class="raison ${echapper(o.raison)}">${echapper(raisonLisible(o))}</span>
     <span class="offre-titre">${echapper(o.titre)}</span>
     ${o.employeur ? `<span class="menu">${echapper(o.employeur)}</span>` : ''}
   </button>`;
 }
 
-// De quoi décider, et rien de plus. Remise à plus tard, l'offre perd son bouton « Plus tard ».
+// De quoi décider, et rien de plus. Remise à plus tard, l'offre perd son bouton « Plus tard »,
+// et dit quand elle revient ; revenue, elle se décide comme les autres.
 function carteAVoir(o) {
   const n = niveau(o.score);
-  const plusTard = o.statut === 'a_traiter';
+  const plusTard = o.statut === 'a_traiter' && !o.revenue;
   const meta = [o.employeur, o.lieu].filter(Boolean)
     .map(x => `<span>${echapper(x)}</span>`).join('');
   const fortes = (o.explication || []).filter(c => c.points > 0)
@@ -721,12 +952,15 @@ function carteAVoir(o) {
       <span class="score ${n}">${echapper(o.score)}</span>
     </div>
     <div class="meta">${meta}</div>
-    <div class="etiquettes">${etiquetteSalaire(o)}</div>
+    ${o.statut === 'a_traiter' && o.date_reprise ? `<p class="retour-prevu">${o.revenue
+      ? "Tu l'avais remise à plus tard" : `Revient le ${echapper(jourLisible(o.date_reprise))}`}</p>` : ''}
+    ${etiquettesOffre(o)}
     ${contribs ? `<ul class="contribs">${contribs}</ul>` : ''}
     <div class="actions">
       <button data-action="postuler">Je postule</button>
       ${plusTard ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
       <button class="discret" data-action="non">Non</button>
+      ${plusTard ? '<button class="discret" data-action="dates">Changer la date</button>' : ''}
     </div>
   </article>`;
 }
@@ -748,58 +982,92 @@ function liensVersToutes(d) {
     `<button data-vers-toutes>${echapper(t)}</button>`).join('')}</div>`;
 }
 
+// Dix cartes tiennent en quelques écrans ; « Voir la suite » en montre dix de plus. Le nombre
+// montré vaut jusqu'au rechargement de la page : un geste sur une carte ne referme pas la suite.
+const PAS_DE_LA_FILE = 10;
+let cartesMontrees = PAS_DE_LA_FILE;
+
 async function chargerAFaire() {
   const cible = $('#contenu-a-faire');
   try {
-    const d = await api('/api/a-faire');
-    const seuil = echapper(d.seuil);
-    // Un rechargement après un geste ne referme pas « Plus tard ».
-    const plusTardOuvert = Boolean($('details.plus-tard', cible)?.open);
-    let html;
-    if (!d.a_finir.length && !d.a_voir.length && !d.plus_tard.length) {
-      html = `<p class="resume">Rien à faire pour l'instant : aucune offre au-dessus du seuil de ${seuil}.</p>`
-        + liensVersToutes(d);
-    } else {
-      html = '';
-      if (d.a_finir.length) {
-        html += `<h2 class="titre-groupe">À finir</h2>
-          <div class="liste">${d.a_finir.map(ligneAFinir).join('')}</div>`;
-      }
-      html += '<h2 class="titre-groupe">À voir</h2>';
-      html += d.a_voir.length
-        ? `<div class="liste">${d.a_voir.map(carteAVoir).join('')}</div>`
-        : `<p class="resume">Aucune offre au-dessus du seuil de ${seuil}.</p>`;
-      html += liensVersToutes(d);
-      if (d.plus_tard.length) {
-        html += `<details class="plus-tard"${plusTardOuvert ? ' open' : ''}>
-          <summary>Plus tard (${d.plus_tard.length})</summary>
-          <div class="liste">${d.plus_tard.map(carteAVoir).join('')}</div></details>`;
-      }
-    }
-    cible.innerHTML = html;
-    // L'état « À voir », les autres filtres vidés : il ramène aussi les « Plus tard » et les
-    // offres au-dessus du seuil (décision 3 du plan du lot 3, réponse 25).
-    $$('[data-vers-toutes]', cible).forEach(b => {
-      b.onclick = () => {
-        viderFiltres();
-        $('#f-etat').value = 'a_voir';
-        afficherVue('offres');
-      };
-    });
+    dessinerAFaire(cible, await api('/api/a-faire'));
   } catch (e) {
     echecDuChargement(e, cible, "La file n'a pas pu se charger");
   }
 }
 
+function dessinerAFaire(cible, d) {
+  const seuil = echapper(d.seuil);
+  // Un rechargement après un geste ne referme pas « Plus tard ».
+  const plusTardOuvert = Boolean($('details.plus-tard', cible)?.open);
+  let html;
+  if (!d.a_finir.length && !d.a_voir.length && !d.plus_tard.length) {
+    html = `<p class="resume">Rien à faire pour l'instant : aucune offre au-dessus du seuil de ${seuil}.</p>`
+      + liensVersToutes(d);
+  } else {
+    html = '';
+    if (d.a_finir.length) {
+      html += `<h2 class="titre-groupe">À finir</h2>
+        <div class="liste">${d.a_finir.map(ligneAFinir).join('')}</div>`;
+    }
+    html += '<h2 class="titre-groupe">À voir</h2>';
+    html += d.a_voir.length
+      ? `<div class="liste">${d.a_voir.slice(0, cartesMontrees).map(carteAVoir).join('')}</div>`
+      : `<p class="resume">Aucune offre au-dessus du seuil de ${seuil}.</p>`;
+    html += `<div class="pied-de-la-file">${piedDeLaFile(d)}</div>`;
+    if (d.plus_tard.length) {
+      html += `<details class="plus-tard"${plusTardOuvert ? ' open' : ''}>
+        <summary>Plus tard (${d.plus_tard.length})</summary>
+        <div class="liste">${d.plus_tard.map(carteAVoir).join('')}</div></details>`;
+    }
+  }
+  cible.innerHTML = html;
+  brancherPiedDeLaFile(cible, d);
+}
+
+// « Voir la suite », ou, une fois la file entière à l'écran, les offres qu'elle ne porte pas.
+function piedDeLaFile(d) {
+  const suite = d.a_voir.length - cartesMontrees;
+  return suite > 0
+    ? `<button class="discret voir-suite">Voir la suite (${suite})</button>${liensVersToutes({ ...d, a_voir_restantes: 0 })}`
+    : liensVersToutes(d);
+}
+
+function brancherPiedDeLaFile(cible, d) {
+  // L'état « À voir », les autres filtres vidés : il ramène aussi les « Plus tard » et les
+  // offres au-dessus du seuil (décision 3 du plan du lot 3, réponse 25).
+  $$('[data-vers-toutes]', cible).forEach(b => {
+    b.onclick = () => {
+      viderFiltres();
+      $('#f-etat').value = 'a_voir';
+      afficherVue('offres');
+    };
+  });
+  const voirSuite = $('.voir-suite', cible);
+  if (voirSuite) voirSuite.onclick = () => {
+    // Les cartes neuves s'ajoutent, celles d'avant ne se redessinent pas : un geste en cours sur
+    // l'une d'elles garde son bouton éteint.
+    const neuves = d.a_voir.slice(cartesMontrees, cartesMontrees + PAS_DE_LA_FILE);
+    cartesMontrees += PAS_DE_LA_FILE;
+    const pied = $('.pied-de-la-file', cible);
+    pied.previousElementSibling.insertAdjacentHTML('beforeend', neuves.map(carteAVoir).join(''));
+    pied.innerHTML = piedDeLaFile(d);
+    brancherPiedDeLaFile(cible, d);
+    // Le bouton touché a disparu : le curseur passe à la première carte neuve, sans défiler.
+    $(`.carte-a-voir[data-id="${Number(neuves[0].id)}"] .offre-titre`, cible).focus({ preventScroll: true });
+  };
+}
+
 // « Non » : le motif reste obligatoire, c'est lui qui dit ce que le score rate. Les plus
-// fréquents se choisissent d'un toucher. Une annonce disparue s'archive, sans motif.
-// Le panneau s'ouvre tout de suite, au nom de l'offre : rien ne le lie à une autre offre
+// fréquents écartent d'un toucher ; un motif écrit attend « Écarter ». Une annonce disparue
+// s'archive, sans motif. Le panneau s'ouvre tout de suite, au nom de l'offre : rien ne le lie à une autre offre
 // touchée pendant que les motifs fréquents arrivent.
 function demanderNon(id, titre) {
   $('#fenetre-contenu').innerHTML = `
     <h2>Pourquoi non ?</h2>
     <p class="titre-panneau">${echapper(titre)}</p>
-    <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.</p>
+    <p class="resume">Le motif est obligatoire : c'est lui qui dira ce que le score rate.
+      Toucher un motif déjà donné écarte l'offre.</p>
     <div class="motifs" data-pour="${Number(id)}"></div>
     <textarea id="motif-non" aria-label="Le motif" placeholder="Ou écris-le : trop junior, stack sans rapport…"></textarea>
     <div class="actions">
@@ -809,35 +1077,48 @@ function demanderNon(id, titre) {
     </div>`;
   const fenetre = $('#fenetre');
   ouvrirFenetre();
-  remplirMotifs(id);
+  // Un seul geste à la fois, quel que soit le bouton : deux touchés de suite écriraient tous les
+  // deux. Sa fin ne ferme que ce panneau : un autre a pu prendre sa place entre-temps.
+  const panneau = $('#fenetre-contenu .motifs');
+  let enCours = false;
+  const unSeul = (bouton, geste) => {
+    if (enCours) return;
+    enCours = true;
+    gesteNeuf(bouton, async () => {
+      try {
+        await geste();
+        if (panneau.isConnected) fenetre.close();
+      } finally { enCours = false; }
+    });
+  };
+  const ecarter = (bouton, motif) => unSeul(bouton, () => changerStatut(id, 'ecartee', motif));
+  remplirMotifs(id, ecarter);
   $('#btn-annuler-non').onclick = () => fenetre.close();
   $('#btn-ecarter-non').onclick = ev => {
     const motif = $('#motif-non').value.trim();
     if (!motif) { message('Un motif est nécessaire.', true); return; }
-    gesteNeuf(ev.currentTarget, async () => {
-      await changerStatut(id, 'ecartee', motif);
-      fenetre.close();
-    });
+    ecarter(ev.currentTarget, motif);
   };
-  $('#btn-plus-en-ligne').onclick = ev => gesteNeuf(ev.currentTarget, async () => {
-    await constater(id, false);
-    fenetre.close();
-  });
+  $('#btn-plus-en-ligne').onclick = ev => unSeul(ev.currentTarget, () => constater(id, false));
 }
 
 // Les motifs fréquents ne vont qu'au panneau de leur offre, s'il est encore affiché : un
-// « Non » touché entre-temps sur une autre offre a pris sa place.
-async function remplirMotifs(id) {
+// « Non » touché entre-temps sur une autre offre a pris sa place. Ils arrivent après le panneau et
+// le décalent : ils restent éteints un instant, sans quoi un toucher qui visait le champ écarterait
+// l'offre avec un motif au hasard.
+const DELAI_DES_MOTIFS_MS = 600;
+
+async function remplirMotifs(id, ecarter) {
   let motifs;
   try { motifs = (await api('/api/motifs?limite=6')).motifs || []; }
   catch (e) { return; /* sans les motifs fréquents, le champ libre suffit */ }
   const zone = $(`#fenetre-contenu .motifs[data-pour="${Number(id)}"]`);
   if (!zone || !$('#fenetre').open) return;
   zone.innerHTML = motifs.map(m =>
-    `<button class="discret" data-motif="${echapper(m)}">${echapper(m)}</button>`).join('');
-  $$('[data-motif]', zone).forEach(b => {
-    b.onclick = () => { $('#motif-non').value = b.dataset.motif; };
-  });
+    `<button class="discret" data-motif="${echapper(m)}" disabled>${echapper(m)}</button>`).join('');
+  const boutons = $$('[data-motif]', zone);
+  boutons.forEach(b => { b.onclick = () => ecarter(b, b.dataset.motif); });
+  setTimeout(() => boutons.forEach(b => { b.disabled = false; }), DELAI_DES_MOTIFS_MS);
 }
 
 // Les pastilles (décision 9 du plan du lot 3) : l'onglet « Plus » et la ligne « Mes
@@ -867,10 +1148,10 @@ async function compterPastilles() {
 // ---------------------------------------------------------------------------
 // La fiche par état (ADR-0003, § 4)
 //
-// L'offre, son état, et une seule ligne d'actions : celle de cet état. Le reste attend,
-// replié : pourquoi ce score, les notes, les autres actions. Un geste fait depuis la fiche
+// L'offre, son état, et une seule ligne d'actions : celle de cet état. Puis le texte de
+// l'annonce, coupé après quelques lignes. Le reste attend, replié : pourquoi ce score, les notes, les autres actions. Un geste fait depuis la fiche
 // la rouvre sur le nouvel état ; ceux qui ouvrent leur propre fenêtre (la préparation, le
-// canal, la relance, l'entretien, « Non ») y prennent sa place.
+// canal, les dates, la relance, l'entretien, « Non ») y prennent sa place.
 // ---------------------------------------------------------------------------
 
 // La réponse du recruteur, d'un toucher : chaque bouton écrit son statut.
@@ -886,8 +1167,9 @@ function actionsDeFiche(o) {
       // Remise à plus tard, l'offre perd « Plus tard », comme sa carte.
       // Archivée non plus : le statut changerait, sans que l'offre paraisse dans « Plus tard ».
       return `<button data-action="postuler">Je postule</button>
-        ${o.statut === 'a_traiter' || o.archivee_le ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
-        <button class="discret" data-action="non">Non</button>`;
+        ${(o.statut === 'a_traiter' && !o.revenue) || o.archivee_le ? '' : '<button class="discret" data-action="plus-tard">Plus tard</button>'}
+        <button class="discret" data-action="non">Non</button>
+        ${o.archivee_le ? '' : lignesDates(o)}`;
     case 'je_postule':
       // Sans dossier, la préparation ; avec, l'envoi, et « Dossier prêt », qui porte les pièces,
       // le destinataire et l'affinement (décision 12 du plan du lot 2). Les deux passent par
@@ -901,11 +1183,13 @@ function actionsDeFiche(o) {
         <button class="discret" data-action="preparer">Dossier prêt ›</button>`;
     case 'envoyee':
       return `<button data-action="relance">Mot de relance</button>
-        ${boutonsReponse([['entretien', 'Entretien'], ['refus', 'Refus'], ['accepte', 'Acceptée']])}
-        ${relanceAttendue(o) ? `<span class="menu">Relance le ${echapper(o.date_relance_due)}</span>` : ''}`;
+        ${boutonsReponse([...(o.statut === 'reponse_recue' ? [] : [['reponse_recue', "Réponse d'attente"]]),
+          ['entretien', 'Entretien'], ['refus', 'Refus'], ['accepte', 'Acceptée']])}
+        ${lignesDates(o)}`;
     case 'entretien':
       return `<button data-action="entretien">Préparer l'entretien</button>
-        ${boutonsReponse([['refus', 'Refus'], ['accepte', 'Acceptée']])}`;
+        ${boutonsReponse([['refus', 'Refus'], ['accepte', 'Acceptée']])}
+        ${lignesDates(o)}`;
     default:
       // Close : aucune action. Le motif d'une écartée, s'il existe ; un refus ou une
       // acceptation peut garder en base le motif d'un ancien écartement, qui ne dit plus rien.
@@ -925,6 +1209,39 @@ function blocArchivee(o) {
     </div>`;
 }
 
+// Le texte de l'annonce, sous les actions : c'est lui qu'on lit pour décider. Il se replie après
+// quelques lignes (style.css), et « Lire la suite » ne paraît que s'il dépasse
+// (`brancherAnnonce`). Un extrait se dit : ce qui élimine l'offre peut être dans le reste.
+function blocAnnonce(o) {
+  const texte = String(o.description || '').trim();
+  const incomplet = o.extrait || !texte;
+  const note = texte ? "Ce n'est qu'un extrait : lis l'annonce entière avant de postuler."
+    : "Aucun texte n'est enregistré pour cette offre.";
+  return `<section class="annonce">
+      <h3>L'annonce</h3>
+      ${incomplet ? `<p class="resume">${note}</p>` : ''}
+      ${texte ? `<div class="texte-annonce">${echapper(texte.replace(/\n\s*\n\s*/g, '\n\n'))}</div>
+        <button class="discret lire-suite" aria-expanded="false" hidden>Lire la suite</button>` : ''}
+      ${incomplet ? '<button class="discret" data-action="detail">Compléter le texte ›</button>' : ''}
+    </section>`;
+}
+
+// La fenêtre ouverte, et elle seule, dit si le texte dépasse. `deplie` : il l'était déjà, avant un
+// geste qui rouvre la même fiche.
+function brancherAnnonce(deplie) {
+  const texte = $('#fenetre-contenu .texte-annonce');
+  if (!texte || texte.scrollHeight <= texte.clientHeight) return;
+  const bouton = $('#fenetre-contenu .lire-suite');
+  const poser = ouvert => {
+    texte.classList.toggle('deplie', ouvert);
+    bouton.setAttribute('aria-expanded', String(ouvert));
+    bouton.textContent = ouvert ? 'Replier' : 'Lire la suite';
+  };
+  bouton.hidden = false;
+  bouton.onclick = () => poser(!texte.classList.contains('deplie'));
+  poser(deplie);
+}
+
 function contenuFiche(o) {
   const n = niveau(o.score);
   const meta = [o.employeur, o.lieu].filter(Boolean)
@@ -941,12 +1258,14 @@ function contenuFiche(o) {
       <span class="score ${n}">${echapper(o.score)}</span>
     </div>
     <div class="meta">${meta}</div>
+    ${etiquettesOffre(o)}
     <div class="etat-et-annonce">
       <span class="etat-fiche">${echapper(etat)}</span>
       ${annonce}
     </div>
     ${blocArchivee(o)}
     <div class="actions ligne-actions">${actionsDeFiche(o)}</div>
+    ${blocAnnonce(o)}
     <details class="repli" data-repli="score">
       <summary>Pourquoi ce score</summary>
       <ul class="contribs">${contribs || '<li>aucune contribution</li>'}</ul>
@@ -966,17 +1285,22 @@ function contenuFiche(o) {
   </div>`;
 }
 
-async function ouvrirFiche(id) {
+// `siLibre` : la fiche d'une notification ne prend pas la place d'une fenêtre ouverte pendant
+// qu'elle se chargeait.
+async function ouvrirFiche(id, { siLibre = false } = {}) {
   const o = await api(`/api/offres/${id}`);
   const fenetre = $('#fenetre');
+  if (siLibre && fenetre.open) return;
   const contenu = $('#fenetre-contenu');
   // Rouverte sur la même offre, après un geste, elle garde ouverts les volets qu'on avait ouverts.
   const avant = fenetre.open ? $('.fiche', contenu) : null;
-  const ouverts = avant && Number(avant.dataset.id) === Number(o.id)
-    ? $$('details[open]', avant).map(d => d.dataset.repli) : [];
+  const meme = Boolean(avant) && Number(avant.dataset.id) === Number(o.id);
+  const ouverts = meme ? $$('details[open]', avant).map(d => d.dataset.repli) : [];
+  const annonceDepliee = meme && Boolean($('.texte-annonce.deplie', avant));
   contenu.innerHTML = contenuFiche(o);
   $$('details[data-repli]', contenu).forEach(d => { d.open = ouverts.includes(d.dataset.repli); });
   ouvrirFenetre();
+  brancherAnnonce(annonceDepliee);
 }
 
 // Le statut, puis la fiche sur le nouvel état ; `changerStatut` recharge la vue de derrière.
@@ -984,11 +1308,15 @@ async function ouvrirFiche(id) {
 // se ferme, et son bouton ne se réactive pas (un second toucher réécrirait le statut).
 async function changerStatutPuisFiche(id, statut) {
   await changerStatut(id, statut);
+  await rouvrirFiche(id);
+}
+
+async function rouvrirFiche(id) {
   try {
     await ouvrirFiche(id);
   } catch (e) {
     $('#fenetre').close();
-    message(`Statut enregistré, mais la fiche n'a pas pu se recharger : ${causeDe(e)}.`, true);
+    message(`C'est enregistré, mais la fiche n'a pas pu se recharger : ${causeDe(e)}.`, true);
   }
 }
 
@@ -1491,7 +1819,12 @@ const GROUPES_CANDIDATURES = ['je_postule', 'envoyee', 'entretien'];
 function ligneCandidature(o, groupe) {
   let repere = '';
   if (groupe === 'je_postule') repere = o.dossier ? 'dossier prêt' : 'à préparer';
-  else if (groupe === 'envoyee' && relanceAttendue(o)) repere = `relance le ${o.date_relance_due}`;
+  else if (relanceAttendue(o)) repere = `relance le ${jourLisible(o.date_relance_due)}`;
+  else if (o.statut === 'reponse_recue') {
+    repere = `réponse d'attente${o.date_reprise ? `, reprendre contact le ${jourLisible(o.date_reprise)}` : ''}`;
+  } else if (groupe === 'entretien') {
+    repere = o.date_entretien ? `le ${jourLisible(o.date_entretien)}` : 'date à noter';
+  }
   return `<button class="offre ligne-candidature" data-action="fiche" data-id="${Number(o.id)}">
     <span class="offre-titre">${echapper(o.titre)}</span>
     ${o.employeur ? `<span class="menu">${echapper(o.employeur)}</span>` : ''}
@@ -1878,6 +2211,10 @@ document.addEventListener('click', ev => {
     ? changerStatutPuisFiche(id, 'a_traiter') : changerStatut(id, 'a_traiter')));
   // Le panneau « Non » nomme l'offre : l'intitulé de sa carte, ou de sa fiche.
   else if (a === 'non') demanderNon(id, $('.offre-titre', offre)?.textContent.trim() || '');
+  else if (a === 'dates') changerDates(id).catch(e => message(e.message, true));
+  // Une attente et un entretien demandent leur date ; un refus ou une acceptation s'écrit.
+  else if (a === 'reponse' && bouton.dataset.statut === 'reponse_recue') noterAttente(id);
+  else if (a === 'reponse' && bouton.dataset.statut === 'entretien') noterEntretien(id);
   else if (a === 'reponse') gesteNeuf(bouton, () => changerStatutPuisFiche(id, bouton.dataset.statut));
   else if (a === 'revenir') gesteNeuf(bouton, () => changerStatutPuisFiche(id, 'nouveau'));
   else if (a === 'notes') gesteNeuf(bouton, () => enregistrerNotes(id, bouton));
@@ -2943,8 +3280,9 @@ synchroniserPush();
 // L'entrée dans la console (décision 15). Une entrée qui porte déjà sa vue, celle d'une page
 // rechargée, la montre, sans fenêtre ; si elle porte aussi la fenêtre, un retour retire cette
 // entrée morte, et son `popstate`, sur la même vue, ne la recharge pas. Sinon, « À faire » est la
-// première entrée, à l'adresse `/`. La notification ouvre `/?filtre=nouveau` : la file, qu'elle
-// annonce. Un ancien lien d'entrée ouvre « Toutes les offres », posée au-dessus d'« À faire »
+// première entrée, à l'adresse `/`. La notification de plusieurs offres ouvre `/?filtre=nouveau` :
+// la file, qu'elle annonce. Celle d'une seule ouvre `/?offre=<id>` : sa fiche, sur « À faire », que
+// le retour referme. Un ancien lien d'entrée ouvre « Toutes les offres », posée au-dessus d'« À faire »
 // (décision 3 du plan du lot 3) : `?filtre=<statut>`, que le serveur traduit en état
 // (`data-etat-demande`, le JS ne traduit aucun statut), ou `?atout=`.
 //
@@ -2960,9 +3298,14 @@ if (entreeChargee && entreeChargee.vue) {
   if (entreeChargee.fenetre) reculer(1);
 } else {
   const etatDemande = document.body.dataset.etatDemande || '';
-  const atoutDemande = new URLSearchParams(location.search).get('atout') || '';
+  const demande = new URLSearchParams(location.search);
+  const atoutDemande = demande.get('atout') || '';
+  const offreDemandee = Number(demande.get('offre'));
   history.replaceState({ vue: 'a-faire', precedente: null, profondeur: 0 }, '', '/');
   if (etatDemande) $('#f-etat').value = etatDemande;
   atoutFiltre = atoutDemande;
   afficherVue(etatDemande || atoutDemande ? 'offres' : 'a-faire');
+  if (Number.isInteger(offreDemandee) && offreDemandee > 0) {
+    ouvrirFiche(offreDemandee, { siLibre: true }).catch(e => message(e.message, true));
+  }
 }

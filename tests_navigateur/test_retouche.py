@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from .test_cibles_tactiles import DOIGT, TELEPHONE, page_au_telephone
+from .test_cibles_tactiles import DOIGT, TELEPHONE
 
 LETTRE = """Camille Exemple
 
@@ -50,19 +50,6 @@ def dossier_invente(serveur, monkeypatch):
     db.changer_statut(offre_id, "interessante")
     db.maj_champs(offre_id, dossier_chemin=str(repertoire))
     return offre_id, repertoire / "lettre-de-motivation.md"
-
-
-@pytest.fixture
-def console_attendue() -> list[str]:
-    return []
-
-
-@pytest.fixture
-def telephone(navigateur, serveur, console_attendue):
-    with page_au_telephone(navigateur, serveur, console_attendue) as page:
-        page.goto(serveur)
-        expect(page.locator("#contenu-a-faire")).not_to_be_empty()
-        yield page
 
 
 def _editer(page, offre_id: int):

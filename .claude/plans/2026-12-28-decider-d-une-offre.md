@@ -2,7 +2,7 @@
 
 **Objectif :** la fiche et la carte portent de quoi décider, la file tient en quelques écrans, et une notification mène à l'offre qu'elle annonce.
 
-**Architecture :** aucune colonne neuve, aucun appel de plus : tout ce que la fiche et la carte montrent est déjà dans la réponse de l'API. Le serveur ne change que pour compter les offres au-dessus du seuil, et pour porter l'offre d'une notification à travers la connexion. Le code part en trois PR, l'une après l'autre.
+**Architecture :** aucune colonne neuve, aucun appel de plus : tout ce que la fiche et la carte montrent est déjà dans la réponse de l'API. Le serveur ne change que pour compter les offres au-dessus du seuil, et pour porter l'offre d'une notification à travers la connexion. Le code part en une PR : ses trois tâches touchent les mêmes lignes de `app.js`, et ont été relues ensemble.
 
 **Spec :** l'issue `veille-emploi#71`.
 
@@ -29,12 +29,14 @@
 - `au_dessus_du_seuil` et `seuil` dans la réponse de `/api/offres` — une page ouverte avant le déploiement, qui les ignore — les clés s'ajoutent, aucune ne change
 - la notification d'une seule offre ouvre `/?offre=<id>` — une console de version précédente, après un retour arrière — elle ignore le paramètre et ouvre « À faire »
 - l'offre portée par `/connexion?offre=<id>` — la page de connexion, ouverte à tous — seul un entier positif passe : le test essaie une adresse à la place
-- la carte et la fiche reçoivent des lignes neuves — les écrans à 390 px et les intitulés de 200 caractères sans espace — les tests de débordement existants, sur une source et un contrat longs
+- la carte et la fiche reçoivent des lignes neuves — les écrans à 390 px et les intitulés de 200 caractères sans espace — `test_une_source_et_un_contrat_longs_ne_debordent_pas`
+- un motif fréquent écarte aussitôt — un toucher qui visait autre chose, ou un geste déjà en cours — les motifs restent éteints un instant à leur arrivée, et le panneau ne fait partir qu'un geste ; `test_les_motifs_arrives_apres_coup_n_ecartent_pas_aussitot` et `test_un_seul_geste_a_la_fois_dans_non`
+- « Voir la suite » pendant une préparation — le bouton éteint d'une carte déjà à l'écran — `test_voir_la_suite_ne_rallume_pas_un_geste_en_cours`
 - dix cartes au lieu de cinquante — le lot du suivi (« Plus tard » avec une échéance), dont les offres échues reviennent en tête d'« À voir » — la file garde l'ordre du serveur : elles restent parmi les dix premières
 
 ## Revues
 
-- la revue de chaque PR, avant sa fusion : Tâche 1, Tâche 2, Tâche 3
+- la revue du code, avant sa fusion : Tâche 1, Tâche 2, Tâche 3
 - la revue finale et la relecture de ses corrections : Tâche 4
 
 ---

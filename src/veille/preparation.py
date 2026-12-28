@@ -145,7 +145,7 @@ def preparer(
     # Ni lecture ni complétude ne retiennent « Générer avec l'extrait », « Générer quand même »,
     # ni une régénération : le dossier a déjà été accepté une fois.
     passer = forcer or regenerer
-    if not passer and _est_un_extrait(offre):
+    if not passer and est_un_extrait(offre):
         # Un extrait n'a aucun texte enregistré : un refus de la lecture ne suit aucune alerte.
         refus = _lire_l_annonce(offre_id, offre, alertes)
         if refus is not None:
@@ -210,7 +210,7 @@ def _emporter_l_historique(ancien: Path | None, nouveau: Path) -> None:
         shutil.copytree(source, cible)
 
 
-def _est_un_extrait(offre: Mapping[str, Any]) -> bool:
+def est_un_extrait(offre: Mapping[str, Any]) -> bool:
     """Une description plus courte que `LONGUEUR_EXTRAIT`, ou marquée partielle, que la source a
     donnée : un texte complet déjà enregistré (`enrichi_le`, que `appliquer_texte` pose et que
     `db.annuler_texte_complet` retire) n'en est plus un, quelle que soit sa longueur. Court, la
