@@ -22,6 +22,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from . import accord
 from .config import CHEMIN_GABARITS, CHEMIN_KIT
 
 # En-deca, ce n'est pas une relance, c'est de l'impatience. Au-delà de 45
@@ -41,12 +42,19 @@ class Relance:
     jours: int = 0
     avertissements: list[str] = field(default_factory=list)
     marqueurs_restants: list[str] = field(default_factory=list)
+    # L'annonce ne dit pas sa langue, ou en dit une que le code ne sert pas :
+    # rien n'est redige, et l'ecran la fait choisir.
+    langue_a_choisir: bool = False
+    # Celle qu'il a choisie pour cette offre, vide sinon : l'ecran propose l'autre.
+    langue_choisie: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {"texte": self.texte, "objet": self.objet,
                 "gabarit": self.gabarit, "jours": self.jours,
                 "avertissements": self.avertissements,
-                "marqueurs_restants": self.marqueurs_restants}
+                "marqueurs_restants": self.marqueurs_restants,
+                "langue_a_choisir": self.langue_a_choisir,
+                "langue_choisie": self.langue_choisie}
 
 
 def _jour(valeur: str | None) -> date | None:
@@ -112,7 +120,7 @@ def _corps_du_gabarit(brut: str) -> str:
 def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
     """Le mot de relance pour cette candidature."""
     aujourdhui = aujourdhui or date.today()
-    r = Relance()
+    r = Relance(langue_choisie=offre.get("langue_choisie") or "")
 
     envoyee = _jour(offre.get("date_candidature"))
     if not envoyee:
@@ -149,10 +157,12 @@ def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
 
         langue = detecter_langue(offre)
         if langue not in LANGUES_SERVIES:
+            r.langue_a_choisir = True
             r.avertissements.append(
                 f"Langue de l'annonce : {langue_lisible(langue)}. Aucune "
                 f"relance n'a été rédigée — une relance dans la mauvaise "
-                f"langue se remarque autant qu'une lettre.")
+                f"langue se remarque autant qu'une lettre. Choisis la langue, "
+                f"et elle se rédige depuis ton gabarit.")
         else:
             r.avertissements.append(
                 "Aucun gabarit de relance trouvé. Dépose `relance.md` dans ton kit.")
@@ -172,7 +182,8 @@ def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
     }
     brut = _corps_du_gabarit(chemin.read_text(encoding="utf-8"))
     r.texte = _RE_MARQUEUR.sub(
-        lambda m: valeurs.get(m.group(1)) or f"[[{m.group(1)} - À COMPLÉTER]]", brut)
+        lambda m: valeurs.get(m.group(1)) or f"[[{m.group(1)} - À COMPLÉTER]]",
+        accord.accorder(brut, valeurs))
     r.marqueurs_restants = sorted(set(re.findall(r"\[\[([^\]]+)\]\]", r.texte)))
 
     premiere = next((l.strip() for l in r.texte.splitlines()
