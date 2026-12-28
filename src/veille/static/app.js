@@ -425,6 +425,11 @@ async function chargerReglages() {
       </div>`;
 
     $('#btn-seuil').onclick = async ev => {
+      // Vide, `Number` le lirait 0, et toute offre ferait sonner le téléphone.
+      if (!$('#seuil').value.trim()) {
+        message("Donne un seuil entre 0 et 200. L'ancien reste en place.", true);
+        return;
+      }
       ev.target.disabled = true;
       try {
         const d = await api('/api/reglages/seuil', {
@@ -2270,6 +2275,9 @@ function ouvrirFenetre() {
   if (fenetre.open) return;
   history.pushState({ ...history.state, fenetre: true }, '');
   fenetre.showModal();
+  // Une fenêtre modale couvre la page et la rend inerte, messages compris : ils y entrent, et en
+  // ressortent à sa fermeture.
+  fenetre.append($('#messages'));
 }
 
 // Fermée sans traverser l'historique (« Fermer », Échap, un geste qui la ferme, ou le retour
@@ -2277,6 +2285,8 @@ function ouvrirFenetre() {
 // entrée par un retour. Fermée par le retour, rien à retirer : `close` part après le `popstate`,
 // et l'entrée courante est déjà celle de la vue.
 $('#fenetre').addEventListener('close', () => {
+  // Rouverte avant ce `close`, elle garde les messages.
+  if (!$('#fenetre').open) document.body.append($('#messages'));
   if (!history.state?.fenetre) return;
   retourDeFermeture = true;
   reculer(1);
