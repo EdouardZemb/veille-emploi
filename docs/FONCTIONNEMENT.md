@@ -22,6 +22,10 @@ Après un changement d'état (« Plus tard », « Non », « Je l'ai envoyée »
 réponse), le message propose « Annuler » pendant huit secondes : l'offre retrouve
 son état d'avant, motif et dates compris. Seul le dernier geste s'annule ainsi.
 
+Une note ou un texte d'annonce pas encore enregistré se garde sur l'appareil :
+il revient dans son champ après un retour, une fenêtre fermée ou une session
+expirée. L'enregistrer l'efface, se déconnecter efface tous les brouillons.
+
 Dans « Plus », *Toutes les offres* montre une ligne par offre (l'intitulé,
 l'employeur, le score, l'état), qui ouvre sa fiche, sous trois filtres
 toujours visibles : la recherche, l'état et la famille. Sans état choisi, elle

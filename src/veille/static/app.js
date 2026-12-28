@@ -511,7 +511,7 @@ async function chargerAppareils() {
         b.disabled = true;
         try {
           await api(`/api/auth/sessions/${b.dataset.session}`, { method: 'DELETE' });
-          if (courante) { location.href = '/connexion'; return; }
+          if (courante) { oublierLesBrouillons(); location.href = '/connexion'; return; }
           message('Appareil déconnecté.');
           chargerAppareils();
         } catch (e) { message(e.message, true); b.disabled = false; }
@@ -596,6 +596,62 @@ function demanderCanal(id) {
     };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Les brouillons : une note ou un texte d'annonce saisi, pas encore enregistré
+//
+// Chaque frappe se garde sur cet appareil : le retour d'Android, une fenêtre fermée, une session
+// expirée ou l'application tuée ne perdent plus rien. Enregistré, le brouillon part ; se
+// déconnecter les efface tous.
+// ---------------------------------------------------------------------------
+
+const PREFIXE_BROUILLON = 'veille:brouillon:';
+const cleBrouillon = (genre, id) => `${PREFIXE_BROUILLON}${genre}:${Number(id)}`;
+
+function oublierBrouillon(genre, id) {
+  try { localStorage.removeItem(cleBrouillon(genre, id)); }
+  catch { /* navigation privée : rien n'y est gardé */ }
+}
+
+function oublierLesBrouillons() {
+  try {
+    Object.keys(localStorage).filter(cle => cle.startsWith(PREFIXE_BROUILLON))
+      .forEach(cle => localStorage.removeItem(cle));
+  } catch { /* navigation privée : rien n'y est gardé */ }
+}
+
+// Garde ce que reçoit `champ`, et y remet le brouillon, s'il diffère de ce qui est enregistré
+// (`enregistre`) : l'écran le dit alors, et propose de revenir au texte enregistré. Rend vrai si
+// un brouillon est revenu.
+function garderBrouillon(champ, genre, id, enregistre = '') {
+  const cle = cleBrouillon(genre, id);
+  champ.addEventListener('input', () => {
+    try {
+      if (champ.value === enregistre) localStorage.removeItem(cle);
+      else localStorage.setItem(cle, champ.value);
+    } catch { /* navigation privée, ou plus de place : la saisie continue sans brouillon */ }
+  });
+  let brouillon = null;
+  try { brouillon = localStorage.getItem(cle); } catch { /* navigation privée */ }
+  // Un champ de formulaire normalise les fins de ligne : la comparaison passe par lui.
+  champ.value = enregistre;
+  enregistre = champ.value;
+  if (brouillon === null || brouillon === enregistre) return false;
+  champ.value = brouillon;
+  const avis = document.createElement('p');
+  avis.className = 'avert avis-brouillon';
+  avis.innerHTML = `Pas encore enregistré : c'est ta saisie, retrouvée sur cet appareil.
+    <button type="button" class="discret">${enregistre ? 'Revenir au texte enregistré' : 'Effacer'}</button>`;
+  $('button', avis).onclick = () => {
+    champ.value = enregistre;
+    oublierBrouillon(genre, id);
+    avis.remove();
+  };
+  champ.after(avis);
+  return true;
+}
+
+$('#bloc-quitter form').addEventListener('submit', oublierLesBrouillons);
 
 // ---------------------------------------------------------------------------
 // La file « À faire » (ADR-0003, § 3)
@@ -938,6 +994,7 @@ async function ouvrirFiche(id) {
   const ouverts = avant && Number(avant.dataset.id) === Number(o.id)
     ? $$('details[open]', avant).map(d => d.dataset.repli) : [];
   contenu.innerHTML = contenuFiche(o);
+  if (garderBrouillon($('#notes-fiche', contenu), 'notes', o.id, o.notes || '')) ouverts.push('notes');
   $$('details[data-repli]', contenu).forEach(d => { d.open = ouverts.includes(d.dataset.repli); });
   ouvrirFenetre();
 }
@@ -958,6 +1015,7 @@ async function changerStatutPuisFiche(id, statut) {
 async function enregistrerNotes(id, bouton) {
   const notes = $('textarea', bouton.closest('.fiche')).value;
   await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify({ notes }) });
+  oublierBrouillon('notes', id);
   message('Notes enregistrées.');
   await ouvrirFiche(id);
 }
@@ -990,6 +1048,8 @@ async function preparerCandidature(id, bouton, options = {}) {
       method: 'POST',
       body: JSON.stringify(options),
     });
+    // L'étape `texte` après un texte collé dit son refus : il reste en brouillon.
+    if (options.texte && r.etape !== 'texte') oublierBrouillon('texte', id);
     afficherEtape(id, r, options);
     rafraichir();
   } catch (e) {
@@ -1048,7 +1108,8 @@ function afficherEtapeTexte(id, r, texte = '') {
       <button class="discret" id="btn-avec-extrait">Générer avec l'extrait</button>
     </div>
     <p class="menu">Avec l'extrait seul, la lettre sera plus générique.</p>`);
-  $('#texte-etape').value = texte || '';
+  // Un texte refusé est aussi le brouillon : il revient par lui, ou par `texte` sans stockage.
+  if (!garderBrouillon($('#texte-etape'), 'texte', id)) $('#texte-etape').value = texte || '';
   $('#btn-preparer-texte').onclick = ev => {
     const colle = $('#texte-etape').value;
     if (!colle.trim()) { message("Colle d'abord le texte de l'annonce.", true); return; }
@@ -1533,10 +1594,15 @@ async function ouvrirDetail(id) {
     brancherVerification(id);
     brancherDestinataire(id);
     brancherExigences(id);
+    garderBrouillon($('#notes'), 'notes', id, o.notes || '');
+    const colle = $('#texte-annonce');
+    if (colle) garderBrouillon(colle, 'texte', id);
 
     $('#enregistrer-notes').onclick = async () => {
       await api(`/api/offres/${id}`, { method: 'POST', body: JSON.stringify({ notes: $('#notes').value }) });
-      message('Notes enregistrees.');
+      oublierBrouillon('notes', id);
+      $('#notes + .avis-brouillon')?.remove();
+      message('Notes enregistrées.');
     };
 
     const traiter = r => {
@@ -1577,6 +1643,8 @@ async function ouvrirDetail(id) {
       try {
         traiter(await api(`/api/offres/${id}/texte`, { method: 'POST', body: JSON.stringify({ texte }) }));
         $('#texte-annonce').value = '';
+        oublierBrouillon('texte', id);
+        $('#texte-annonce + .avis-brouillon')?.remove();
       } catch (e) { message(e.message, true); }
       finally { ev.target.disabled = false; }
     };
