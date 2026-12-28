@@ -375,6 +375,7 @@ TRAVAUX_D_UNE_OFFRE = (
     ("veille.lettre", "derniere_version"),
     ("veille.lettre", "historiser"),
     ("veille.dossier", "regenerer_pdf"),
+    ("veille.retouche", "enregistrer"),
 )
 
 # Une relance, tout recalcul d'une seule offre, et l'affinement : sa
@@ -393,6 +394,7 @@ GESTES_SUR_UNE_OFFRE = (
     ("POST", "/api/offres/{id}/affiner", None),
     ("POST", "/api/offres/{id}/affiner/appliquer", None),
     ("POST", "/api/offres/{id}/affiner/annuler", None),
+    ("POST", "/api/offres/{id}/lettre", {"texte": "Une lettre d'essai, retouchée."}),
 )
 
 

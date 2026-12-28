@@ -480,6 +480,40 @@ def _provenance_coherente(lettre: L.Lettre) -> Controle:
 # --------------------------------------------------------------------------
 
 
+def alertes_du_texte(repertoire: Path) -> list[str]:
+    """Ce que « Dossier prêt » dit du texte de la lettre, sans rien bloquer.
+
+    Seulement ce qui est ETABLI : une affirmation interdite trouvée, une lettre
+    vide, une retouche qui ampute le PDF. Un contrôle qui n'a pas pu tourner ne
+    paraît pas ici, et le silence ne veut pas dire « vérifié » : c'est `verifier`
+    qui rend les trois états."""
+    from . import rendu
+
+    repertoire = Path(repertoire)
+    if not (repertoire / L.NOM_LETTRE).exists():
+        return []
+    lue = L.lire(repertoire, ignorer_meta=True)
+    retouchee = L.est_retouchee(repertoire)
+    if not rendu.blocs_rendus(lue.texte, notes_comprises=retouchee):
+        return ["La lettre est vide : touche « Modifier la lettre » pour l'écrire."]
+    alertes = []
+    affirmations = _affirmations_interdites(lue)
+    if affirmations.etat == ECHEC:
+        lignes = [l.strip(" ·") for l in affirmations.constat.splitlines()[1:]]
+        alertes.append("La lettre affirme ce que tu as décidé de ne jamais affirmer : "
+                       + " ; ".join(lignes) + ".")
+    # Sur une lettre générée, la note interne est celle du gabarit, à sa place : en fin de
+    # fichier. Sur une lettre retouchée, dont les notes sont parties, c'est son texte qu'elle coupe.
+    if retouchee:
+        coupe = next((b for b in rendu.blocs_rendus(lue.texte, notes_comprises=True)
+                      if rendu.bloc_a_jeter(b)), None)
+        if coupe is not None:
+            alertes.append(
+                f"Le PDF s'arrête avant le paragraphe « {coupe[:60]}… » : une de ses formules se "
+                f"lit comme une note interne (« ne pas envoyer », par exemple). Reformule-le.")
+    return alertes
+
+
 def verifier(repertoire: Path, offre: dict[str, Any] | None = None) -> Verdict:
     """Le verdict sur le texte TEL QU'IL EST sur le disque.
 

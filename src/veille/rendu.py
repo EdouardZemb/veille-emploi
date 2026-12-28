@@ -113,15 +113,10 @@ def _markdown_minimal(echappe: str) -> str:
     return _CODE.sub(r"\1", sortie)
 
 
-def _en_html(texte: str) -> tuple[str, int]:
-    """Markdown simple -> HTML. Les marqueurs restants sont mis en evidence.
-
-    Les blocs internes sont retires AVANT le comptage : un marqueur qui vit
-    dans une note de gabarit n'est pas un marqueur a completer dans la
-    lettre, et le compter ferait sonner une alarme pour rien.
-    """
-    paragraphes = []
-    restants = 0
+def _blocs(texte: str, notes_comprises: bool = False) -> list[str]:
+    """Les paragraphes du PDF, dans l'ordre. `notes_comprises` ne s'arrete pas
+    a une note interne."""
+    blocs = []
     for bloc in re.split(_SEPARATEUR_BLOC, texte):
         bloc = bloc.strip()
         # Un filet horizontal ne se met pas dans une lettre : dans le
@@ -131,8 +126,27 @@ def _en_html(texte: str) -> tuple[str, int]:
         # Des qu un bloc se declare interne, lui et TOUT ce qui suit
         # s arretent la : ces notes vivent en fin de fichier et
         # s etalent sur plusieurs paragraphes.
-        if bloc_a_jeter(bloc):
+        if bloc_a_jeter(bloc) and not notes_comprises:
             break
+        blocs.append(bloc)
+    return blocs
+
+
+def blocs_rendus(markdown: str, notes_comprises: bool = False) -> list[str]:
+    """Les paragraphes que le PDF de cette lettre montre, en Markdown."""
+    return _blocs(_corps(markdown), notes_comprises)
+
+
+def _en_html(texte: str) -> tuple[str, int]:
+    """Markdown simple -> HTML. Les marqueurs restants sont mis en evidence.
+
+    Les blocs internes sont retires AVANT le comptage : un marqueur qui vit
+    dans une note de gabarit n'est pas un marqueur a completer dans la
+    lettre, et le compter ferait sonner une alarme pour rien.
+    """
+    paragraphes = []
+    restants = 0
+    for bloc in _blocs(texte):
         restants += len(_A_COMPLETER.findall(bloc))
         echappe = _markdown_minimal(html.escape(bloc).replace(chr(10), "<br>"))
         # Apres echappement, les crochets sont intacts : on les repere ici.

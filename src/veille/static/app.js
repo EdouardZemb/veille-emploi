@@ -1064,6 +1064,10 @@ function afficherEtapeEchec(id, r, options = {}) {
 
 const REGENERER_REMPLACE =
   "Régénérer remplace la lettre, même affinée : l'ancienne reste dans l'historique du dossier.";
+// Sur une lettre retouchée, le mot générique ne suffit pas : c'est son travail qui part.
+const REGENERER_EFFACE = "Tu as retouché cette lettre : régénérer la refait sans tes retouches. "
+  + "L'ancienne reste dans l'historique du dossier. Pour changer un nom ou une adresse, "
+  + "« Modifier la lettre » garde tout le reste.";
 
 // « Dossier prêt » : à qui la lettre est adressée, chaque pièce sous son nom d'envoi (un
 // formulaire en ligne, au téléphone, les demande une à une), le paquet en zip, l'annonce,
@@ -1101,6 +1105,7 @@ function afficherDossierPret(id, r) {
   // La référence part dans la lettre avec ou sans destinataire : elle se montre toujours.
   const reference = montre.reference_annonce
     ? `<p class="resume menu">Référence de l'annonce : ${echapper(montre.reference_annonce)}</p>` : '';
+  const remplace = d.retouchee ? REGENERER_EFFACE : REGENERER_REMPLACE;
   const pieces = (d.pieces || []).length
     ? `<ul class="fichiers">${d.pieces.map(p => `<li class="fichier">
         <a href="/api/offres/${Number(id)}/dossier/${encodeURIComponent(p.fichier)}?pour_envoi=true" download>${echapper(p.nom)}</a></li>`).join('')}</ul>`
@@ -1124,6 +1129,7 @@ function afficherDossierPret(id, r) {
     ${adressee}
     ${reference}
     ${pieces}
+    ${d.lettre ? '<div class="actions ligne-actions"><button class="discret" id="btn-modifier-lettre">Modifier la lettre</button></div>' : ''}
     <div class="actions ligne-actions">${paquet}</div>
     ${lienAnnonce(r.url, "Voir l'annonce ›")}
     <div class="actions ligne-actions">
@@ -1136,6 +1142,8 @@ function afficherDossierPret(id, r) {
     <div id="zone-destinataire"></div>
     <div id="zone-affinement"></div>`);
   $('#btn-envoyee-pret').onclick = () => demanderCanal(id);
+  const modifier = $('#btn-modifier-lettre');
+  if (modifier) modifier.onclick = () => gesteNeuf(modifier, () => ouvrirEditeur(id));
   const regenerer = $('#btn-regenerer');
   if (regenerer) regenerer.onclick = () => preparerCandidature(id, regenerer, { regenerer: true });
   // Chaque bouton s'efface devant ce qu'il montre : le bloc porte son propre titre.
@@ -1145,7 +1153,7 @@ function afficherDossierPret(id, r) {
     $('#zone-regenerer').innerHTML = `<div class="bloc">
       <h3>Régénérer le dossier</h3>
       <p class="resume menu">La lettre et les pièces se refont d'après l'offre et ton kit
-        d'aujourd'hui. ${REGENERER_REMPLACE}</p>
+        d'aujourd'hui. ${remplace}</p>
       <div class="actions"><button class="discret" id="btn-regenerer-oui">Régénérer maintenant</button></div>
     </div>`;
     const oui = $('#btn-regenerer-oui');
@@ -1154,7 +1162,7 @@ function afficherDossierPret(id, r) {
   $('#btn-destinataire-pret').onclick = ev => {
     ev.currentTarget.hidden = true;
     $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et régénérer',
-      REGENERER_REMPLACE);
+      remplace);
     brancherDestinataire(id, bouton => preparerCandidature(id, bouton, { regenerer: true }));
   };
   $('#btn-affiner-pret').onclick = async ev => {
@@ -1162,6 +1170,124 @@ function afficherDossierPret(id, r) {
     $('#zone-affinement').innerHTML = await blocAffinement(id);
     brancherAffinement(id);
   };
+}
+
+// ---------------------------------------------------------------------------
+// « Modifier la lettre » : l'éditeur, au téléphone d'abord
+//
+// Une zone par paragraphe du PDF, dans l'ordre de la lettre. Une ligne vide en commence un
+// autre, une zone vidée le retire. Chaque marqueur à compléter a son bouton, qui le sélectionne
+// dans son paragraphe : on tape par-dessus, sans viser les crochets du doigt. À chaque frappe, le
+// texte se garde sur l'appareil : le retour d'Android, ou l'application tuée, ne le perd pas.
+// ---------------------------------------------------------------------------
+
+const MARQUEUR = /\[\[([^\]]+)\]\]/g;
+const cleBrouillon = id => `veille-lettre-${Number(id)}`;
+
+// Le stockage de l'appareil peut se refuser (navigation privée, place épuisée) : l'éditeur
+// marche alors sans brouillon.
+function lireBrouillon(id) {
+  try {
+    const garde = JSON.parse(localStorage.getItem(cleBrouillon(id)));
+    return Array.isArray(garde) && garde.every(p => typeof p === 'string') ? garde : null;
+  } catch { return null; }
+}
+
+function garderBrouillon(id, paragraphes) {
+  try {
+    if (paragraphes) localStorage.setItem(cleBrouillon(id), JSON.stringify(paragraphes));
+    else localStorage.removeItem(cleBrouillon(id));
+  } catch { /* sans brouillon */ }
+}
+
+async function ouvrirEditeur(id) {
+  const enregistree = (await api(`/api/offres/${Number(id)}/lettre`)).paragraphes;
+  const brouillon = lireBrouillon(id);
+  const repris = Boolean(brouillon) && JSON.stringify(brouillon) !== JSON.stringify(enregistree);
+  afficherEditeur(id, enregistree, repris ? brouillon : enregistree, repris);
+}
+
+function afficherEditeur(id, enregistree, paragraphes, repris) {
+  // Une lettre vide garde une zone où écrire.
+  const textes = paragraphes.length ? paragraphes : [''];
+  montrerEtape(`<h2>Modifier la lettre</h2>
+    ${repris ? `<p class="avert">Ton texte pas encore enregistré est repris ici.</p>
+      <div class="actions ligne-actions"><button class="discret" id="btn-oublier-brouillon">Repartir de la lettre enregistrée</button></div>` : ''}
+    <div id="marqueurs-lettre"></div>
+    <div class="paragraphes-lettre">${textes.map((_, i) =>
+      `<textarea aria-label="Paragraphe ${i + 1}" rows="1"></textarea>`).join('')}</div>
+    <p class="menu">Une ligne vide commence un nouveau paragraphe. Un paragraphe vidé disparaît.</p>
+    <div class="actions ligne-actions">
+      <button id="btn-enregistrer-lettre">Enregistrer et refaire le PDF</button>
+      <button class="discret" id="btn-quitter-lettre">Revenir au dossier</button>
+    </div>`);
+  const zones = $$('.paragraphes-lettre textarea');
+  const lire = () => zones.map(z => z.value);
+  zones.forEach((zone, i) => {
+    zone.value = textes[i];
+    ajusterHauteur(zone);
+    zone.oninput = () => {
+      ajusterHauteur(zone);
+      montrerMarqueurs(zones);
+      garderBrouillon(id, lire());
+    };
+  });
+  montrerMarqueurs(zones);
+  const oublier = $('#btn-oublier-brouillon');
+  if (oublier) oublier.onclick = () => {
+    garderBrouillon(id, null);
+    afficherEditeur(id, enregistree, enregistree, false);
+  };
+  $('#btn-enregistrer-lettre').onclick = ev => enregistrerLettre(id, ev.currentTarget, lire());
+  // Le brouillon reste : revenir au dossier n'est pas renoncer à son texte.
+  $('#btn-quitter-lettre').onclick = ev => preparerCandidature(id, ev.currentTarget);
+}
+
+// La zone suit son texte. La fenêtre défile pour son compte : sa position est reprise, sinon
+// la hauteur remise à zéro la ferait sauter à chaque frappe.
+function ajusterHauteur(zone) {
+  const fenetre = $('#fenetre');
+  const position = fenetre.scrollTop;
+  zone.style.height = 'auto';
+  zone.style.height = `${zone.scrollHeight + zone.offsetHeight - zone.clientHeight}px`;
+  fenetre.scrollTop = position;
+}
+
+function montrerMarqueurs(zones) {
+  const cible = $('#marqueurs-lettre');
+  const trouves = zones.flatMap(zone => [...zone.value.matchAll(MARQUEUR)].map(m => ({ zone, m })));
+  cible.innerHTML = trouves.length
+    ? `<p class="resume">À compléter : touche un passage, puis tape par-dessus.</p>
+      <div class="actions">${trouves.map(({ m }) => `<button class="discret marqueur-lettre">${
+        echapper(m[1].replace(/\s*-\s*A COMPLETER\s*$/i, ''))}</button>`).join('')}</div>`
+    : '';
+  $$('button', cible).forEach((bouton, i) => {
+    bouton.onclick = () => {
+      const { zone, m } = trouves[i];
+      zone.focus({ preventScroll: true });
+      zone.setSelectionRange(m.index, m.index + m[0].length);
+      zone.scrollIntoView({ block: 'center' });
+    };
+  });
+}
+
+// En échec, l'écran et le brouillon gardent le texte : on réessaie du même bouton.
+async function enregistrerLettre(id, bouton, paragraphes) {
+  const libelle = bouton.textContent;
+  bouton.disabled = true;
+  bouton.textContent = 'Enregistrement…';
+  try {
+    const r = await api(`/api/offres/${Number(id)}/lettre`, {
+      method: 'POST', body: JSON.stringify({ texte: paragraphes.join('\n\n') }),
+    });
+    garderBrouillon(id, null);
+    afficherEtape(id, r, {});
+    message('Lettre enregistrée.');
+  } catch (e) {
+    message(e.message, true);
+    bouton.disabled = false;
+    bouton.textContent = libelle;
+  }
 }
 
 // ---------------------------------------------------------------------------
