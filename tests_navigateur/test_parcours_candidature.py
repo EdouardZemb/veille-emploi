@@ -576,8 +576,9 @@ def test_les_motifs_arrives_apres_coup_n_ecartent_pas_aussitot(telephone, parcou
         if (b) { o.disconnect(); b.click(); window.touche = true; }
     }).observe(document.querySelector('.motifs'), { childList: true })""")
     motifs[0].fulfill(json={"motifs": ["motif inventé tardif"]})
-    telephone.wait_for_function("window.touche")
     expect(telephone.locator("[data-motif]")).to_be_enabled()
+    # Pas de `wait_for_function` : la politique de sécurité de la page refuse `eval`.
+    assert telephone.evaluate("window.touche") is True
     assert statuts == []
 
 
