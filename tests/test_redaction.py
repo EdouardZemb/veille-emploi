@@ -7,6 +7,7 @@ protège la personne qui signe, pas le talent du modèle.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 from datetime import timedelta
@@ -213,17 +214,17 @@ def test_un_gabarit_non_reconnu_ne_se_devine_pas(texte):
     assert redaction.composer(texte, ["Neuf."]) is None
 
 
-KIT = """**Camille Exemple**
+GABARIT = """**Camille Exemple**
 
 [[ton téléphone]]
 
-Fret Digital AG  ·  [[contact_civilite - À COMPLÉTER]] [[contact - À COMPLÉTER]]
+{{employeur}}  ·  {{contact_civilite}} {{contact}}
 
-[[adresse_entreprise - À COMPLÉTER]]
+{{adresse_entreprise}}
 
 **Application — Computerised System Validation (CSV) Engineer**
 
-Dear [[contact_civilite - À COMPLÉTER]] [[contact - À COMPLÉTER]],
+Dear {{contact_civilite}} {{contact}},
 
 Old.
 
@@ -235,8 +236,15 @@ Enclosures: CV · four certificates
 """
 
 
-def test_ce_qui_depend_de_l_offre_suit_le_corps():
-    assert redaction.composer(KIT, ["New."], "Test Manager", "Dominique Modèle", "Rue Inventée 1, Bâle") == """\
+# La lettre que la génération rend vraiment, et celle d'un dossier d'avant les libellés.
+KIT = dossier._remplir(GABARIT, {"employeur": "Fret Digital AG"})[0]
+KIT_ANCIEN = re.sub(r"\{\{(\w+)\}\}", r"[[\1 - À COMPLÉTER]]",
+                    GABARIT.replace("{{employeur}}", "Fret Digital AG"))
+
+
+@pytest.mark.parametrize("kit", [KIT, KIT_ANCIEN])
+def test_ce_qui_depend_de_l_offre_suit_le_corps(kit):
+    assert redaction.composer(kit, ["New."], "Test Manager", "Dominique Modèle", "Rue Inventée 1, Bâle") == """\
 **Camille Exemple**
 
 [[ton téléphone]]
@@ -258,8 +266,9 @@ Yours sincerely,
 """
 
 
-def test_sans_destinataire_dans_l_annonce_aucun_marqueur_ne_reste():
-    texte = redaction.composer(KIT, ["New."], "Test Manager")
+@pytest.mark.parametrize("kit", [KIT, KIT_ANCIEN])
+def test_sans_destinataire_dans_l_annonce_aucun_marqueur_ne_reste(kit):
+    texte = redaction.composer(kit, ["New."], "Test Manager")
     assert "COMPLÉTER" not in texte and "Fret Digital AG\n\n**Application" in texte
     assert "Dear Hiring Team," in texte
 

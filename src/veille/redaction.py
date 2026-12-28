@@ -43,7 +43,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from . import affinement, config, db, dossier, lettre, preferences, rendu
+from . import accord, affinement, config, db, dossier, lettre, preferences, rendu
 from .config import contient, normaliser
 
 log = logging.getLogger(__name__)
@@ -521,12 +521,24 @@ def _de_l_annonce(valeur: str, offre: Mapping[str, Any]) -> str:
     return " ".join(valeur.split()) if serre and serre in _serre(_annonce(offre)) else ""
 
 
+def _marqueur(*cles: str) -> str:
+    """Le motif du marqueur resté vide de l'une de ces clés : par son libellé, comme la génération
+    l'écrit, ou par sa clé, comme dans les lettres d'avant les libellés."""
+    noms = "|".join(re.escape(nom) for cle in cles for nom in (cle, accord.LIBELLES[cle]))
+    return rf"\[\[(?:{noms})[ \t]*-[^\]]*\]\]"
+
+
+# La civilité et le nom se suivent : ensemble, ils font place à un seul contact.
+_UN_CONTACT = _marqueur("contact_civilite", "contact")
+_CONTACT = re.compile(rf"{_UN_CONTACT}(?:[ \t]*{_UN_CONTACT})*")
+_ADRESSE = re.compile(_marqueur("adresse_entreprise"))
+
+
 def _entete(bloc: str, contact: str, adresse: str) -> str:
     """Un bloc d'avant la formule d'appel, ses marqueurs restants remplis ou retirés. Les tiens,
     ceux de tes coordonnées, restent : le PDF les montre."""
-    if "contact" in bloc:
-        bloc = re.sub(r"\[\[contact[^\]]*\]\](?:[ \t]*\[\[contact[^\]]*\]\])*", contact, bloc)
-    bloc = re.sub(r"\[\[adresse_entreprise[^\]]*\]\]", adresse, bloc)
+    bloc = _CONTACT.sub(lambda _: contact, bloc)
+    bloc = _ADRESSE.sub(lambda _: adresse, bloc)
     return re.sub(r"[ \t]*·[ \t]*$", "", bloc, flags=re.MULTILINE).strip()
 
 
