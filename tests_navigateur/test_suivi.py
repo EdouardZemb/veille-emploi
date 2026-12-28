@@ -67,6 +67,14 @@ def _enregistrer(page) -> None:
     page.locator("#fenetre").get_by_role("button", name="Enregistrer", exact=True).click()
 
 
+def _refus(page):
+    """Le refus dit dans le panneau, sous les champs : jamais en bas de l'écran, loin d'eux."""
+    refus = page.locator(".panneau-dates").get_by_role("alert")
+    expect(refus).to_be_in_viewport()
+    expect(page.locator(".message.erreur")).to_have_count(0)
+    return refus
+
+
 def test_je_l_ai_envoyee_propose_les_dates_et_la_relance_suit_l_envoi(telephone, offre):
     offre_id = offre("interessante")
     _fiche(telephone, offre_id).locator('[data-action="envoyee"]').click()
@@ -88,12 +96,36 @@ def test_une_date_refusee_garde_le_panneau_et_sa_saisie(telephone, offre, consol
     offre_id = offre("interessante")
     _fiche(telephone, offre_id).locator('[data-action="envoyee"]').click()
     telephone.get_by_label("Relancer le").fill(_dans(-1))
+    expect(telephone.locator("#fenetre")).to_contain_text("Toucher un canal enregistre l'envoi")
     telephone.locator('[data-canal="LinkedIn"]').click()
-    expect(telephone.locator(".message.erreur")).to_contain_text(
-        "La relance ne peut pas précéder l'envoi")
+    expect(_refus(telephone)).to_contain_text("La relance ne peut pas précéder l'envoi")
     expect(telephone.get_by_label("Relancer le")).to_have_value(_dans(-1))
     expect(telephone.locator('[data-canal="LinkedIn"]')).to_be_enabled()
     assert _lire(offre_id)["statut"] == "interessante"
+
+    # Un second refus remplace le premier, et un envoi accepté ferme le panneau.
+    telephone.get_by_label("Envoyée le").fill(_dans(5))
+    telephone.locator('[data-canal="LinkedIn"]').click()
+    expect(_refus(telephone)).not_to_contain_text("précéder l'envoi")
+    telephone.get_by_label("Envoyée le").fill(_dans(-2))
+    telephone.get_by_label("Relancer le").fill(_dans(8))
+    telephone.locator('[data-canal="LinkedIn"]').click()
+    expect(telephone.locator("#fenetre")).not_to_be_visible()
+    assert _lire(offre_id)["statut"] == "candidature_envoyee"
+
+
+def test_un_refus_venu_apres_la_fermeture_se_dit_quand_meme(telephone, offre, console_attendue):
+    console_attendue.append("400 (Bad Request)")
+    offre_id = offre("interessante")
+    retenues: list = []
+    telephone.route(f"**/api/offres/{offre_id}/statut", retenues.append)
+    _fiche(telephone, offre_id).locator('[data-action="envoyee"]').click()
+    telephone.get_by_label("Relancer le").fill(_dans(-1))
+    telephone.locator('[data-canal="LinkedIn"]').click()
+    expect(telephone.locator('[data-canal="cabinet"]')).to_be_disabled()
+    telephone.get_by_role("button", name="Fermer").click()
+    retenues[0].continue_()
+    expect(telephone.locator(".message.erreur")).to_contain_text("précéder l'envoi")
 
 
 def test_la_relance_se_deplace_depuis_la_fiche(telephone, offre):
@@ -125,7 +157,7 @@ def test_un_entretien_se_date_et_se_rappelle(telephone, offre):
     fiche.get_by_role("button", name="Entretien", exact=True).click()
     # Sans jour, rien ne part, et le panneau reste.
     _enregistrer(telephone)
-    expect(telephone.locator(".message.erreur")).to_contain_text("Choisis un jour")
+    expect(_refus(telephone)).to_contain_text("Choisis un jour")
     telephone.get_by_label("Le", exact=True).fill(_dans(1))
     telephone.get_by_label("À (facultatif)").fill("14:30")
     _enregistrer(telephone)

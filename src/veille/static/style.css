@@ -216,6 +216,8 @@ details.plus-tard > .liste{margin-top:6px}
 #fenetre-contenu .resume{overflow-wrap:anywhere}
 /* Les dates du suivi : un champ par ligne, au doigt. */
 .panneau-dates{display:flex;flex-direction:column;gap:10px;margin:10px 0}
+.panneau-dates .refus{margin:0;color:var(--mauvais)}
+.panneau-dates .refus:empty{display:none}
 .champ-date{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px}
 .champ-date input{min-height:44px;min-width:150px;color-scheme:dark}
 .panneau-dates button,dialog [data-canal]{min-height:44px}
