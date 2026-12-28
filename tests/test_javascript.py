@@ -290,7 +290,8 @@ const corps = [{ erreur: 'origine' }, { detail: 'offre inconnue' }, { erreur: 'c
     assert "VEILLE_URL" in origine, origine
     assert detail == "offre inconnue"
     assert code_neuf == "code_neuf"
-    assert sans_json == "Forbidden"
+    # Pas le texte du statut, en anglais, et vide en HTTP/2.
+    assert sans_json == "Le serveur a rencontré une erreur (403)."
 
 
 # --------------------------------------------------------------------------

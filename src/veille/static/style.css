@@ -280,6 +280,11 @@ dialog textarea{
 .avert.grave{background:rgba(239,100,97,.14);border-left-color:var(--mauvais);color:var(--texte)}
 /* Le bandeau de la console qui sert l'exemple par oubli : sous les onglets, sur toute la largeur. */
 .avert.bandeau{margin:0;border-radius:0;padding:10px 16px}
+/* La panne de réseau colle avec les onglets : opaque, les offres défilent dessous. */
+#panne{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  background:linear-gradient(rgba(240,180,41,.12),rgba(240,180,41,.12)),var(--fond2)}
+#panne[hidden]{display:none}
+#panne button{min-height:44px;flex-shrink:0}
 dialog textarea#texte-annonce{min-height:150px;font-family:inherit}
 
 /* ---------- messages ---------- */
