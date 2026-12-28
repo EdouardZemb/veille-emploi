@@ -251,7 +251,7 @@ def _remplir(gabarit: str, valeurs: dict[str, str]) -> tuple[str, list[str]]:
         if cle in valeurs and valeurs[cle]:
             return valeurs[cle]
         manquants.append(cle)
-        return f"[[{cle} - À COMPLÉTER]]"
+        return accord.a_completer(cle)
 
     def traiter(morceau: str) -> str:
         # Les sections d'abord : ce qu'elles retirent ne doit pas etre
@@ -756,8 +756,9 @@ def destinataire_en_rouge(repertoire: Path) -> bool:
     n'en porte aucun (« Madame, Monsieur, ») ne laisse rien à compléter."""
     from . import rendu
 
-    cles = {m.split(" - ")[0].strip() for m in rendu.marqueurs(lire_lettre(repertoire) or "")}
-    return not cles.isdisjoint(_MARQUEURS_DESTINATAIRE)
+    noms = {m.split(" - ")[0].strip() for m in rendu.marqueurs(lire_lettre(repertoire) or "")}
+    # La clé elle-même se lit dans les lettres d'avant les libellés.
+    return any(cle in noms or accord.LIBELLES[cle] in noms for cle in _MARQUEURS_DESTINATAIRE)
 
 
 def chemin_du_dossier(offre: Mapping[str, Any]) -> Path | None:
@@ -878,15 +879,11 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
             offre, langue=_langue_du_gabarit(texte_gabarit)
         )
         brut = _inserer_paragraphe(texte_gabarit, assemble.paragraphe)
-        contenu, manquants = _remplir(brut, valeurs)
+        contenu, _ = _remplir(brut, valeurs)
         (cible / "lettre-de-motivation.md").write_text(contenu, encoding="utf-8")
         # La méta d'une lettre retouchée ne décrit plus celle-ci, que personne n'a encore reprise.
         (cible / lettre.NOM_META).unlink(missing_ok=True)
         fichiers.append("lettre-de-motivation.md")
-        if manquants:
-            avertissements.append(
-                "Marqueurs à compléter à la main dans la lettre : " + ", ".join(sorted(set(manquants)))
-            )
     elif not alerte_langue:
         # `_choisir_lettre` explique deja son refus quand il en a un. On
         # n'ajoute un message generique que s'il n'a rien dit.
@@ -999,6 +996,12 @@ Dossier généré le {valeurs['date']}. Relis la lettre avant envoi.
                     avertissement_marqueurs(rendu_lettre.marqueurs_restants))
         else:
             avertissements.append(rendu_lettre.message)
+            # Avec un PDF, `avertissement_marqueurs` les compte déjà.
+            trous = rendu.marqueurs((cible / lettre.NOM_LETTRE).read_text(encoding="utf-8"))
+            if trous:
+                avertissements.append(
+                    "À compléter à la main dans la lettre : "
+                    + ", ".join(dict.fromkeys(t.split(" - ")[0] for t in trous)) + ".")
 
     # --- 5. DEUX paquets, et c'est le point important ---------------------
     #

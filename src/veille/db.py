@@ -367,15 +367,20 @@ def journaliser(offre_id: int, type_evt: str, detail: str = "") -> None:
         )
 
 
+# Ce qu'un changement de statut ecrit, et que « Annuler » remet.
+CHAMPS_DU_STATUT = ("statut", "motif_ecartement", "canal_candidature", *suivi.COLONNES)
+
+
 def changer_statut(
     offre_id: int,
     statut: str,
     motif: str | None = None,
     canal: str | None = None,
     dates: Mapping[str, Any] | None = None,
-) -> None:
+) -> dict[str, Any]:
     """Le statut, et les dates qu'il porte : celles de `dates`, que rend
-    `suivi.dates_du_statut` ; sans elles, leurs défauts."""
+    `suivi.dates_du_statut` ; sans elles, leurs défauts. Rend
+    les `CHAMPS_DU_STATUT` d'avant, pour `annuler_statut`."""
     if dates is None:
         dates = suivi.dates_du_statut(statut, {}, {}, date.today())
     champs: dict[str, Any] = {"statut": statut, **dates}
@@ -386,8 +391,29 @@ def changer_statut(
 
     sets = ", ".join(f"{k} = ?" for k in champs)
     with connexion() as cx:
+        avant = cx.execute(
+            f"SELECT {', '.join(CHAMPS_DU_STATUT)} FROM offres WHERE id = ?", (offre_id,)
+        ).fetchone()
         cx.execute(f"UPDATE offres SET {sets} WHERE id = ?", (*champs.values(), offre_id))
     journaliser(offre_id, f"statut:{statut}", motif or canal or "")
+    return dict(avant) if avant else {}
+
+
+def annuler_statut(offre_id: int, apres: dict[str, Any], avant: dict[str, Any]) -> bool:
+    """Remet les `CHAMPS_DU_STATUT` d'avant un geste, qui les avait laisses `apres`. Faux, sans
+    rien ecrire, si l'un d'eux a change depuis, meme a statut egal (une date de relance corrigee
+    sur un autre appareil) : ce serait ecraser un geste plus recent."""
+    sets = ", ".join(f"{k} = ?" for k in CHAMPS_DU_STATUT)
+    inchanges = " AND ".join(f"{k} IS ?" for k in CHAMPS_DU_STATUT)
+    with connexion() as cx:
+        remis = cx.execute(
+            f"UPDATE offres SET {sets} WHERE id = ? AND {inchanges}",
+            (*(avant[k] for k in CHAMPS_DU_STATUT), offre_id,
+             *(apres[k] for k in CHAMPS_DU_STATUT)),
+        ).rowcount
+    if remis:
+        journaliser(offre_id, f"statut:{avant['statut']}", "geste annulé")
+    return bool(remis)
 
 
 def maj_champs(offre_id: int, **champs: Any) -> None:
@@ -736,50 +762,55 @@ def motifs_ecartement() -> list[dict[str, Any]]:
 
 def entonnoir() -> dict[str, Any]:
     """Statistiques de pilotage : volumes, taux de reponse par canal et par
-    famille, rendement des sources."""
+    famille, rendement des sources.
+
+    Une candidature se reconnait a son statut, pas a sa date d'envoi : la date reste sur une
+    offre revenue « À voir » apres une erreur, et manque a un entretien obtenu sans envoi."""
+    reponse = "statut IN ('reponse_recue','entretien','refus','accepte')"
+    candidature = f"(statut IN ('candidature_envoyee','relance_envoyee') OR {reponse})"
     with connexion() as cx:
         par_statut = {
             r["statut"]: r["n"]
             for r in cx.execute("SELECT statut, COUNT(*) n FROM offres GROUP BY statut").fetchall()
         }
         envoyees = cx.execute(
-            "SELECT COUNT(*) n FROM offres WHERE date_candidature IS NOT NULL"
+            f"SELECT COUNT(*) n FROM offres WHERE {candidature}"
         ).fetchone()["n"]
         repondues = cx.execute(
-            """SELECT COUNT(*) n FROM offres
-               WHERE date_candidature IS NOT NULL
-                 AND statut IN ('reponse_recue','entretien','refus','accepte')"""
+            f"""SELECT COUNT(*) n FROM offres
+               WHERE {candidature}
+                 AND {reponse}"""
         ).fetchone()["n"]
 
         par_canal = [
             dict(r)
             for r in cx.execute(
-                """SELECT COALESCE(NULLIF(canal_candidature,''),'non précisé') AS canal,
+                f"""SELECT COALESCE(NULLIF(canal_candidature,''),'non précisé') AS canal,
                           COUNT(*) AS envoyees,
-                          SUM(CASE WHEN statut IN ('reponse_recue','entretien','refus','accepte')
+                          SUM(CASE WHEN {reponse}
                                    THEN 1 ELSE 0 END) AS reponses
-                   FROM offres WHERE date_candidature IS NOT NULL
+                   FROM offres WHERE {candidature}
                    GROUP BY canal ORDER BY envoyees DESC"""
             ).fetchall()
         ]
         par_famille = [
             dict(r)
             for r in cx.execute(
-                """SELECT COALESCE(NULLIF(famille,''),'inconnue') AS famille,
+                f"""SELECT COALESCE(NULLIF(famille,''),'inconnue') AS famille,
                           COUNT(*) AS envoyees,
-                          SUM(CASE WHEN statut IN ('reponse_recue','entretien','refus','accepte')
+                          SUM(CASE WHEN {reponse}
                                    THEN 1 ELSE 0 END) AS reponses
-                   FROM offres WHERE date_candidature IS NOT NULL
+                   FROM offres WHERE {candidature}
                    GROUP BY famille ORDER BY envoyees DESC"""
             ).fetchall()
         ]
         par_source = [
             dict(r)
             for r in cx.execute(
-                """SELECT COALESCE(NULLIF(source,''),'inconnue') AS source,
+                f"""SELECT COALESCE(NULLIF(source,''),'inconnue') AS source,
                           COUNT(*) AS collectees,
                           SUM(CASE WHEN statut != 'ecartee' THEN 1 ELSE 0 END) AS retenues,
-                          SUM(CASE WHEN date_candidature IS NOT NULL THEN 1 ELSE 0 END) AS candidatures
+                          SUM(CASE WHEN {candidature} THEN 1 ELSE 0 END) AS candidatures
                    FROM offres GROUP BY source ORDER BY collectees DESC"""
             ).fetchall()
         ]

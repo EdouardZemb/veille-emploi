@@ -233,8 +233,10 @@ de ton gabarit que la console retouche, dans la lettre et dans la relance.
 Un marqueur inconnu ou vide **reste visible** dans le fichier généré :
 
 ```
-[[nom_du_marqueur - A COMPLETER]]
+[[civilité du contact - À COMPLÉTER]]
 ```
+
+Il porte le nom de ce qui manque ; un marqueur inconnu garde le nom que ton gabarit écrit.
 
 C'est délibéré. Une case vide se voit à la relecture ; une valeur inventée,
 non.
@@ -263,7 +265,8 @@ Les délais par défaut sont dans `src/veille/suivi.py`.
 
 « Mot de relance », dans la fiche d'une offre envoyée, remplit ton gabarit
 (`relance.md`, ou `relance_en.md` pour une annonce en anglais). La console n'envoie
-rien : tu relis, tu copies, tu envoies.
+rien : tu relis, tu copies, tu envoies. Chaque passage à compléter a son bouton au-dessus
+du texte, comme dans « Modifier la lettre » : tu le touches, puis tu tapes par-dessus.
 
 Quand la langue de l'annonce n'est pas reconnue, ou n'est ni le français ni
 l'anglais, l'écran propose « Français » et « Anglais », puis rédige depuis le gabarit
@@ -425,16 +428,23 @@ montre, chacun dans sa zone, sans les notes du gabarit. C'est toi qui écris : l
 console n'y ajoute rien.
 
 - Une ligne vide commence un nouveau paragraphe ; un paragraphe vidé disparaît.
+- Sous le paragraphe touché : « Monter », « Descendre », « Ajouter », « Enlever ».
 - Chaque passage encore à compléter a son bouton : touche-le, il se sélectionne
   dans la lettre, et tu tapes par-dessus.
 - « Enregistrer et refaire le PDF » écrit la lettre, puis refait le PDF, le zip
   d'envoi et le dossier complet, et revient à « Dossier prêt ».
 - Un texte pas encore enregistré se garde sur l'appareil : fermer l'écran ou
   l'application ne le perd pas, et l'éditeur le reprend, en le disant.
+- Si la lettre du dossier a changé pendant que tu écrivais, « Enregistrer » ne la
+  remplace pas d'emblée : l'éditeur le dit et garde ton texte. Enregistre de
+  nouveau pour garder le tien, ou repars de la lettre enregistrée.
 
 La lettre remplacée reste dans l'historique du dossier, notes du gabarit
-comprises. Si le PDF ne peut pas être refait, ton texte est gardé, et
-« Dossier prêt » le dit jusqu'à ce qu'il le soit : enregistre de nouveau.
+comprises. « Versions d'avant », au bas de l'éditeur, les montre, la plus
+récente d'abord. « Reprendre cette version » la met dans l'éditeur, et rien ne
+s'écrit avant « Enregistrer », qui en fait une version de plus. Si le PDF ne peut
+pas être refait, ton texte est gardé, et « Dossier prêt » le dit jusqu'à ce qu'il
+le soit : enregistre de nouveau.
 
 Rien de ce que dit le texte n'empêche d'enregistrer. « Dossier prêt » avertit
 d'une lettre vide, d'une affirmation que ta configuration interdit
@@ -494,7 +504,7 @@ ne fabrique rien à partir de rien.
 Rendu par WeasyPrint, installé **dans le venv du projet** — aucun paquet
 système, la règle d'isolation tient. Les marqueurs non remplis sont
 **surlignés en rouge** dans le PDF : impossible d'envoyer un
-`[[contact - A COMPLETER]]` sans le voir.
+`[[nom du contact - À COMPLÉTER]]` sans le voir.
 
 ### La phrase du CV
 

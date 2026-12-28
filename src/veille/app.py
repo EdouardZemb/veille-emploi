@@ -765,9 +765,30 @@ def api_statut(offre_id: int, corps: ChangementStatut):
         dates = suivi.dates_du_statut(corps.statut, corps.dates(), offre, date.today())
     except suivi.DateRefusee as refus:
         raise HTTPException(400, str(refus)) from None
-    db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal, dates=dates)
+    avant = db.changer_statut(offre_id, corps.statut, motif=corps.motif, canal=corps.canal,
+                              dates=dates)
     corps.journaliser(offre_id)
-    return {"ok": True, "offre": db.lire_offre(offre_id)}
+    offre = db.lire_offre(offre_id)
+    # `avant` et `apres` reviennent tels quels si le geste s'annule.
+    return {"ok": True, "offre": offre, "avant": avant,
+            "apres": {cle: offre[cle] for cle in db.CHAMPS_DU_STATUT}}
+
+
+class AnnulationStatut(BaseModel):
+    # L'état que le geste a laissé, et celui d'avant, tels que `api_statut` les a rendus.
+    apres: dict[str, str | None]
+    avant: dict[str, str | None]
+
+
+@app.post("/api/offres/{offre_id}/statut/annuler", dependencies=[Depends(auth.exiger_session)])
+def api_annuler_statut(offre_id: int, corps: AnnulationStatut):
+    """« Annuler », dans le message qui suit un geste."""
+    champs = set(db.CHAMPS_DU_STATUT)
+    if set(corps.avant) != champs or set(corps.apres) != champs or corps.avant["statut"] not in STATUTS:
+        raise HTTPException(400, "l'état d'avant est illisible")
+    if not db.annuler_statut(offre_id, corps.apres, corps.avant):
+        raise HTTPException(409, "Cette offre a changé depuis : rien n'est annulé.")
+    return {"ok": True}
 
 
 class MiseAJour(DatesDuSuivi):
@@ -914,17 +935,30 @@ def _ecrire_le_dossier(offre_id: int, geste: Callable[[], preparation.Etape]):
         return _erreur(409, "etat_incompatible")
     except retouche.LettreAbsente:
         raise HTTPException(404, "aucune lettre dans ce dossier") from None
+    except retouche.LettreChangee:
+        return _erreur(409, "lettre_changee")
 
 
 class DemandeLettre(BaseModel):
     texte: str
+    depart: str | None = None
 
 
 @app.get("/api/offres/{offre_id}/lettre", dependencies=[Depends(auth.exiger_session)])
 def api_ouvrir_lettre(offre_id: int):
     """La lettre du dossier, telle que l'éditeur la montre (`retouche.ouvrir`)."""
+    return _lire_la_lettre(lambda: retouche.ouvrir(offre_id))
+
+
+@app.get("/api/offres/{offre_id}/lettre/versions", dependencies=[Depends(auth.exiger_session)])
+def api_versions_lettre(offre_id: int):
+    """Les versions d'avant de la lettre (`retouche.versions`)."""
+    return _lire_la_lettre(lambda: {"versions": retouche.versions(offre_id)})
+
+
+def _lire_la_lettre(lecture: Callable[[], dict[str, Any]]) -> dict[str, Any]:
     try:
-        return retouche.ouvrir(offre_id)
+        return lecture()
     except preparation.OffreInconnue:
         raise HTTPException(404, "offre inconnue") from None
     except retouche.LettreAbsente:
@@ -938,7 +972,7 @@ def api_enregistrer_lettre(offre_id: int, demande: DemandeLettre):
     refus = _refus_sans_configuration_hors_conteneur()
     if refus is not None:
         return refus
-    return _ecrire_le_dossier(offre_id, lambda: retouche.enregistrer(offre_id, demande.texte))
+    return _ecrire_le_dossier(offre_id, lambda: retouche.enregistrer(offre_id, demande.texte, demande.depart))
 
 
 @app.get("/api/offres/{offre_id}/lettre/lecture", dependencies=[Depends(auth.exiger_session)])

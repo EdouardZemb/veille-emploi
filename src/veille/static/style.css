@@ -99,6 +99,7 @@ button:disabled{opacity:.5;cursor:default}
 .actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px}
 .actions button{padding:7px 11px;font-size:.86rem}
 .choix-langue{margin-bottom:12px}
+#marqueurs-relance:not(:empty) { margin-bottom: 12px; }
 .choix-langue button{min-height:44px}
 
 details.explication{margin-top:9px}
@@ -246,6 +247,8 @@ details.plus-tard > .liste{margin-top:6px}
 /* L'éditeur de la lettre : la zone suit son texte (`ajusterHauteur`). À 16 px au moins, le
    téléphone ne zoome pas sur la zone touchée. */
 .etape .paragraphes-lettre textarea{display:block;min-height:44px;margin:0 0 8px;font-size:1rem;line-height:1.45;resize:none;overflow:hidden}
+.outils-paragraphe{margin:0 0 14px}
+.version-lettre{white-space:pre-wrap;margin:0 0 8px}
 /* Enregistrer reste sous le pouce, où qu'on soit dans la lettre. */
 .barre-lettre{position:sticky;bottom:0;background:var(--fond2);padding:8px 0;z-index:1}
 
@@ -307,6 +310,8 @@ dialog textarea{
 .fichiers li{padding:4px 0}
 .fichiers a{color:var(--accent)}
 .avert{background:rgba(240,180,41,.12);border-left:3px solid var(--moyen);padding:9px 12px;border-radius:6px;margin:9px 0;font-size:.88rem}
+.avis-brouillon p{margin:0 0 7px}
+.texte-enregistre{white-space:pre-line}
 .avert.grave{background:rgba(239,100,97,.14);border-left-color:var(--mauvais);color:var(--texte)}
 /* Le bandeau de la console qui sert l'exemple par oubli : sous les onglets, sur toute la largeur. */
 .avert.bandeau{margin:0;border-radius:0;padding:10px 16px}
@@ -318,9 +323,13 @@ dialog textarea{
 dialog textarea#texte-annonce{min-height:150px;font-family:inherit}
 
 /* ---------- messages ---------- */
-#messages{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:60;display:flex;flex-direction:column;gap:8px}
+/* Sans largeur, `left:50%` ne laisserait aux messages que la moitié de l'écran. */
+#messages{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:60;display:flex;flex-direction:column;gap:8px;
+  width:max-content;max-width:calc(100vw - 28px)}
 .message{background:var(--fond3);border:1px solid var(--trait);border-radius:var(--rayon);padding:10px 16px;box-shadow:0 8px 28px rgba(0,0,0,.45);
   transition-property:opacity,translate;transition-duration:200ms;transition-timing-function:ease-out}
+.message.action{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:6px}
+.message.action button{min-height:44px;flex-shrink:0}
 .message.erreur{border-color:var(--mauvais);color:var(--mauvais)}
 /* Le message monte de 8 px en paraissant, et s'efface plus vite qu'il n'est venu :
    `message()` (app.js) pose `sortie`, puis le retire. */

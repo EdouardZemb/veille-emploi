@@ -1305,6 +1305,9 @@ def _dossier_a_la_lettre(texte, squelette=""):
 @pytest.mark.parametrize(("texte", "en_rouge"), [
     ("Madame, Monsieur,", False),
     ("Bonjour [[contact - À COMPLÉTER]],", True),
+    ("Bonjour [[nom du contact - À COMPLÉTER]],", True),
+    ("Bonjour [[civilité du contact - À COMPLÉTER]],", True),
+    ("[[adresse de l'entreprise - À COMPLÉTER]]", True),
     ("Bonjour [[contact_civilite - À COMPLÉTER]],", True),
     ("[[adresse_entreprise - À COMPLÉTER]]", True),
     # Un autre trou de la lettre ne parle pas du destinataire.

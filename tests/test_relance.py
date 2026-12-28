@@ -101,13 +101,15 @@ def test_un_gabarit_sans_separateur_est_pris_en_entier():
 
 def test_un_marqueur_sans_valeur_reste_visible():
     r = relance.preparer(_offre(contact_nom="", contact_civilite=""))
-    assert r.marqueurs_restants, "un trou doit se voir, pas disparaitre"
+    assert "nom du contact - À COMPLÉTER" in r.marqueurs_restants
+    assert "civilité du contact - À COMPLÉTER" in r.marqueurs_restants
+    assert "contact_civilite" not in r.texte
 
 
 def test_le_contact_connu_remplace_le_marqueur():
     r = relance.preparer(_offre(contact_nom="Dupont", contact_civilite="Madame"))
     assert "Dupont" in r.texte
-    assert "[[contact -" not in r.texte
+    assert "nom du contact" not in r.texte
 
 
 def test_lobjet_est_extrait_du_gabarit():
