@@ -12,8 +12,11 @@ from playwright.sync_api import expect
 from .test_cibles_tactiles import DOIGT
 from .test_parcours_candidature import (  # noqa: F401 (des fixtures)
     _carte,
+    _dossier,
+    _etape,
     _inventer,
     _ouvrir,
+    _simuler_preparation,
     console_attendue,
     parcours,
     telephone,
@@ -359,3 +362,70 @@ def test_se_deconnecter_efface_les_brouillons(telephone, parcours):  # noqa: F81
     telephone.get_by_role("button", name="Quitter").click()
     telephone.wait_for_url("**/connexion")
     assert telephone.evaluate("Object.keys(localStorage).filter(c => c.startsWith('veille'))") == []
+
+
+# --------------------------------------------------------------------------
+# « Dossier incomplet »
+# --------------------------------------------------------------------------
+
+
+def test_un_dossier_incomplet_se_dit_et_se_complete_par_la_langue(telephone, parcours):  # noqa: F811
+    """Un dossier sans paquet : la file, « Candidatures » et la fiche disent « incomplet ». La
+    langue choisie s'enregistre, puis le dossier se régénère. L'envoi reste offert."""
+    from veille import db, dossier
+
+    (offre_id,) = _inventer(["Offre inventée sans langue"], "incomplet", "interessante", SOURCE)
+    sans_paquet = dossier.CHEMIN_DOSSIERS / "dossier-sans-paquet"
+    sans_paquet.mkdir(parents=True)
+    db.maj_champs(offre_id, dossier_chemin=str(sans_paquet))
+    corps = _simuler_preparation(telephone, offre_id, [
+        _etape("pret", dossier=_dossier(incomplet=True, langue=True)),
+        _etape("pret", genere=True, dossier=_dossier(choisie="en")),
+        _etape("pret", genere=True, dossier=_dossier(choisie="fr")),
+    ])
+    _ouvrir(telephone, parcours["url"])
+    expect(telephone.locator(f'.ligne-a-finir[data-id="{offre_id}"] .raison')).to_have_text(
+        "Dossier incomplet")
+    telephone.click('.onglet[data-vue="candidatures"]')
+    expect(telephone.locator(f'.ligne-candidature[data-id="{offre_id}"] .repere')).to_have_text(
+        "dossier incomplet")
+    fiche = _ouvrir_notes(telephone, offre_id)
+    fiche.get_by_role("button", name="Dossier incomplet ›").click()
+    fenetre = telephone.locator("#fenetre")
+    expect(fenetre.locator("h2")).to_have_text("Dossier incomplet")
+    expect(fenetre.get_by_role("button", name="Je l'ai envoyée")).to_be_enabled()
+    fenetre.get_by_role("button", name="Anglais").click()
+    expect(fenetre.locator("h2")).to_have_text("Dossier prêt")
+    expect(fenetre.locator(".choix-langue")).to_have_count(0)
+    assert db.lire_offre(offre_id)["langue_choisie"] == "en"
+    assert corps == [{}, {"regenerer": True}]
+
+    # Touchée par erreur, elle se change en régénérant.
+    fenetre.get_by_role("button", name="Régénérer le dossier").click()
+    expect(fenetre.locator(".choix-langue button")).to_have_text(["Français"])
+    fenetre.get_by_role("button", name="Français").click()
+    expect(fenetre.locator(".choix-langue")).to_have_count(0)
+    assert db.lire_offre(offre_id)["langue_choisie"] == "fr"
+    assert corps == [{}, {"regenerer": True}, {"regenerer": True}]
+
+
+@pytest.mark.parametrize("statut, dit", [("refus", "Refus noté."), ("accepte", "Acceptation notée.")])
+def test_une_reponse_dit_son_geste_sans_couvrir_fermer(  # noqa: F811
+        telephone, parcours, statut, dit):
+    """Le message nomme le geste et, au bas de la fiche, « Fermer » se touche pendant qu'il est là."""
+    (offre_id,) = _inventer([f"Offre inventée, réponse {statut}"], f"reponse-{statut}",
+                            "candidature_envoyee", SOURCE)
+    _ouvrir(telephone, parcours["url"], f"/?offre={offre_id}")
+    fiche = telephone.locator(f'#fenetre .fiche[data-id="{offre_id}"]')
+    fiche.locator(f'[data-action="reponse"][data-statut="{statut}"]').click()
+    expect(telephone.locator(".message.action")).to_contain_text(dit)
+    expect(fiche.locator('[data-action="reponse"]')).to_have_count(0)
+    # Un écran bas, où la fiche défile : sans défiler, « Fermer » ne descend pas sous le message.
+    telephone.set_viewport_size({"width": 390, "height": 420})
+    fenetre = telephone.locator("#fenetre")
+    assert fenetre.evaluate("f => { f.scrollTop = f.scrollHeight; return f.scrollTop; }") > 0
+    fermer = fenetre.get_by_role("button", name="Fermer", exact=True)
+    bas = fermer.bounding_box()
+    assert telephone.locator(".message.action").bounding_box()["y"] >= bas["y"] + bas["height"]
+    fermer.click()
+    expect(fenetre).to_be_hidden()

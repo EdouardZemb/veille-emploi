@@ -7,6 +7,7 @@ WeasyPrint, et le texte s'enregistre de toute façon.
 from __future__ import annotations
 
 import itertools
+import re
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,8 @@ from playwright.sync_api import expect
 
 from .test_cibles_tactiles import DOIGT, TELEPHONE
 
+# Sans CV, et sans PDF là où WeasyPrint manque, le dossier de ces tests peut être incomplet.
+ECRAN_DU_DOSSIER = re.compile("Dossier (prêt|incomplet)")
 LETTRE = """Camille Exemple
 
 Madame, Monsieur,
@@ -56,7 +59,7 @@ def _editer(page, offre_id: int):
     """La fiche, « Dossier prêt › », puis « Modifier la lettre » ; rend les paragraphes."""
     page.evaluate("id => ouvrirFiche(id)", offre_id)
     fenetre = page.locator("#fenetre")
-    fenetre.get_by_role("button", name="Dossier prêt ›").click()
+    fenetre.get_by_role("button", name=ECRAN_DU_DOSSIER).click()
     fenetre.locator("#btn-modifier-lettre").click()
     expect(fenetre.locator("h2")).to_have_text("Modifier la lettre")
     return fenetre.locator(".paragraphes-lettre textarea")
@@ -78,7 +81,7 @@ def test_un_marqueur_se_touche_se_remplace_et_s_enregistre(telephone, dossier_in
     zones.nth(0).fill("Camille Exemple\n\nUne ligne de plus")
     zones.nth(1).fill("")
     _bouton(telephone, "Enregistrer").click()
-    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    expect(telephone.locator("#fenetre h2")).to_have_text(ECRAN_DU_DOSSIER)
     assert lettre.read_text(encoding="utf-8").split("\n\n") == [
         "Camille Exemple", "Une ligne de plus",
         "Je postule auprès de Dominique Inventé, par une phrase inventée assez longue pour tenir "
@@ -99,7 +102,7 @@ def test_un_texte_non_enregistre_survit_a_l_application_rechargee(telephone, dos
     _bouton(telephone, "Repartir de la lettre enregistrée").click()
     expect(zones.nth(1)).to_have_value("Madame, Monsieur,")
     _bouton(telephone, "Revenir au dossier").click()
-    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    expect(telephone.locator("#fenetre h2")).to_have_text(ECRAN_DU_DOSSIER)
     expect(_editer(telephone, offre_id).nth(1)).to_have_value("Madame, Monsieur,")
     expect(_bouton(telephone, "Repartir de la lettre enregistrée")).to_have_count(0)
 
@@ -136,7 +139,7 @@ def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente):
     _editer(telephone, offre_id).nth(1).fill("Bonjour,")
     _bouton(telephone, "Enregistrer").click()
     fenetre = telephone.locator("#fenetre")
-    expect(fenetre.locator("h2")).to_have_text("Dossier prêt")
+    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
     fenetre.get_by_role("button", name="destinataire").click()
     expect(fenetre).to_contain_text("régénérer la refait sans tes retouches")
 
@@ -165,7 +168,7 @@ def test_un_paragraphe_se_deplace_s_ajoute_et_s_enleve(telephone, dossier_invent
             "es => es.map(e => e.getBoundingClientRect().height)"):
         assert hauteur >= DOIGT
     _bouton(telephone, "Enregistrer").click()
-    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    expect(telephone.locator("#fenetre h2")).to_have_text(ECRAN_DU_DOSSIER)
     assert lettre.read_text(encoding="utf-8") == "A\n\nB\n\nC\n\nD"
 
 
@@ -196,7 +199,7 @@ def test_une_version_d_avant_se_lit_et_se_reprend(telephone, dossier_invente):
     # Rien n'est écrit avant « Enregistrer ».
     assert "Bonjour," in lettre.read_text(encoding="utf-8")
     _bouton(telephone, "Enregistrer").click()
-    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    expect(telephone.locator("#fenetre h2")).to_have_text(ECRAN_DU_DOSSIER)
     assert "Madame, Monsieur," in lettre.read_text(encoding="utf-8")
 
 
@@ -215,7 +218,7 @@ def test_une_lettre_changee_entre_temps_laisse_choisir(telephone, dossier_invent
     assert lettre.read_text(encoding="utf-8") == "Une autre lettre inventée."
     # Prévenu, il garde la sienne du même bouton ; l'autre reste dans les versions d'avant.
     _bouton(telephone, "Enregistrer").click()
-    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    expect(telephone.locator("#fenetre h2")).to_have_text(ECRAN_DU_DOSSIER)
     assert "Bonjour," in lettre.read_text(encoding="utf-8")
     _bouton(telephone, "Modifier la lettre").click()
     _bouton(telephone, "Versions d'avant").click()
@@ -295,7 +298,7 @@ def test_le_dossier_dit_qu_une_retouche_attend(telephone, dossier_invente):
     expect(fenetre).not_to_contain_text("n'est pas enregistrée")
     _editer(telephone, offre_id).nth(1).fill("Bonjour,")
     _bouton(telephone, "Enregistrer").click()
-    expect(fenetre.locator("h2")).to_have_text("Dossier prêt")
+    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
     expect(fenetre).not_to_contain_text("n'est pas enregistrée")
 
 
@@ -307,7 +310,7 @@ def test_un_paragraphe_en_gras_se_modifie_sans_ses_etoiles(telephone, dossier_in
     expect(zones.nth(1)).to_have_value("Un **mot** en gras.")
     zones.nth(0).fill("Objet : changé\n\nEt sa suite")
     _bouton(telephone, "Enregistrer").click()
-    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    expect(telephone.locator("#fenetre h2")).to_have_text(ECRAN_DU_DOSSIER)
     assert lettre.read_text(encoding="utf-8") == "**Objet : changé**\n\n**Et sa suite**\n\nUn **mot** en gras."
 
 
@@ -316,7 +319,7 @@ def test_une_version_reprise_garde_a_part_le_texte_non_enregistre(telephone, dos
     zones = _editer(telephone, offre_id)
     zones.nth(1).fill("Bonjour,")
     _bouton(telephone, "Enregistrer").click()
-    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    expect(telephone.locator("#fenetre h2")).to_have_text(ECRAN_DU_DOSSIER)
     _editer(telephone, offre_id).nth(1).fill("Mon texte pas enregistré")
     _bouton(telephone, "Versions d'avant").click()
     telephone.locator("#versions-lettre summary").click()
@@ -334,7 +337,7 @@ def test_une_version_reprise_garde_a_part_le_texte_non_enregistre(telephone, dos
     _bouton(telephone, "Retrouver mon texte").click()
     expect(zones.nth(1)).to_have_value("Mon texte pas enregistré")
     _bouton(telephone, "Enregistrer").click()
-    expect(telephone.locator("#fenetre h2")).to_have_text("Dossier prêt")
+    expect(telephone.locator("#fenetre h2")).to_have_text(ECRAN_DU_DOSSIER)
     assert "Mon texte pas enregistré" in lettre.read_text(encoding="utf-8")
 
 
