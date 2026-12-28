@@ -339,7 +339,17 @@ LONGUEUR_MIN = 150
 #
 # On coupe donc au premier repere, et on lui DIT ce qu'on a coupe : une
 # troncature silencieuse serait pire que le bruit qu'elle enleve.
+#
+# Ceux d'un site dont on a lu une page sont SURS : la phrase entiere n'existe pas
+# dans une annonce, et sur une page lue ils coupent ou qu'ils soient.
+MARQUEURS_SURS = [
+    # France Travail
+    "d autres offres peuvent vous interesser",
+    # jobs.ch, pages en anglais
+    "others have also looked at",
+]
 MARQUEURS_FIN = [
+    *MARQUEURS_SURS,
     # LinkedIn
     "offres similaires", "emplois similaires", "similar jobs",
     "personnes egalement consultees", "people also viewed",
@@ -362,8 +372,13 @@ MARQUEURS_FIN = [
 # ne laisserait rien.
 MINIMUM_AVANT_COUPE = 400
 
+# Une page LUE dont il reste moins que cela avant les offres voisines n'a montre
+# que son en-tete (intitule repete, boutons). Mesure sur deux pages France
+# Travail : 530 a 570 caracteres d'en-tete, et le texte de l'annonce absent.
+MINIMUM_AVANT_OFFRES_VOISINES = 1000
 
-def couper_sections_annexes(texte: str) -> tuple[str, str, int]:
+
+def couper_sections_annexes(texte: str, page_lue: bool = False) -> tuple[str, str, int]:
     """Coupe au debut des rubriques qui parlent d'AUTRES offres.
 
     Rend (texte, repere_trouve, caracteres_retires).
@@ -382,7 +397,8 @@ def couper_sections_annexes(texte: str) -> tuple[str, str, int]:
         for marqueur in MARQUEURS_FIN:
             m = normaliser(marqueur).strip()
             if aplatie == m or aplatie.startswith(m + " "):
-                if MINIMUM_AVANT_COUPE <= position < meilleur:
+                minimum = 0 if page_lue and marqueur in MARQUEURS_SURS else MINIMUM_AVANT_COUPE
+                if minimum <= position < meilleur:
                     meilleur, repere = position, ligne.strip()[:60]
                 break
         position += len(ligne) + 1
@@ -391,14 +407,14 @@ def couper_sections_annexes(texte: str) -> tuple[str, str, int]:
     return texte[:meilleur].rstrip(), repere, len(texte) - meilleur
 
 
-def nettoyer_texte_detaille(brut: str) -> tuple[str, str, int]:
+def nettoyer_texte_detaille(brut: str, page_lue: bool = False) -> tuple[str, str, int]:
     """Rend un texte lisible a partir d'un collage brut ou d'une page.
 
     Accepte le HTML comme le texte : il colle depuis un site, avec la mise en
     forme, et ne doit rien avoir a nettoyer lui-meme.
     """
     if not brut:
-        return ""
+        return "", "", 0
     texte = brut
     if "<" in texte and ">" in texte:
         try:
@@ -414,7 +430,7 @@ def nettoyer_texte_detaille(brut: str) -> tuple[str, str, int]:
     # On garde les sauts de ligne : ils portent la structure de l'annonce.
     texte = re.sub(r"[ \t ]+", " ", texte)
     texte = re.sub(r"\n{3,}", "\n\n", texte)
-    texte, _repere, _retires = couper_sections_annexes(texte.strip())
+    texte, _repere, _retires = couper_sections_annexes(texte.strip(), page_lue)
     return texte[:LONGUEUR_MAX], _repere, _retires
 
 
@@ -455,7 +471,14 @@ def recuperer(url: str) -> tuple[str, str]:
     if rep.status_code != 200:
         return "", f"le site a répondu HTTP {rep.status_code}"
 
-    texte = nettoyer_texte(rep.text)
+    texte, voisines, _ = nettoyer_texte_detaille(rep.text, page_lue=True)
+    if voisines and len(texte) < MINIMUM_AVANT_OFFRES_VOISINES:
+        # Sans ce refus, les offres des AUTRES passaient pour le texte de
+        # l'annonce : elles entraient dans le score et dans la lettre.
+        return "", (
+            "la page lue ne porte pas le texte de l'annonce, seulement son en-tête "
+            "et d'autres offres. Ouvre l'annonce, puis colle son texte."
+        )
     if len(texte) < 400:
         # Beaucoup d'annonces sont rendues en JavaScript : la page arrive vide.
         # On le DIT, plutot que de laisser croire que l'annonce est pauvre.
