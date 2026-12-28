@@ -1862,6 +1862,31 @@ def test_la_relance_fait_choisir_la_langue_puis_se_redige(telephone, parcours, f
     expect(boutons).to_have_text(["Anglais"])
 
 
+def test_un_passage_de_la_relance_se_touche_puis_se_remplace(telephone, parcours, fiches):
+    """Les boutons de l'éditeur de la lettre servent la relance : aucun crochet à viser."""
+    from veille.relance import Relance
+
+    offre_id = fiches["envoyee"]
+    texte = "Bonjour [[civilité du contact - À COMPLÉTER]],\n\n[[un fait nouveau, ou rien]]\n\nMerci."
+    corps = Relance(texte=texte, gabarit="relance.md").as_dict()
+    telephone.route(re.compile(rf"/api/offres/{offre_id}/relance$"), lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(corps, ensure_ascii=False)))
+    _ouvrir_candidatures(telephone, parcours["url"])
+    _ligne_candidature(telephone, "envoyee", offre_id).click()
+    _fiche(telephone, offre_id).locator('[data-action="relance"]').click()
+    passages = telephone.locator("#marqueurs-relance button")
+    expect(passages).to_have_text(["civilité du contact", "un fait nouveau, ou rien"])
+    for bouton in passages.all():
+        assert bouton.bounding_box()["height"] >= 44
+    passages.first.click()
+    telephone.keyboard.type("Madame")
+    zone = telephone.locator("#texte-relance")
+    expect(zone).to_have_value("Bonjour Madame,\n\n[[un fait nouveau, ou rien]]\n\nMerci.")
+    passages.click()
+    telephone.keyboard.press("Backspace")
+    expect(passages).to_have_count(0)
+
+
 def test_la_lettre_se_lit_sur_dossier_pret(telephone, parcours, fiches):
     """Le volet se charge à l'ouverture, et se relit à chaque fois : un affinement a pu changer la
     lettre. Sans lettre, pas de volet."""

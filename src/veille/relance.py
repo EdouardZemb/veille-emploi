@@ -184,7 +184,7 @@ def preparer(offre: dict[str, Any], aujourdhui: date | None = None) -> Relance:
     }
     brut = _RE_GRAS.sub(r"\1", _corps_du_gabarit(chemin.read_text(encoding="utf-8")))
     r.texte = _RE_MARQUEUR.sub(
-        lambda m: valeurs.get(m.group(1)) or f"[[{m.group(1)} - À COMPLÉTER]]",
+        lambda m: valeurs.get(m.group(1)) or accord.a_completer(m.group(1)),
         accord.accorder(brut, valeurs))
     r.marqueurs_restants = sorted(set(re.findall(r"\[\[([^\]]+)\]\]", r.texte)))
 

@@ -1487,13 +1487,12 @@ function ajusterHauteur(zone) {
   fenetre.scrollTop = position;
 }
 
-function montrerMarqueurs(zones) {
-  const cible = $('#marqueurs-lettre');
+function montrerMarqueurs(zones, cible = $('#marqueurs-lettre')) {
   const trouves = zones.flatMap(zone => [...zone.value.matchAll(MARQUEUR)].map(m => ({ zone, m })));
   cible.innerHTML = trouves.length
     ? `<p class="resume">À compléter : touche un passage, puis tape par-dessus.</p>
       <div class="actions">${trouves.map(({ m }) => `<button class="discret marqueur-lettre">${
-        echapper(m[1].replace(/\s*-\s*A COMPLETER\s*$/i, ''))}</button>`).join('')}</div>`
+        echapper(m[1].replace(/\s*-\s*(A COMPLETER|À COMPLÉTER)\s*$/i, ''))}</button>`).join('')}</div>`
     : '';
   $$('button', cible).forEach((bouton, i) => {
     bouton.onclick = () => {
@@ -2496,12 +2495,11 @@ async function ouvrirRelance(id) {
       return;
     }
     html += `<p class="resume">Assemblé depuis <b>${echapper(r.gabarit)}</b> et
-      ce qui est enregistré. Relis-le, complète les crochets, puis envoie-le
+      ce qui est enregistré. Relis-le, complète-le, puis envoie-le
       toi-même — la console n'envoie rien.</p>
       ${r.objet ? `<p class="resume"><b>Objet</b> : ${echapper(r.objet)}</p>` : ''}
-      ${r.marqueurs_restants.length ? `<p class="avert">À compléter :
-        ${r.marqueurs_restants.map(echapper).join(' · ')}</p>` : ''}
-      <textarea id="texte-relance" aria-label="Le mot de relance" rows="16">${echapper(r.texte)}</textarea>
+      <div id="marqueurs-relance"></div>
+      <textarea id="texte-relance" aria-label="Le mot de relance" rows="6">${echapper(r.texte)}</textarea>
       <div class="actions">
         <button id="btn-copier-relance">Copier</button>
         <button class="discret" id="btn-relance-envoyee">Je l'ai envoyée</button>
@@ -2512,6 +2510,14 @@ async function ouvrirRelance(id) {
     ouvrirFenetre();
 
     brancherLangue(id, () => ouvrirRelance(id));
+    // Les mêmes boutons que l'éditeur de la lettre : un toucher sélectionne le passage.
+    const zone = $('#texte-relance');
+    const suivre = () => {
+      ajusterHauteur(zone);
+      montrerMarqueurs([zone], $('#marqueurs-relance'));
+    };
+    zone.oninput = suivre;
+    suivre();
     $('#btn-copier-relance').onclick = async () => {
       try {
         await navigator.clipboard.writeText($('#texte-relance').value);
