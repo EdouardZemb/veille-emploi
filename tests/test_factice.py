@@ -34,6 +34,14 @@ def _base_propre(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def staging_sur_l_exemple(monkeypatch):
+    """Le staging sans configuration montée : celui qui charge le jeu."""
+    monkeypatch.setenv("VEILLE_EMPLOI_ENV", "staging")
+    for nom in ("VEILLE_CONFIG", "VEILLE_CRITERES", "VEILLE_SOURCES"):
+        monkeypatch.delenv(nom, raising=False)
+
+
+@pytest.fixture
 def pdf_bouchon(monkeypatch):
     """Remplace le rendu PDF : ces tests ne verifient pas WeasyPrint."""
     appels = []
@@ -126,13 +134,21 @@ def test_un_echec_du_rendu_laisse_la_base_vide(monkeypatch):
 # --------------------------------------------------------------------------
 
 
-def test_le_staging_charge_au_demarrage(monkeypatch, pdf_bouchon):
-    monkeypatch.setenv("VEILLE_EMPLOI_ENV", "staging")
+def test_le_staging_charge_au_demarrage(staging_sur_l_exemple, pdf_bouchon):
     _demarrer()
     n = _nb_offres()
     assert n >= 18
     _demarrer()  # un redemarrage : aucun doublon
     assert _nb_offres() == n
+
+
+def test_le_staging_a_configuration_montee_ne_charge_pas_le_jeu(monkeypatch, pdf_bouchon):
+    """Les offres inventées ne se mêlent pas aux vraies, ni leur CV au vrai kit."""
+    monkeypatch.setenv("VEILLE_EMPLOI_ENV", "staging")
+    assert config.config_designee()  # la suite désigne l'exemple
+    _demarrer()
+    assert _nb_offres() == 0
+    assert pdf_bouchon == []
 
 
 @pytest.mark.parametrize("mode", ["prod", "ci", None])
@@ -144,8 +160,9 @@ def test_ni_prod_ni_nue_ne_chargent(monkeypatch, pdf_bouchon, mode):
     assert pdf_bouchon == []
 
 
-def test_un_echec_du_chargement_n_empeche_pas_de_demarrer(monkeypatch, caplog):
-    monkeypatch.setenv("VEILLE_EMPLOI_ENV", "staging")
+def test_un_echec_du_chargement_n_empeche_pas_de_demarrer(
+    monkeypatch, staging_sur_l_exemple, caplog
+):
 
     def casse(html, destination):
         raise OSError("pango absent")

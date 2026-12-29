@@ -22,7 +22,7 @@ seule.
 - **La base porte aussi les réglages**, dans la table `reglages` (une clé, une valeur, une date) :
   le seuil des notifications et la fréquence de collecte. La configuration (critères, sources,
   gabarits) n'est ni dans `/donnees` ni dans l'image : le conteneur la lit sur `/config`, monté en
-  lecture seule, et la console ne la réécrit jamais. Sans `/config`, il sert l'exemple (le staging) ;
+  lecture seule, et la console ne la réécrit jamais. Sans `/config`, il sert l'exemple ;
   en prod, il refuse de démarrer.
 - **La connexion est dans la base.** Les sessions (leur empreinte SHA-256, jamais le jeton), les
   liens à usage unique (leur empreinte) et les passkeys (leurs clés publiques) y sont : la
@@ -41,7 +41,9 @@ seule.
   déploiement ; la restauration passe par `restaurer.sh` (`docs/exploitation.md`).
 - **La base ne sort du serveur que chiffrée**, dans la copie distante de la sauvegarde de la nuit
   (`docs/exploitation.md`, « Ce qui tourne ») ; aucun service tiers ne la lit.
-- **Le staging ne tient que le jeu factice** de `factice/`, écrit à la main : aucune donnée réelle.
+- **Le staging ne tient que le jeu factice** de `factice/`, écrit à la main, tant qu'aucune
+  configuration ne lui est montée. Avec `STAGING_CONFIG=montee` (`docs/exploitation.md`), il
+  tient de vraies offres, sans sauvegarde.
 
 ---
 

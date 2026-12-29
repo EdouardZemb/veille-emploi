@@ -109,7 +109,35 @@ def test_collecte_a_l_heure_en_prod(monkeypatch, bouchon):
     assert bouchon.appels[0].get("notifier", True) is True
 
 
-@pytest.mark.parametrize("mode", ["staging", "ci", None])
+@pytest.fixture
+def sans_configuration(monkeypatch):
+    """Aucune configuration désignée : la console sert l'exemple."""
+    for nom in ("VEILLE_CONFIG", "VEILLE_CRITERES", "VEILLE_SOURCES"):
+        monkeypatch.delenv(nom, raising=False)
+
+
+def test_le_staging_a_configuration_montee_collecte_et_verifie(monkeypatch, bouchon, passe):
+    _mode(monkeypatch, "staging")
+    reglages.ecrire_frequence("une_fois")
+    p = planificateur.Planificateur()
+    p.tour(_paris(7, 0))
+    p.tour(_paris(7, 15))
+    assert len(bouchon.appels) == 1
+    p.tour(_paris(22, 30))
+    assert len(passe.appels) == 1
+
+
+def test_le_staging_sans_configuration_ne_collecte_pas(
+    monkeypatch, bouchon, passe, sans_configuration
+):
+    _mode(monkeypatch, "staging")
+    p = planificateur.Planificateur()
+    for heure, minute in ((7, 14), (7, 15), (12, 15), (18, 15), (22, 30)):
+        p.tour(_paris(heure, minute))
+    assert (bouchon.appels, passe.appels) == ([], [])
+
+
+@pytest.mark.parametrize("mode", ["ci", None])
 def test_pas_de_collecte_hors_prod(monkeypatch, bouchon, mode):
     _mode(monkeypatch, mode)
     p = planificateur.Planificateur()
@@ -265,7 +293,7 @@ def test_la_passe_de_verification_a_22_h_30_en_prod(monkeypatch, bouchon, passe,
     assert len(passe.appels) == 2
 
 
-@pytest.mark.parametrize("mode", ["staging", "ci", None])
+@pytest.mark.parametrize("mode", ["ci", None])
 def test_pas_de_passe_de_verification_hors_prod(monkeypatch, bouchon, passe, mode):
     _mode(monkeypatch, mode)
     p = planificateur.Planificateur()
@@ -510,12 +538,17 @@ def client():
 
 
 def test_collecter_maintenant_selon_le_mode(client, monkeypatch, bloquee):
-    """Seule la prod collecte : le mode local refuse comme le staging, sans rien lancer."""
+    """Le mode local, la CI et un staging sur l'exemple refusent, sans rien lancer ; la prod
+    collecte."""
     for mode in (None, "staging", "ci"):
         _mode(monkeypatch, mode)
+        if mode == "staging":
+            monkeypatch.delenv("VEILLE_CONFIG")
         r = client.post("/api/reglages/collecter")
         assert r.status_code == 409, mode
         assert r.json() == {"erreur": "collecte_coupee"}, mode
+        if mode == "staging":
+            monkeypatch.setenv("VEILLE_CONFIG", str(config.RACINE / "exemple"))
     assert bloquee.appels == []
 
     _mode(monkeypatch, "prod")
