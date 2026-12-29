@@ -56,7 +56,8 @@ dans l'image.
 - « Aucune prose inventée » devient « aucun fait inventé » : un texte écrit par un modèle peut
   partir, relu, si chaque fait vient du CV.
 - La bibliothèque pèse près de 90 Mo en mémoire : elle n'est chargée qu'à la première rédaction.
-- Le staging et la prod ont chacun leur clé (`staging.cles`, `prod.cles`). Le staging porte donc un
+- Le staging et la prod ont chacun leur clé. Celle du staging vient d'abord, pour l'essai ; celle de
+  la prod n'entre dans `prod.cles` qu'une fois l'essai concluant. Le staging porte donc un
   secret réel, ce que l'ADR-0002 (§ 9) excluait : l'essai demande de vrais appels, et il n'y part que
   le CV et les offres factices.
 
