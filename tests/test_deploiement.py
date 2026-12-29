@@ -71,21 +71,29 @@ def test_le_compose_ne_passe_que_des_variables_connues():
     assert inconnues == [], f"variables passees au conteneur, inconnues de config.py : {inconnues}"
 
 
+# Les secrets en essai sur le staging, que la prod n'a pas encore : vides, ils n'y changent rien.
+EN_ESSAI = {"ANTHROPIC_API_KEY"}
+
+
 def test_les_secrets_du_compose_sont_ceux_de_la_prod():
     """Chaque secret que `compose.projet.yml` lit est nomme dans `prod.cles`, et
-    chaque secret de l'app nomme dans `prod.cles` est passe a la console."""
+    chaque secret de l'app nomme dans `prod.cles` est passe a la console. Un secret en essai n'est
+    encore que dans `staging.cles`."""
     lus: set[str] = set()
     for valeur in _environnement_app(DEPLOIEMENT / "compose.projet.yml").values():
         lus |= set(re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)", valeur or ""))
     de_l_app = {c for c in _cles(DEPLOIEMENT / "secrets" / "prod.cles") if not c.startswith("HC_")}
     assert lus, "compose.projet.yml ne lit aucun secret"
-    assert lus == de_l_app
+    assert EN_ESSAI <= set(_cles(DEPLOIEMENT / "secrets" / "staging.cles"))
+    assert not EN_ESSAI & de_l_app, "ce secret est en prod : il n'est plus en essai"
+    assert lus == de_l_app | EN_ESSAI
 
 
 def test_le_staging_demarre_sans_les_secrets_de_l_app():
-    """Le staging n'a que `HC_SONDE` : chaque secret lu par `compose.projet.yml`
-    a une valeur par defaut (`${NOM:-}`), sinon compose refuserait de lancer."""
-    assert _cles(DEPLOIEMENT / "secrets" / "staging.cles") == ["HC_SONDE"]
+    """Le staging n'a que `HC_SONDE` et sa cle d'acces a Claude, propre a lui (ADR-0005) : chaque
+    secret lu par `compose.projet.yml` a une valeur par defaut (`${NOM:-}`), sinon compose
+    refuserait de lancer."""
+    assert _cles(DEPLOIEMENT / "secrets" / "staging.cles") == ["HC_SONDE", "ANTHROPIC_API_KEY"]
     for nom, valeur in _environnement_app(DEPLOIEMENT / "compose.projet.yml").items():
         for reference in re.findall(r"\$\{[^}]*\}", valeur or ""):
             assert re.fullmatch(r"\$\{[A-Za-z_][A-Za-z0-9_]*:-[^}]*\}", reference), (nom, reference)
