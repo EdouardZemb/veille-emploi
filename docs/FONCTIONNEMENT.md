@@ -50,7 +50,8 @@ tableaux par canal, par famille et par source, tes motifs d'écartement
 et, à part, les rejets du score, puis trois listes repliées : les archivées, les closes et les mises de côté. Une
 pastille sur sa ligne compte les archivées nouvelles, et s'éteint quand on
 déplie leur liste. *Réglages* porte les notifications en tête et « Quitter »
-au pied. Le retour d'Android ferme la fenêtre ouverte ; sans fenêtre, il
+au pied. Le retour d'Android ferme la fenêtre ouverte, sauf depuis
+« Modifier la lettre », où il revient d'abord à « Dossier prêt » ; sans fenêtre, il
 revient à la vue d'avant, qui s'ouvre en haut ; depuis « À faire », il quitte
 l'application.
 
@@ -210,6 +211,10 @@ une fois. À chaque ouverture, la console renvoie l'abonnement au serveur, ou
 le refait s'il est perdu ou fait avec une autre clé VAPID, sans jamais
 demander la permission ; le service worker écoute aussi
 `pushsubscriptionchange`.
+
+Une notification n'en remplace une autre que si elle ouvre le même écran : deux
+offres annoncées seules restent toutes les deux dans le volet, et un résumé
+remplace le résumé d'avant.
 
 La réparation a une limite : un essai à 0 pour une autre cause qu'un 404 ou un
 410 laisse l'ancien abonnement en base à côté du nouveau, une ligne de plus par

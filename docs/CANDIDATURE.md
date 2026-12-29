@@ -385,8 +385,9 @@ s'intitule « Dossier incomplet ». « À faire », « Candidatures » et la fic
 disent la même chose. L'envoi reste possible.
 
 Quand il n'y a pas de lettre parce que la langue de l'annonce n'est pas
-reconnue, ou n'est pas servie, l'écran propose « Français » et « Anglais » : la
-langue choisie reste sur l'offre, et le dossier se refait dans cette langue.
+reconnue, ou n'est pas servie, l'écran le dit en une phrase, avec le CV
+s'il manque aussi, et propose « Français » et « Anglais » : la langue choisie reste
+sur l'offre, et le dossier se refait dans cette langue, sans les pièces d'avant.
 « Régénérer le dossier » propose ensuite l'autre, pour corriger une erreur.
 
 Un paquet d'envoi absent ou illisible (un dossier ancien, un zip tronqué) ne
@@ -466,9 +467,14 @@ d'une lettre vide, d'une affirmation que ta configuration interdit
 interne, comme « ne pas envoyer » : il s'arrêterait là, sans la suite.
 
 **Régénérer refait la lettre sans tes retouches.** L'écran le dit avant, pour
-« Régénérer le dossier » comme pour le destinataire. Pour changer un nom ou une
-adresse dans une lettre retouchée, modifie la lettre : le reste ne bouge pas.
-« Dossier prêt » cesse alors d'affirmer à qui elle est adressée.
+« Régénérer le dossier ». Le destinataire, lui, ne demande pas de régénérer une
+lettre retouchée : « Enregistrer et le mettre dans la lettre » remplit les
+passages à compléter, remplace l'ancien destinataire, et ouvre l'éditeur, qui
+montre chaque passage changé, avant et après. Un mot qui peut être autre chose
+que le destinataire reste comme il est : « Madame, Monsieur », ou un prénom
+dans « la Rose des Vents ». Rien
+ne s'écrit avant que tu aies relu et enregistré. « Dossier prêt » montre ensuite
+le destinataire enregistré, sans affirmer que la lettre lui est adressée.
 
 Une candidature envoyée ne se retouche plus.
 
@@ -598,7 +604,8 @@ suivante.
 « Enregistrer et régénérer » les enregistre, puis régénère la lettre (voir
 « Régénérer sans rien perdre ») : le bloc rappelle que la régénération
 remplace la lettre, même affinée, et que l'ancienne reste dans l'historique du
-dossier. Les mêmes champs sont dans le détail de l'offre, où « Enregistrer »
+dossier. Une lettre retouchée ne se régénère pas : le destinataire s'y met, et tu
+relis (voir « Modifier la lettre »). Les mêmes champs sont dans le détail de l'offre, où « Enregistrer »
 ne régénère rien : la lettre garde alors son destinataire, et « Dossier prêt »
 dit l'écart (voir « L'écran « Dossier prêt » »).
 

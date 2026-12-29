@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -134,14 +135,20 @@ def test_l_editeur_tient_dans_l_ecran_et_montre_tout_le_texte(telephone, dossier
     assert telephone.eval_on_selector("#fenetre", "f => f.scrollWidth <= f.clientWidth")
 
 
-def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente):
-    offre_id, _ = dossier_invente
+@pytest.mark.parametrize("pdf", ["rendu", "impossible"])
+def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente, monkeypatch, pdf):
+    """Sans PDF, le dossier n'a pas de zip et le bouton prend sa place : il prévient aussi."""
+    if pdf == "impossible":
+        monkeypatch.setitem(sys.modules, "weasyprint", None)
+    offre_id, lettre = dossier_invente
     _editer(telephone, offre_id).nth(1).fill("Bonjour,")
     _bouton(telephone, "Enregistrer").click()
     fenetre = telephone.locator("#fenetre")
     expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
-    fenetre.get_by_role("button", name="destinataire").click()
+    fenetre.locator("#btn-regenerer, #btn-regenerer-pret").click()
     expect(fenetre).to_contain_text("régénérer la refait sans tes retouches")
+    expect(_bouton(telephone, "Régénérer maintenant")).to_be_visible()
+    assert "Bonjour," in lettre.read_text(encoding="utf-8")
 
 
 def test_un_paragraphe_se_deplace_s_ajoute_et_s_enleve(telephone, dossier_invente):
@@ -356,3 +363,112 @@ def test_un_paragraphe_enleve_se_remet_a_sa_place(telephone, dossier_invente):
     assert [z.input_value() for z in zones.all()] == [avant[0], "Bonjour,", *avant[2:]]
     expect(remettre).to_have_count(0)
     assert telephone.evaluate("id => lireBrouillon(id).paragraphes[1]", offre_id) == "Bonjour,"
+
+
+def test_un_destinataire_se_met_dans_une_lettre_retouchee(telephone, dossier_invente):
+    offre_id, lettre = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(1).fill("Bonjour,")
+    _bouton(telephone, "Enregistrer").click()
+    fenetre = telephone.locator("#fenetre")
+    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
+    fenetre.locator("#btn-destinataire-pret").click()
+    fenetre.locator("#d-contact").fill("Anne Inventée")
+    _bouton(telephone, "Enregistrer et le mettre dans la lettre").click()
+    expect(fenetre).to_contain_text("Le destinataire est mis dans la lettre")
+    expect(zones.nth(1)).to_have_value("Bonjour,")
+    expect(zones.nth(2)).to_have_value(re.compile("auprès d'Anne Inventée, par"))
+    # Rien n'est écrit avant qu'il ait relu, et il peut encore changer de destinataire.
+    assert "Anne" not in lettre.read_text(encoding="utf-8")
+    _bouton(telephone, "Revenir au dossier").click()
+    fenetre.locator("#btn-destinataire-pret").click()
+    fenetre.locator("#d-contact").fill("Paul Fictif")
+    _bouton(telephone, "Enregistrer et le mettre dans la lettre").click()
+    expect(zones.nth(2)).to_have_value(re.compile("auprès de Paul Fictif, par"))
+    # Il relit ce qui a changé, pas toute la lettre.
+    changes = fenetre.locator(".remplacements li")
+    expect(changes).to_have_count(1)
+    expect(changes).to_contain_text(re.compile("d'Anne Inventée, .*devient.* de Paul Fictif, "))
+    _bouton(telephone, "Enregistrer").click()
+    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
+    texte = lettre.read_text(encoding="utf-8")
+    assert "Bonjour," in texte and "de Paul Fictif" in texte
+
+
+def test_la_barre_reste_au_dessus_du_clavier(telephone, dossier_invente):
+    """Chromium sans clavier : la page réduite à ce qu'il laisse, comme le demande sa balise."""
+    offre_id, _ = dossier_invente
+    zones = _editer(telephone, offre_id)
+    assert "interactive-widget=resizes-content" in telephone.locator(
+        "meta[name=viewport]").get_attribute("content")
+    zones.nth(2).click()
+    telephone.set_viewport_size({"width": 390, "height": 480})
+    enregistrer = _bouton(telephone, "Enregistrer")
+    expect(enregistrer).to_be_in_viewport(ratio=1)
+    telephone.keyboard.press("Control+End")
+    for i in range(14):
+        telephone.keyboard.type(f"ligne {i}")
+        telephone.keyboard.press("Enter")
+    telephone.keyboard.type("fin")
+    expect(enregistrer).to_be_in_viewport(ratio=1)
+    # La dernière ligne, où se tient le curseur, n'est ni sous la barre ni hors de l'écran.
+    bas_du_texte = zones.nth(2).evaluate("z => z.getBoundingClientRect().bottom")
+    haut_de_la_barre = telephone.locator(".barre-lettre").evaluate("b => b.getBoundingClientRect().top")
+    assert 0 < bas_du_texte <= haut_de_la_barre + 1
+
+
+def test_couche_clavier_ouvert_la_ligne_tapee_se_voit(telephone, dossier_invente):
+    """Le téléphone couché ne laisse qu'une bande de page : la barre n'y est plus fixée."""
+    offre_id, _ = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(2).click()
+    telephone.set_viewport_size({"width": 844, "height": 121})
+    telephone.keyboard.press("Control+End")
+    telephone.keyboard.press("Enter")
+    telephone.keyboard.type("fin")
+    zone = zones.nth(2).evaluate("""z => {
+      const f = document.querySelector('#fenetre').getBoundingClientRect();
+      const style = getComputedStyle(z);
+      const bas = z.getBoundingClientRect().bottom - parseFloat(style.paddingBottom)
+        - parseFloat(style.borderBottomWidth);
+      return {bas, debut: bas - parseFloat(style.lineHeight), haut: f.top, fond: f.bottom};
+    }""")
+    # La dernière ligne, où se tient le curseur, tient entière dans la fenêtre.
+    assert zone["haut"] <= zone["debut"] and zone["bas"] <= zone["fond"]
+    assert telephone.locator(".barre-lettre").evaluate(
+        "b => b.getBoundingClientRect().top") >= zone["bas"]
+
+
+@pytest.mark.parametrize("retour", ["historique", "fenetre"])
+def test_le_retour_d_android_revient_au_dossier(telephone, dossier_invente, retour):
+    """Un Chrome récent demande à la fenêtre (`cancel`, ici Échap), un autre passe par l'historique."""
+    offre_id, _ = dossier_invente
+    fenetre = telephone.locator("#fenetre")
+
+    def revenir():
+        if retour == "historique":
+            telephone.go_back()
+        else:
+            telephone.keyboard.press("Escape")
+
+    _editer(telephone, offre_id).nth(1).fill("Bonjour,")
+    revenir()
+    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
+    expect(_bouton(telephone, "Reprendre ma retouche")).to_be_visible()
+    assert telephone.evaluate("history.state.fenetre") is True
+    revenir()
+    expect(fenetre).to_be_hidden()
+    expect(telephone.locator("#vue-a-faire")).to_be_visible()
+
+
+def test_un_second_retour_quitte_l_editeur_sans_serveur(telephone, dossier_invente, console_attendue):
+    console_attendue.append("500 (Internal Server Error)")
+    offre_id, _ = dossier_invente
+    _editer(telephone, offre_id).nth(1).fill("Bonjour,")
+    telephone.route(f"**/api/offres/{offre_id}/preparer",
+                    lambda route: route.fulfill(status=500, body="panne inventée"))
+    telephone.go_back()
+    expect(_bouton(telephone, "Revenir au dossier")).to_be_enabled()
+    telephone.go_back()
+    expect(telephone.locator("#fenetre")).to_be_hidden()
+    assert "Bonjour," in telephone.evaluate("id => lireBrouillon(id).paragraphes", offre_id)

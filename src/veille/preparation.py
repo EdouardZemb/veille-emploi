@@ -22,7 +22,6 @@ L'ORDRE COMPTE.
 from __future__ import annotations
 
 import logging
-import re
 import shutil
 import zipfile
 from collections.abc import Iterable, Mapping
@@ -54,7 +53,7 @@ CHAMPS_DESTINATAIRE = dossier.CHAMPS_DESTINATAIRE
 # régénérer, ou une régénération a échoué. Le geste nommé est celui de « Dossier prêt ».
 ECART_DESTINATAIRE = (
     "Un autre destinataire est enregistré, que la lettre n'a pas encore. Pour l'y mettre, touche "
-    "« Modifier le destinataire », puis « Enregistrer et régénérer »."
+    "« Modifier le destinataire »."
 )
 
 # La dernière génération n'est pas allée au bout : la lettre peut être neuve, et le zip l'ancien.
@@ -68,8 +67,6 @@ PDF_A_REFAIRE = (
     "est gardé. Touche « Modifier la lettre », puis « Enregistrer », avant d'envoyer."
 )
 AUCUNE_LETTRE = "Aucune lettre dans le paquet d'envoi : à vérifier avant envoi."
-# Un CV que `rendu.nom_pour_envoi` ne nomme pas « -CV » : « Camille-Exemple-CV.pdf ».
-_CV = re.compile(r"(^|[-_. ])(cv[-_. ]|curriculum)", re.IGNORECASE)
 
 
 class OffreInconnue(LookupError):
@@ -301,9 +298,16 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     if (repertoire / lettre.NOM_PDF_A_REFAIRE).exists():
         avertissements.append(PDF_A_REFAIRE)
     essentiels, a_completer = _manques_du_paquet(repertoire, pieces)
+    langue = dossier.detecter_langue(offre)
+    langue_a_choisir = (
+        archive and langue not in dossier.LANGUES_SERVIES
+        and not any(piece["nom"] == _nom_de_la_lettre() for piece in pieces)
+    )
+    if langue_a_choisir:
+        # Une seule cause : le CV et la lettre qui manquent ne se redisent pas à côté.
+        essentiels = [dossier.avertissement_langue(langue, cv=_a_un_cv(pieces))]
     if archive:
         avertissements += [*essentiels, *a_completer]
-    sans_lettre = not any(piece["nom"] == _nom_de_la_lettre() for piece in pieces)
     avertissements += [
         f"{', '.join(memes)} partent sous le même nom, {nom} : le recruteur n'en recevra "
         f"qu'une. Renomme les autres dans le kit."
@@ -325,10 +329,7 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
         "lettre": dossier.lire_lettre(repertoire) is not None,
         "retouchee": lettre.est_retouchee(repertoire),
         "incomplet": bool(essentiels),
-        "langue_a_choisir": (
-            archive and sans_lettre
-            and dossier.detecter_langue(offre) not in dossier.LANGUES_SERVIES
-        ),
+        "langue_a_choisir": langue_a_choisir,
         "langue_choisie": offre.get("langue_choisie") or "",
         "avertissements": avertissements,
     }
@@ -354,6 +355,10 @@ def _nom_de_la_lettre() -> str:
     return f"{rendu.prefixe()}-Lettre-de-motivation.pdf"
 
 
+def _a_un_cv(pieces: list[dict[str, str]]) -> bool:
+    return any(dossier.est_un_cv(piece["fichier"]) for piece in pieces)
+
+
 def _manques_du_paquet(
     repertoire: Path, pieces: list[dict[str, str]],
 ) -> tuple[list[str], list[str]]:
@@ -363,12 +368,7 @@ def _manques_du_paquet(
     if not pieces:
         return [dossier.AVERTISSEMENT_PAQUET_VIDE], []
     manques = []
-    nom_cv = f"{rendu.prefixe()}-CV"
-    if not any(
-        piece["fichier"].lower().endswith(".pdf")
-        and (piece["nom"].startswith(nom_cv) or _CV.search(piece["fichier"]))
-        for piece in pieces
-    ):
+    if not _a_un_cv(pieces):
         manques.append(dossier.AVERTISSEMENT_AUCUN_CV)
     if not any(piece["nom"] == _nom_de_la_lettre() for piece in pieces):
         return [*manques, AUCUNE_LETTRE], []

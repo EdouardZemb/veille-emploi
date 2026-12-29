@@ -189,7 +189,7 @@ Ce qui est proposé à la place, dans la fiche de l'offre :
 | Site en panne, 429, 503, coupure réseau | `injoignable` | ne fait ni avancer ni reculer le compteur |
 | Page rendue en JavaScript (arrive vide) | `injoignable` | on ne sait pas lire, donc on ne conclut pas |
 | Redirection vers l'accueil | `indice_retrait` | beaucoup de sites redirigent aussi pour d'autres raisons — trois confirmations exigées, pas deux |
-| Annonce republiée sous une nouvelle URL | non détecté ici | la déduplication par intitulé, employeur et lieu la rattrape à la collecte ; une ville écrite dans deux langues (« Bâle », « Basel ») y échappe |
+| Annonce republiée sous une nouvelle URL | non détecté ici | la déduplication par intitulé, employeur et lieu la rattrape à la collecte ; une ville écrite de deux façons (« Bâle » et « Basel », « Boulogne » et « Boulogne-Billancourt »), un pays ou une région sans ville (« Suisse », « Grand Est »), y échappent : un doublon se voit, un poste perdu non. À l'inverse, le même poste sur place et à distance dans une même ville, ou deux villes d'un département écrit en premier (« Haut-Rhin - Colmar »), n'en font qu'un |
 | Annonce toujours en ligne mais déjà pourvue | `vivante` | rien sur la page ne le dit |
 
 ### L'asymétrie assumée

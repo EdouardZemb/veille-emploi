@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import shutil
 import tempfile
 import zipfile
@@ -421,3 +422,109 @@ def test_une_lettre_changee_entre_temps_ne_se_remplace_pas_sans_le_dire(pdf, cli
     assert client.post(route, json={"texte": RETOUCHEE, "depart": depart}).status_code == 200
     assert _sur_le_disque(repertoire) == RETOUCHEE
     assert retouche.versions(offre_id)[0]["paragraphes"] == ["Une autre lettre."]
+
+
+ANCIEN = {"contact_nom": "Marie Durand", "contact_civilite": "Madame Durand",
+          "adresse_entreprise": "9 rue Inventée\nBâle", "reference_annonce": ""}
+NOUVEAU = {"contact_nom": "Anne Petit", "contact_civilite": "Madame Petit",
+           "adresse_entreprise": "1 rue Fictive\nColmar", "reference_annonce": "R-2"}
+
+
+@pytest.mark.parametrize("avant, apres", [
+    ("auprès de Marie Durand, de l'équipe", "auprès d'Anne Petit, de l'équipe"),
+    ("Madame Durand,", "Madame Petit,"),
+    ("9 rue Inventée\nBâle", "1 rue Fictive\nColmar"),
+    ("de [[nom du contact - À COMPLÉTER]]", "d'Anne Petit"),
+    ("de [[contact - A COMPLETER]]", "d'Anne Petit"),
+    ("Réf. [[référence de l'annonce - À COMPLÉTER]]", "Réf. R-2"),
+    ("Durandal, [[ta ville]]", "Durandal, [[ta ville]]"),
+])
+def test_le_destinataire_se_met_dans_le_texte_sans_toucher_au_reste(avant, apres):
+    offre_id, repertoire = _offre()
+    db.maj_champs(offre_id, **NOUVEAU)
+    r = retouche.poser_destinataire(offre_id, ["Mon texte.", avant], [ANCIEN])
+    assert r["paragraphes"] == ["Mon texte.", apres]
+    assert bool(r["remplacements"]) == (avant != apres)
+    assert _sur_le_disque(repertoire) == LETTRE
+
+
+def test_un_destinataire_change_ou_vide_defait_l_accord_d_avant():
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **(ANCIEN | {"contact_civilite": ""}))
+    r = retouche.poser_destinataire(offre_id, ["La part d'Anne Petit", "Madame Petit, réf. R-2"], [NOUVEAU])
+    # Le champ vidé redevient un passage à compléter ; la référence n'en a pas.
+    assert r["paragraphes"] == ["La part de Marie Durand",
+                                "[[civilité du contact - À COMPLÉTER]], réf. R-2"]
+
+
+def test_un_passage_a_completer_garde_son_apostrophe_dans_le_pdf():
+    """Le texte du marqueur s'échappait deux fois : le PDF imprimait « l&#x27;entreprise »."""
+    rendu_html = rendu.lettre_en_html("[[adresse de l'entreprise - À COMPLÉTER]] <b>")
+    assert html.unescape(rendu_html) == (
+        '<p><span class="acompleter">[adresse de l\'entreprise - À COMPLÉTER]</span> <b></p>')
+    assert "<b>" not in rendu_html
+
+
+COURT = {"contact_nom": "Rose", "contact_civilite": "Madame", "adresse_entreprise": "Bâle",
+         "reference_annonce": ""}
+COURT_APRES = {"contact_nom": "Bruno Petit", "contact_civilite": "Monsieur",
+               "adresse_entreprise": "Colmar", "reference_annonce": ""}
+
+
+@pytest.mark.parametrize("avant, apres", [
+    ("Madame,", "Monsieur,"),
+    ("Je vous prie d'agréer, Madame, mes salutations.", "Je vous prie d'agréer, Monsieur, mes salutations."),
+    ("À l'attention de Madame Rose", "À l'attention de Monsieur Bruno Petit"),
+    ("Madame [[nom du contact - À COMPLÉTER]]", "Monsieur Bruno Petit"),
+    ("auprès de Rose, par écrit", "auprès de Bruno Petit, par écrit"),
+    ("Bâle", "Colmar"),
+    # Un mot de la lettre n'est pas le destinataire.
+    ("Je vous prie d'agréer, Madame, Monsieur, mes salutations.", None),
+    ("Monsieur, Madame,", None),
+    ("Madame,\nMonsieur,", None),
+    ("Madame ou Monsieur,", None),
+    ("Madame la Directrice,", None),
+    ("la Rose des Vents", None),
+    ("La Rose, un café", None),
+    ("l'équipe de Rose Martin", None),
+    ("le projet Rose-Marie", None),
+    ("J'habite à Bâle depuis dix ans", None),
+])
+def test_un_mot_de_la_lettre_n_est_pas_pris_pour_le_destinataire(avant, apres):
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **COURT_APRES)
+    r = retouche.poser_destinataire(offre_id, [avant], [COURT])
+    assert r["paragraphes"] == [apres or avant]
+    assert bool(r["remplacements"]) == bool(apres)
+
+
+def test_chaque_remplacement_se_montre_avec_ses_mots_voisins():
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **NOUVEAU)
+    r = retouche.poser_destinataire(
+        offre_id, ["Un début. Je vous écris auprès de Marie Durand, par une phrase bien longue."], [ANCIEN])
+    assert r["remplacements"] == [{
+        "avant": "vous écris auprès de Marie Durand, par une phrase",
+        "apres": "vous écris auprès d'Anne Petit, par une phrase"}]
+
+
+def test_un_remplacement_garde_les_lignes_voisines():
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **NOUVEAU)
+    r = retouche.poser_destinataire(
+        offre_id, ["Employeur inventé\n9 rue Inventée\nBâle\nLe 2 mai"], [ANCIEN])
+    assert r["remplacements"] == [{"avant": "Employeur inventé\n9 rue Inventée\nBâle\nLe 2 mai",
+                                   "apres": "Employeur inventé\n1 rue Fictive\nColmar\nLe 2 mai"}]
+
+
+def test_la_route_du_destinataire(client):
+    offre_id, _ = _offre()
+    db.maj_champs(offre_id, **NOUVEAU)
+    corps = {"paragraphes": ["Madame Durand,"], "anciens": [ANCIEN]}
+    route = f"/api/offres/{offre_id}/lettre/destinataire"
+    assert client.post(route, json=corps).json() == {
+        "paragraphes": ["Madame Petit,"],
+        "remplacements": [{"avant": "Madame Durand,", "apres": "Madame Petit,"}]}
+    assert client.post("/api/offres/999/lettre/destinataire", json=corps).status_code == 404
+    client.cookies.clear()
+    assert client.post(route, json=corps).status_code == 401
