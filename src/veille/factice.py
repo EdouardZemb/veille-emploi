@@ -1,7 +1,8 @@
 """Le jeu de donnees factice du staging.
 
-Le staging ne tient jamais de donnees reelles (invariant M-0001) : le dossier
-`factice/` du depot, ecrit a la main, le remplit au premier demarrage. Les
+Un staging sans configuration montee ne tient pas de donnees reelles (invariant
+M-0001) : le dossier `factice/` du depot, ecrit a la main, le remplit au premier
+demarrage. Avec une configuration montee, il n'est pas charge (`app.py`). Les
 offres passent par `ingerer`, donc par le scoring normal ; les candidatures
 passent par `changer_statut`, donc par l'historique normal.
 """

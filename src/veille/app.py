@@ -63,7 +63,8 @@ async def cycle_de_vie(_: FastAPI):
         # le sujet VAPID part avec chaque push : l'origine publique, jamais une adresse reelle
         notifications.generer_vapid(
             sujet=notifications.sujet_par_defaut())
-    if config.environnement() == "staging":
+    # Un staging a configuration montee porte de vraies offres : le jeu ne s'y mele pas.
+    if config.environnement() == "staging" and not config.config_designee():
         factice.charger_au_demarrage()
     PLANIFICATEUR.demarrer()  # purge tout de suite, puis le fil (planificateur.py)
     try:
@@ -1501,11 +1502,11 @@ def _changer_les_chiffres(geste: Callable[[], None]) -> dict[str, Any]:
 def api_collecter_maintenant():
     """Declenche une collecte sans attendre son heure.
 
-    Le planificateur la lance, en prod seulement : le staging, la CI et le mode
-    local ne collectent pas, et le disent. `veille collecter` reste en ligne de commande.
+    Le planificateur la lance, en prod et sur un staging a configuration montee : un staging
+    sur l'exemple, la CI et le mode local ne collectent pas, et le disent. `veille collecter` reste en ligne de commande.
     """
-    # L'environnement d'abord : hors prod, c'est « la collecte est coupee » qu'il faut dire.
-    if config.environnement() != "prod":
+    # L'environnement d'abord : la ou rien ne se collecte, c'est « la collecte est coupee » qu'il faut dire.
+    if not config.collecte_active():
         return _erreur(409, "collecte_coupee")
     # En defense : la prod refuse deja de demarrer sans configuration (config.py).
     refus = _refus_sans_configuration()

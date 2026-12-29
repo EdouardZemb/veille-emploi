@@ -16,4 +16,4 @@ réelle n'y entre, et aucune n'en est dérivée (invariant M-0001 de l'écosyst�
 
 Toute adresse mail y finit par `@exemple.invalid`, et tout lien a un hôte en `.exemple.invalid`
 (un domaine réservé, qui ne résout jamais). Le chargement ne se fait que sur une base vide :
-`veille factice`, ou le démarrage de la console en `staging`.
+`veille factice`, ou le démarrage de la console en `staging` sans configuration montée.

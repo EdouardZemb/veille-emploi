@@ -6,6 +6,12 @@
   console du tailnet sont au dépôt de données, `veille-emploi-donnees` : `config/`, `secrets/`,
   `env/` et `scripts/tailnet/`. Le texte qui suit garde les chemins du 2026-10-27, sauf la dernière
   ligne de « Révision ».
+- **Amendée le 2026-12-29** (décision d'Edouard : un staging sur ses vraies données) : avec
+  `STAGING_CONFIG=montee` dans `deploiement/projet.env`, le staging lit la configuration réelle,
+  collecte et vérifie comme la prod, et ne charge pas le jeu factice. Les § 8 et 9 et les
+  « Conséquences » décrivent le staging sans cette ligne. Ce qui ne change pas : aucun mail de
+  repli, des clés de notification propres au staging, aucune sauvegarde. Le prix accepté : une
+  version non validée lit ces données.
 - **Contexte amont** : issues #11 (le conteneur et le staging) et #12 (la production et la
   bascule) ; cible `serveur` de `modele-projet` v0.3.0 (M-0001, M-0003, M-0004, M-0005) ; `ancrage`,
   premier projet passé sur cette cible ; ADR-0001 (les passkeys)

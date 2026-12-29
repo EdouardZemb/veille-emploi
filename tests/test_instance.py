@@ -204,6 +204,36 @@ def test_prod_sans_configuration_refuse_de_demarrer(rien_de_designe, monkeypatch
         assert c.get("/sante").json()["configuration"] == "montee"
 
 
+@pytest.mark.parametrize("mode", ["prod", "staging"])
+def test_une_configuration_montee_mais_cassee_arrete_le_demarrage(
+    rien_de_designe, monkeypatch, tmp_path, copie_exemple, mode
+):
+    """Sinon /sante dirait « montee » d'une console qui ne sait rien noter."""
+    monkeypatch.setattr(db, "CHEMIN_DB", tmp_path / "veille.sqlite3")
+    monkeypatch.setenv("VEILLE_EMPLOI_ENV", mode)
+    (copie_exemple / "criteres.yaml").unlink()
+    monkeypatch.setenv("VEILLE_CONFIG", str(copie_exemple))
+    monkeypatch.setattr(config, "CHEMIN_CRITERES", copie_exemple / "criteres.yaml")
+    config.recharger()
+    with pytest.raises(config.ConfigurationInvalide, match=f"en {mode}, la configuration montée"):
+        with TestClient(app):
+            pass
+
+
+@pytest.mark.parametrize("env, designee, attendu", [
+    ("prod", True, True), ("prod", False, True),
+    ("staging", True, True), ("staging", False, False),
+    ("ci", True, False), ("ci", False, False), (None, True, False), (None, False, False),
+])
+def test_ou_la_collecte_est_active(rien_de_designe, monkeypatch, copie_exemple, env, designee,
+                                   attendu):
+    if env:
+        monkeypatch.setenv("VEILLE_EMPLOI_ENV", env)
+    if designee:
+        monkeypatch.setenv("VEILLE_CONFIG", str(copie_exemple))
+    assert config.collecte_active() is attendu
+
+
 @pytest.mark.parametrize("mode", ["staging", "ci", None])
 def test_hors_prod_le_repli_demeure(rien_de_designe, monkeypatch, tmp_path, mode):
     monkeypatch.setattr(db, "CHEMIN_DB", tmp_path / "veille.sqlite3")

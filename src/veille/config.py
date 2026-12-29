@@ -222,14 +222,24 @@ def exiger_designee() -> None:
         raise ConfigurationInvalide(MESSAGE_SANS_CONFIGURATION)
 
 
+def collecte_active() -> bool:
+    """Vrai la ou la console collecte et verifie d'elle-meme : en prod, et sur un staging a qui
+    une configuration est montee (`STAGING_CONFIG=montee`, deploiement/projet.env). Un tel
+    staging travaille sur de vraies offres, et ne charge pas le jeu factice.
+    """
+    return environnement() == "prod" or (environnement() == "staging" and config_designee())
+
+
 def exiger_configuration() -> None:
     """En prod, la console refuse de demarrer sans configuration designee.
 
     Pas de repli sur l'exemple : elle servirait les vraies offres notees par lui.
     La resolution, elle, ne leve pas : les commandes de l'instantane tournent toujours.
-    Hors prod (sans environnement, `ci`, `staging`), le repli sur l'exemple demeure.
+    Hors prod (sans environnement, `ci`, `staging`), le repli sur l'exemple demeure ; mais un
+    staging a configuration montee la lit comme la prod, et refuse comme elle de demarrer si
+    elle est cassee.
     """
-    if environnement() != "prod":
+    if not collecte_active():
         return
     if not config_designee():
         raise ConfigurationInvalide(
@@ -240,7 +250,9 @@ def exiger_configuration() -> None:
     try:
         charger_criteres()
     except ConfigurationInvalide as e:
-        raise ConfigurationInvalide(f"en prod, la configuration montée est inutilisable : {e}") from e
+        raise ConfigurationInvalide(
+            f"en {environnement()}, la configuration montée est inutilisable : {e}"
+        ) from e
 
 
 DOSSIER_CONFIG, _DESIGNEE_A_L_IMPORT = resoudre_dossier(os.environ, CONFIG_MONTEE)

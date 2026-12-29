@@ -7,7 +7,8 @@ qui se modifie a l'aise sur un clavier.
 
 Le seuil vit en base (table `reglages`), amorce une fois depuis
 le `criteres.yaml` de la configuration, que la console n'ecrit plus. La frequence vit aussi en
-base, dans tous les modes : le planificateur la lit, et seule la prod collecte.
+base, dans tous les modes : le planificateur la lit, et collecte la ou `config.collecte_active`
+le dit.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import db
-from .config import charger_criteres, environnement
+from .config import charger_criteres, collecte_active
 
 PARIS = ZoneInfo("Europe/Paris")
 FREQUENCE_DEFAUT = "trois_fois"
@@ -103,7 +104,7 @@ def _choix() -> list[dict[str, Any]]:
 
 
 def lire_frequence() -> dict[str, Any]:
-    """La frequence lue en base, dans tous les modes ; la collecte n'est active qu'en prod."""
+    """La frequence lue en base, dans tous les modes ; `actif` dit si cette console collecte."""
     cle = db.lire_reglage("frequence")
     if cle not in FREQUENCES:
         cle = FREQUENCE_DEFAUT
@@ -111,7 +112,7 @@ def lire_frequence() -> dict[str, Any]:
     return {
         "cle": cle,
         "prochain_passage": prochain.strftime("%d/%m/%Y à %H:%M"),
-        "actif": environnement() == "prod",
+        "actif": collecte_active(),
         "choix": _choix(),
     }
 

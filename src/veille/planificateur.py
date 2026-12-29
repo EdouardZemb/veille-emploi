@@ -5,10 +5,11 @@ Un conteneur n'a pas de minuteur : un fil de la console en tient lieu
 
 - il purge les sessions et les liens expires, au demarrage puis toutes les
   six heures, y compris en mode local, sans `VEILLE_EMPLOI_ENV` ;
-- en `prod` seulement, il collecte aux heures de la frequence lue en base, qu'il
+- la ou la collecte est active (`config.collecte_active` : en `prod`, et sur un
+  `staging` a configuration montee), il collecte aux heures de la frequence lue en base, qu'il
   relit a chaque reveil : un changement fait dans Reglages s'applique dans la
   minute ;
-- en `prod` seulement, il lance la passe de verification chaque soir a 22 h 30,
+- la aussi seulement, il lance la passe de verification chaque soir a 22 h 30,
   heure de Paris : elle archive les offres retirees de leur site
   (`verification.py`). La bascule vers le conteneur l'avait d'abord perdue
   (veille-emploi#21).
@@ -135,7 +136,7 @@ class Planificateur:
         """Ce que fait le fil a chaque reveil : purger, collecter, puis verifier, chacun a son heure."""
         if self._derniere_purge is None or instant - self._derniere_purge >= INTERVALLE_PURGE:
             self._purger(instant)
-        if config.environnement() != "prod":
+        if not config.collecte_active():
             return
         self._collecte_due(instant)
         self._verification_due(instant)

@@ -142,8 +142,8 @@ def test_le_seuil_retombe_sur_criteres_sans_base_amorcee(criteres_temporaires):
 
 @pytest.mark.parametrize("mode", [None, "staging", "prod"])
 def test_la_frequence_vit_en_base_dans_tous_les_modes(monkeypatch, mode):
-    """Le mode local se conduit comme le staging : la frequence en base, la collecte inactive
-    (seule la prod collecte)."""
+    """La frequence est en base partout ; la collecte n'est active qu'en prod et sur un staging
+    a configuration montee (la suite designe l'exemple)."""
     if mode is None:
         monkeypatch.delenv("VEILLE_EMPLOI_ENV", raising=False)
     else:
@@ -151,12 +151,12 @@ def test_la_frequence_vit_en_base_dans_tous_les_modes(monkeypatch, mode):
     db.initialiser()
     etat = reglages.lire_frequence()
     assert etat["cle"] == "trois_fois"
-    assert etat["actif"] is (mode == "prod")
+    assert etat["actif"] is (mode in ("prod", "staging"))
     reglages.ecrire_frequence("une_fois")
     etat = reglages.lire_frequence()
     assert etat["cle"] == "une_fois"
     assert db.lire_reglage("frequence") == "une_fois"
-    assert etat["actif"] is (mode == "prod")
+    assert etat["actif"] is (mode in ("prod", "staging"))
 
 
 def test_la_frequence_rend_ses_seules_cles(client, monkeypatch):
@@ -177,8 +177,9 @@ def test_reglages_ne_montre_plus_la_frequence_de_l_unite():
         assert reste not in source, reste
 
 
-def test_la_collecte_n_est_active_qu_en_prod(monkeypatch):
+def test_la_collecte_est_coupee_sur_un_staging_sans_configuration(monkeypatch):
     monkeypatch.setenv("VEILLE_EMPLOI_ENV", "staging")
+    monkeypatch.delenv("VEILLE_CONFIG", raising=False)
     db.initialiser()
     assert reglages.lire_frequence()["actif"] is False
 
