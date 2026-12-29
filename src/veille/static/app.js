@@ -54,6 +54,7 @@ const ERREURS_API = {
   origine: "Refusé : l'adresse de la console n'est pas l'adresse publique déclarée sur le serveur (VEILLE_URL, ou VEILLE_EMPLOI_URL_PUBLIQUE en conteneur).",
   origine_inconnue: "Indisponible : l'adresse publique n'est pas définie sur le serveur (VEILLE_URL, ou VEILLE_EMPLOI_URL_PUBLIQUE en conteneur).",
   collecte_coupee: "La collecte est coupée sur cette console.",
+  chiffre_a_revoir: "Un chiffre de cette variante n'est plus confirmé. Ta lettre n'a pas changé : regarde Réglages, « Mes chiffres ».",
   collecte_en_cours: "Une collecte ou une vérification est déjà en cours.",
   configuration_non_designee: "Aucune configuration n'est désignée : cette console sert l'exemple. Pose VEILLE_CONFIG (docs/exploitation.md, « La configuration désignée »).",
   connexion_impossible: "La passkey n'a pas été reconnue.",
@@ -2003,7 +2004,8 @@ function blocRedaction(r) {
           p.chiffree ? 'Revenir sans chiffres' : 'Prendre avec mes chiffres'}</button></div>`
         : '<p class="menu">Tu as changé ce paragraphe dans ta lettre : il ne s\'échange plus ici.</p>';
       return `<p class="resume"><b>Avec tes chiffres${p.chiffree ? ', dans ta lettre' : ''} :</b>
-        ${echapper(p.variante)}</p>${bouton}`;
+        ${echapper(p.variante)}</p>${p.a_revoir ? `<p class="avert">Un chiffre de ce paragraphe n'est plus confirmé :
+        reviens sans chiffres, ou confirme-le dans Réglages, « Mes chiffres ».</p>` : ''}${bouton}`;
     };
     const paragraphes = (r.paragraphes || []).map((p, i) => `<p>${echapper(p.texte)}</p>
       ${p.sources.length ? `<p class="menu">D'après ${p.sources.map(s =>

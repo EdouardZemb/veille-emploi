@@ -1543,7 +1543,8 @@ def test_une_variante_chiffree_se_prend_d_un_toucher(telephone, parcours, fiches
             choix.append(route.request.post_data_json)
         corps = {"possible": True, "raison": "", "ce_qui_part": "", "etat": "prete",
                  "message": "Brouillon inventé prêt.", "manques": [], "de_l_annonce": [],
-                 "paragraphes": [{**paragraphe, "chiffree": bool(choix) and choix[-1]["chiffree"]},
+                 "paragraphes": [{**paragraphe, "chiffree": bool(choix) and choix[-1]["chiffree"],
+                                  "a_revoir": bool(choix) and choix[-1]["chiffree"]},
                                  {**paragraphe, "chiffree": None}]}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(corps, ensure_ascii=False))
 
@@ -1556,6 +1557,7 @@ def test_une_variante_chiffree_se_prend_d_un_toucher(telephone, parcours, fiches
     zone.locator("summary", has_text="2 avec une variante chiffrée").click()
     expect(zone).to_contain_text("il ne s'échange plus ici")
     zone.get_by_role("button", name="Prendre avec mes chiffres").click()
+    expect(zone).to_contain_text("Un chiffre de ce paragraphe n'est plus confirmé")
     # Le détail reste ouvert : le bouton du retour est là, sous le doigt.
     zone.get_by_role("button", name="Revenir sans chiffres").click()
     expect(zone.get_by_role("button", name="Prendre avec mes chiffres")).to_be_visible()

@@ -36,6 +36,7 @@ import re
 import threading
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -457,15 +458,43 @@ def _interdits(texte: str, kit: str) -> list[str]:
         if any(contient(bas, m) for m in regle.motifs)]
 
 
+def _nombres_ajoutes(texte: str, variante: str) -> set[str]:
+    """Les nombres, en chiffres ou en lettres, que la variante donne une fois de plus que son
+    paragraphe : ceux-là parlent de la personne."""
+    def compter(t: str) -> Counter[str]:
+        en_lettres = (normaliser(m).strip() for m in _MOT.findall(t))
+        return Counter([re.sub(r"\D", "", n) for n in _NOMBRE.findall(t)]
+                       + [m for m in en_lettres if m in _EN_LETTRES])
+    return set(compter(variante) - compter(texte))
+
+
+def _nombres_du_chiffre(c: chiffres.Chiffre) -> set[str]:
+    return _nombres_ajoutes("", f"{c.fait} {c.valeur}")
+
+
+def _chiffres_de_la_variante(p: Paragraphe, confirmes: list[chiffres.Chiffre]) -> list[dict[str, str]]:
+    """Les chiffres confirmés que cette variante peut donner : ils doivent l'être encore quand on la
+    propose, et quand on la prend. Deux faits du même nombre comptent tous les deux."""
+    ajoutes = _nombres_ajoutes(p.texte, p.variante)
+    return [{"fait": c.fait, "valeur": c.valeur} for c in confirmes if ajoutes & _nombres_du_chiffre(c)]
+
+
+def _toujours_confirmee(p: Mapping[str, Any]) -> bool:
+    """Les chiffres de la variante sont-ils tous encore confirmés, tels qu'à la rédaction ?"""
+    valables = {(c.fait, c.valeur) for c in chiffres.valables()}
+    appuis = p.get("chiffres") or []
+    return bool(appuis) and all((a["fait"], a["valeur"]) in valables for a in appuis)
+
+
 def _variante_tenable(p: Paragraphe, faits: list[Piece], offre: Mapping[str, Any],
                       confirmes: list[chiffres.Chiffre]) -> bool:
     """La variante n'ajoute-t-elle à son paragraphe que des chiffres confirmés ?"""
     if re.search(r"\[\[|\{\{|<!--|\*\*|\n\s*\n", p.variante) or rendu.bloc_a_jeter(p.variante):
         return False
     preuves = "\n".join([p.texte, _annonce(offre), *(f"{c.fait} {c.valeur}" for c in confirmes)])
-    if not _nombres(p.variante) - _nombres(p.texte):
-        return False
-    if _nombres(p.variante) - _nombres(preuves) or (_mots(p.variante) & _EN_LETTRES) - _mots(preuves):
+    # Un nombre ajouté parle de la personne : ni l'annonce ni le CV ne le justifient.
+    ajoutes = _nombres_ajoutes(p.texte, p.variante)
+    if not ajoutes or ajoutes - {n for c in confirmes for n in _nombres_du_chiffre(c)}:
         return False
     kit = "\n".join(f.texte for f in faits)
     connus = _mots(f"{preuves}\n{kit}")
@@ -765,7 +794,8 @@ def _rediger_et_poser(offre_id: int, offre: Mapping[str, Any], repertoire: Path,
             "Le gabarit de cette lettre n'a pas de formule d'appel, ou de politesse, que la console "
             "reconnaisse : elle ne sait pas où poser le corps.")}
     langue = dossier._langue_du_gabarit(depart)
-    r = rediger(offre, faits, langue, voix_du_kit(langue), confirmes=chiffres.valables())
+    confirmes = chiffres.valables()
+    r = rediger(offre, faits, langue, voix_du_kit(langue), confirmes=confirmes)
     if not r.ok:
         return REFUSEE, {"refus": r.refus, "message": (
             "Le brouillon de Claude n'a pas passé les contrôles. La lettre en place reste.")}
@@ -774,7 +804,8 @@ def _rediger_et_poser(offre_id: int, offre: Mapping[str, Any], repertoire: Path,
         depart, [p.texte for p in b.paragraphes], _poste_lisible(b.poste, str(offre.get("titre") or "")),
         _de_l_annonce(b.contact, offre), _de_l_annonce(b.adresse, offre))
     details = {
-        "paragraphes": [p.model_dump() for p in b.paragraphes],
+        "paragraphes": [{**p.model_dump(), "chiffres": _chiffres_de_la_variante(p, confirmes)}
+                        if p.variante else p.model_dump() for p in b.paragraphes],
         "manques": b.manques,
         "de_l_annonce": r.de_l_annonce,
     }
@@ -820,7 +851,9 @@ def _uni(texte: str) -> str:
 
 def avec_les_choix(repertoire: Path, etat: dict[str, Any]) -> dict[str, Any]:
     """L'état, où chaque paragraphe à variante dit laquelle des deux la lettre porte : `chiffree`
-    vrai ou faux, ou None si elle n'a plus ni l'une ni l'autre, donc plus rien à échanger."""
+    vrai ou faux, ou None si elle n'a plus ni l'une ni l'autre, donc plus rien à échanger. Une
+    variante dont un chiffre n'est plus confirmé ne se propose plus ; déjà prise, elle est
+    `a_revoir`, et se rend encore."""
     if etat["etat"] != PRETE:
         return etat
     en_place = {_uni(bloc) for bloc, _ in lettre.decouper(dossier.lire_lettre(repertoire) or "")}
@@ -828,14 +861,21 @@ def avec_les_choix(repertoire: Path, etat: dict[str, Any]) -> dict[str, Any]:
     for p in etat.get("paragraphes") or []:
         if p.get("variante"):
             avec, sans = _uni(p["variante"]) in en_place, _uni(p["texte"]) in en_place
-            p = {**p, "chiffree": avec if avec != sans else None}
+            chiffree, tenue = avec if avec != sans else None, _toujours_confirmee(p)
+            p = {**p, "chiffree": chiffree, "a_revoir": bool(chiffree) and not tenue,
+                 "variante": p["variante"] if chiffree or tenue else ""}
         paragraphes.append(p)
     return {**etat, "paragraphes": paragraphes}
 
 
+class ChiffreARevoir(RuntimeError):
+    """Un chiffre de cette variante a été retiré, corrigé, ou est à revoir."""
+
+
 def choisir(offre_id: int, position: int, chiffree: bool) -> preparation.Etape:
     """Échange dans la lettre le paragraphe et sa variante. Le reste de la lettre, retouché ou non,
-    ne change pas ; un paragraphe retouché ne s'échange plus (`retouche.LettreChangee`)."""
+    ne change pas ; un paragraphe retouché ne s'échange plus (`retouche.LettreChangee`),
+    et une variante dont un chiffre n'est plus confirmé ne se prend plus (`ChiffreARevoir`)."""
     ouverte = retouche.ouvrir(offre_id)
     etat = lire_etat(dossier.chemin_du_dossier(db.lire_offre(offre_id))) or {}
     paragraphes = etat.get("paragraphes") or []
@@ -843,6 +883,8 @@ def choisir(offre_id: int, position: int, chiffree: bool) -> preparation.Etape:
             or not paragraphes[position].get("variante"):
         raise retouche.LettreChangee
     p = paragraphes[position]
+    if chiffree and not _toujours_confirmee(p):
+        raise ChiffreARevoir
     retire, pose = (p["texte"], p["variante"]) if chiffree else (p["variante"], p["texte"])
     lettre_montree = [_uni(m) for m in ouverte["paragraphes"]]
     if lettre_montree.count(_uni(retire)) != 1:

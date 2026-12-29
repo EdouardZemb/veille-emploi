@@ -583,6 +583,8 @@ def test_une_variante_prend_un_chiffre_confirme():
     AVEC.replace("640", "aucune de mes"),  # sans chiffre, elle n'apporte rien
     AVEC.replace("Appium", "Cypress"),
     AVEC + "\n\nUn paragraphe de plus.",
+    # Un nombre de l'annonce (« sous 30 jours ») parle du poste, pas de la personne.
+    AVEC.replace("640 vérifications", "640 vérifications et 30 récits"),
 ])
 def test_une_variante_fautive_disparait_sans_perdre_le_brouillon(variante):
     assert _variante_rendue(variante) == ""
@@ -613,8 +615,13 @@ def a_choisir(client, pret, monkeypatch):
         return client.post(f"/api/offres/{offre_id}/redaction/variante",
                            json={"paragraphe": paragraphe, "chiffree": chiffree})
 
+    def premier():
+        return client.get(f"/api/offres/{offre_id}/redaction").json()["paragraphes"][0]
+
     def chiffree():
-        return client.get(f"/api/offres/{offre_id}/redaction").json()["paragraphes"][0]["chiffree"]
+        return premier()["chiffree"]
+
+    choisir.premier = premier
 
     return choisir, chiffree, base
 
@@ -627,6 +634,33 @@ def test_une_variante_se_prend_puis_se_rend(a_choisir):
     assert "Je vous prie d'agréer" in _texte(base) and "Objet" in _texte(base)
     assert choisir(False).status_code == 200
     assert "640" not in _texte(base) and chiffree() is False
+
+
+RETIRES = [
+    [],  # retiré, ou à revoir
+    [chiffres.Chiffre("a", "Vérifications automatisées", "700", False, "2026-12-29")],
+    [chiffres.Chiffre("b", "Équipes servies", "640", False, "2026-12-29")],  # le même nombre, un autre fait
+]
+
+
+@pytest.mark.parametrize("restants", RETIRES)
+def test_une_variante_ne_se_prend_plus_quand_son_chiffre_n_est_plus_confirme(
+        a_choisir, monkeypatch, restants):
+    choisir, _, base = a_choisir
+    monkeypatch.setattr(chiffres, "valables", lambda: restants)
+    assert choisir.premier()["variante"] == ""
+    refus = choisir(True)
+    assert refus.status_code == 409 and refus.json()["erreur"] == "chiffre_a_revoir"
+    assert "640" not in _texte(base)
+
+
+def test_une_variante_deja_prise_se_signale_et_se_rend_encore(a_choisir, monkeypatch):
+    choisir, chiffree, base = a_choisir
+    choisir(True)
+    assert choisir.premier()["a_revoir"] is False
+    monkeypatch.setattr(chiffres, "valables", lambda: [])
+    assert choisir.premier()["a_revoir"] is True and chiffree() is True
+    assert choisir(False).status_code == 200 and "640" not in _texte(base)
 
 
 def test_un_paragraphe_retouche_ne_s_echange_plus(a_choisir):

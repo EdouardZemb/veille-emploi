@@ -553,7 +553,8 @@ confirmes : un résultat terminé se confirme une fois, un chiffre qui évolue t
 les trois mois. Quand l'un d'eux sert un paragraphe, « Dossier prêt » en montre
 une variante sous le brouillon : « Prendre avec mes chiffres » l'échange dans la
 lettre, « Revenir sans chiffres » la rend. Un chiffre absent de la liste, ou à
-revoir, n'est jamais proposé.
+revoir, n'est jamais proposé, même s'il l'était à la rédaction. S'il est déjà
+dans la lettre, « Dossier prêt » te le signale.
 
 Le texte du CV, les lettres types, tes chiffres confirmés et l'annonce sont envoyés à Anthropic. L'accès
 demande `ANTHROPIC_API_KEY` ; sans elle, rien ne part, et l'écran le dit. Quand

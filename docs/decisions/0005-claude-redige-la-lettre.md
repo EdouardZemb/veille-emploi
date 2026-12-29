@@ -33,8 +33,10 @@ dans l'image.
    que ses chiffres sont encore vrais. Le contrôle refuse un nombre que l'annonce ne porte pas.
    Un paragraphe peut avoir une **variante chiffrée**, que la personne prend ou non. Elle ne puise que
    dans une liste tenue dans Réglages, où chaque chiffre a la date de sa confirmation : un résultat
-   figé vaut pour toujours, un chiffre qui évolue trois mois (`src/veille/chiffres.py`). Une variante
-   fautive disparaît sans faire refuser le brouillon.
+   figé vaut pour toujours, un chiffre qui évolue trois mois (`src/veille/chiffres.py`). Tout
+   nombre qu'elle ajoute vient de cette liste, jamais de l'annonce ni du CV, et la confirmation se
+   relit quand on la propose et quand on la prend. Une variante fautive disparaît sans faire refuser
+   le brouillon.
 2. **Trois gardes, dans cet ordre.** Chaque paragraphe cite mot pour mot le passage du CV dont il est
    tiré. Un contrôle sans modèle refuse un sigle ou un nom absent du CV et de l'annonce,
    la survente, et les `affirmations_refusees` de la configuration. Une seconde lecture par le modèle

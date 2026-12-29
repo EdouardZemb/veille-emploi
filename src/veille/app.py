@@ -953,6 +953,8 @@ def _ecrire_le_dossier(offre_id: int, geste: Callable[[], preparation.Etape]):
         raise HTTPException(404, "aucune lettre dans ce dossier") from None
     except retouche.LettreChangee:
         return _erreur(409, "lettre_changee")
+    except redaction.ChiffreARevoir:
+        return _erreur(409, "chiffre_a_revoir")
 
 
 class DemandeLettre(BaseModel):
