@@ -16,6 +16,10 @@ lettre écrite pour convaincre dit volontiers un peu plus que le CV. Une lettre 
      sans indulgence ;
   3. une seconde lecture par le modèle, qui n'a pas écrit le texte, cherche ce que le CV ne
      prouve pas : une phrase fausse peut n'employer que des mots vrais.
+LES CHIFFRES SE CHOISISSENT. Un paragraphe peut avoir une variante chiffrée, qui ne prend que des
+chiffres confirmés (`chiffres.valables`). Elle passe les mêmes gardes à part : fautive, elle
+disparaît, et le brouillon reste. La lettre part sans elle, tant que la personne ne la prend pas.
+
 Un brouillon refusé est repris une fois, ses défauts en main. Refusé encore, la lettre assemblée
 reste, et l'écran dit pourquoi.
 
@@ -32,6 +36,7 @@ import re
 import threading
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -43,7 +48,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from . import accord, affinement, config, db, dossier, lettre, preferences, rendu
+from . import (
+    accord, affinement, chiffres, config, db, dossier, lettre, preferences, preparation, rendu, retouche,
+)
 from .config import contient, normaliser
 
 log = logging.getLogger(__name__)
@@ -64,8 +71,8 @@ MOTS_MIN, MOTS_MAX = 120, 380
 EXTRAIT_MIN = 12
 
 CE_QUI_PART = (
-    "Le texte de ton CV, tes lettres types et l'annonce sont envoyés à Anthropic pour rédiger la "
-    "lettre. Ils quittent ton serveur. La lettre assemblée reste dans l'historique du dossier."
+    "Le texte de ton CV, tes lettres types, tes chiffres confirmés et l'annonce sont envoyés à "
+    "Anthropic pour rédiger la lettre. Ils quittent ton serveur. La lettre assemblée reste dans l'historique du dossier."
 )
 
 
@@ -144,6 +151,8 @@ class Source(BaseModel):
 class Paragraphe(BaseModel):
     texte: str
     sources: list[Source]
+    # Le même paragraphe avec des chiffres confirmés ; vide s'il n'y gagne rien.
+    variante: str = ""
 
 
 class Brouillon(BaseModel):
@@ -207,6 +216,14 @@ moins {EXTRAIT_MIN} caractères. Un paragraphe qui ne dit rien d'elle a une list
 - `manques` liste, en français et en peu de mots, ce que l'annonce demande d'important et que le \
 CV ne montre pas. La personne seule le lit : c'est ce qui l'aide à décider d'envoyer ou non.
 
+Les chiffres confirmés :
+- `variante` réécrit le même paragraphe avec un ou deux chiffres pris dans <chiffres_confirmes>, et \
+rien d'autre de neuf. La personne choisit ensuite entre les deux.
+- Un chiffre garde le sens de son fait : il ne se rapporte ni à un autre travail, ni à un autre \
+employeur. Il s'écrit en chiffres, sans être arrondi. La valeur confirmée l'emporte sur celle du CV.
+- `variante` reste vide quand aucun chiffre confirmé ne rend le paragraphe plus convaincant, ou \
+que la liste est vide. `texte`, lui, n'en porte jamais.
+
 Le reste vient de l'annonce, et reste vide si elle ne le donne pas :
 - `poste` : son intitulé, tel qu'il s'écrit dans l'objet d'une lettre, sans « H/F » ni taux \
 d'activité, une faute de frappe corrigée ;
@@ -219,7 +236,8 @@ CONSIGNE_RELECTURE = """Tu relis une lettre de motivation avant son envoi. Tu ne
 La personne qui la signe devra défendre chaque phrase en entretien, et tu cherches celles qu'elle \
 ne pourrait pas défendre.
 
-Compare chaque phrase qui parle d'elle au CV, la seule preuve. Relève une phrase \
+Compare chaque phrase qui parle d'elle au CV, la seule preuve, avec les chiffres confirmés s'il y \
+en a : un chiffre confirmé l'emporte sur celui du CV, et ne prouve que le fait qu'il nomme. Relève une phrase \
 quand elle affirme ce que le CV ne dit pas : une expérience, un outil, une durée, un \
 résultat, un rôle plus grand que le vrai, une exigence de l'annonce présentée comme acquise. Relève \
 aussi une phrase fausse sur le poste d'après l'annonce.
@@ -253,8 +271,8 @@ class Disponibilite:
 def disponible() -> Disponibilite:
     if not os.environ.get(VARIABLE_CLE, "").strip():
         return Disponibilite(False, (
-            "Aucune clé d'accès à Claude : pose ANTHROPIC_API_KEY dans les secrets de la console. "
-            "En attendant, la lettre est assemblée depuis ton gabarit."))
+            "Claude ne peut pas rédiger ta lettre : il manque ANTHROPIC_API_KEY dans les secrets de la "
+            "console. La lettre en place reste, et tu peux la modifier."))
     return Disponibilite(True)
 
 
@@ -382,9 +400,13 @@ def _annonce(offre: Mapping[str, Any]) -> str:
     return "\n".join(str(offre.get(c) or "") for c in champs)
 
 
+def _corps(brouillon: Brouillon) -> str:
+    return "\n\n".join(p.texte.strip() for p in brouillon.paragraphes)
+
+
 def controler(brouillon: Brouillon, faits: list[Piece], offre: Mapping[str, Any]) -> Controle:
     c = Controle()
-    texte = "\n\n".join(p.texte.strip() for p in brouillon.paragraphes)
+    texte = _corps(brouillon)
     kit = "\n".join(p.texte for p in faits)
     annonce = _annonce(offre)
 
@@ -423,14 +445,60 @@ def controler(brouillon: Brouillon, faits: list[Piece], offre: Mapping[str, Any]
                       and not _connu(t, _mots(f"{offre.get('titre') or ''} {offre.get('employeur') or ''} "
                                               f"{offre.get('lieu') or ''}"))]
 
+    c.refus += _interdits(texte, kit)
+    return c
+
+
+def _interdits(texte: str, kit: str) -> list[str]:
     bas, bas_kit = normaliser(texte), normaliser(kit)
     survente = [m for m in affinement._SURVENTE if contient(bas, m) and not contient(bas_kit, m)]
-    if survente:
-        c.refus.append(f"survente : {', '.join(survente)}")
-    for regle in preferences.affirmations_refusees()[0]:
-        if any(contient(bas, m) for m in regle.motifs):
-            c.refus.append(f"affirmation que tu refuses : {regle.libelle}")
-    return c
+    return ([f"survente : {', '.join(survente)}"] if survente else []) + [
+        f"affirmation que tu refuses : {regle.libelle}"
+        for regle in preferences.affirmations_refusees()[0]
+        if any(contient(bas, m) for m in regle.motifs)]
+
+
+def _nombres_ajoutes(texte: str, variante: str) -> set[str]:
+    """Les nombres, en chiffres ou en lettres, que la variante donne une fois de plus que son
+    paragraphe : ceux-là parlent de la personne."""
+    def compter(t: str) -> Counter[str]:
+        en_lettres = (normaliser(m).strip() for m in _MOT.findall(t))
+        return Counter([re.sub(r"\D", "", n) for n in _NOMBRE.findall(t)]
+                       + [m for m in en_lettres if m in _EN_LETTRES])
+    return set(compter(variante) - compter(texte))
+
+
+def _nombres_du_chiffre(c: chiffres.Chiffre) -> set[str]:
+    return _nombres_ajoutes("", f"{c.fait} {c.valeur}")
+
+
+def _chiffres_de_la_variante(p: Paragraphe, confirmes: list[chiffres.Chiffre]) -> list[dict[str, str]]:
+    """Les chiffres confirmés que cette variante peut donner : ils doivent l'être encore quand on la
+    propose, et quand on la prend. Deux faits du même nombre comptent tous les deux."""
+    ajoutes = _nombres_ajoutes(p.texte, p.variante)
+    return [{"fait": c.fait, "valeur": c.valeur} for c in confirmes if ajoutes & _nombres_du_chiffre(c)]
+
+
+def _toujours_confirmee(p: Mapping[str, Any]) -> bool:
+    """Les chiffres de la variante sont-ils tous encore confirmés, tels qu'à la rédaction ?"""
+    valables = {(c.fait, c.valeur) for c in chiffres.valables()}
+    appuis = p.get("chiffres") or []
+    return bool(appuis) and all((a["fait"], a["valeur"]) in valables for a in appuis)
+
+
+def _variante_tenable(p: Paragraphe, faits: list[Piece], offre: Mapping[str, Any],
+                      confirmes: list[chiffres.Chiffre]) -> bool:
+    """La variante n'ajoute-t-elle à son paragraphe que des chiffres confirmés ?"""
+    if re.search(r"\[\[|\{\{|<!--|\*\*|\n\s*\n", p.variante) or rendu.bloc_a_jeter(p.variante):
+        return False
+    preuves = "\n".join([p.texte, _annonce(offre), *(f"{c.fait} {c.valeur}" for c in confirmes)])
+    # Un nombre ajouté parle de la personne : ni l'annonce ni le CV ne le justifient.
+    ajoutes = _nombres_ajoutes(p.texte, p.variante)
+    if not ajoutes or ajoutes - {n for c in confirmes for n in _nombres_du_chiffre(c)}:
+        return False
+    kit = "\n".join(f.texte for f in faits)
+    connus = _mots(f"{preuves}\n{kit}")
+    return all(_connu(nom, connus) for nom in _noms(p.variante)) and not _interdits(p.variante, kit)
 
 
 # --------------------------------------------------------------------------
@@ -464,12 +532,50 @@ def _voix_et_interdits(voix: list[Piece]) -> str:
             f"<interdits>\n{interdits or 'aucun'}\n</interdits>")
 
 
+def _chiffres_confirmes(confirmes: list[chiffres.Chiffre]) -> str:
+    lignes = "\n".join(f"- {c.fait} : {c.valeur}" for c in confirmes)
+    return f"<chiffres_confirmes>\n{lignes or 'aucun'}\n</chiffres_confirmes>"
+
+
+def _relire(brouillon: Brouillon, contexte: str, appel: Callable[..., Any]) -> list[Reproche]:
+    return appel(CONSIGNE_RELECTURE, f"{contexte}\n\n<lettre>\n{_corps(brouillon)}\n</lettre>",
+                 Relecture, "medium").reproches
+
+
+def _trier_les_variantes(brouillon: Brouillon, faits: list[Piece], offre: Mapping[str, Any],
+                         confirmes: list[chiffres.Chiffre], contexte: str,
+                         appel: Callable[..., Any]) -> Brouillon:
+    """Le brouillon, avec les seules variantes qui passent les contrôles puis la relecture. Une
+    relecture qui échoue les retire toutes : le brouillon, lui, est déjà bon."""
+    def garder(tenable: Callable[[Paragraphe], bool]) -> Brouillon:
+        return brouillon.model_copy(update={"paragraphes": [
+            p if not p.variante or tenable(p) else p.model_copy(update={"variante": ""})
+            for p in brouillon.paragraphes]})
+
+    brouillon = garder(lambda p: _variante_tenable(p, faits, offre, confirmes))
+    if not any(p.variante for p in brouillon.paragraphes):
+        return brouillon
+    chiffre = Brouillon(manques=[], paragraphes=[
+        Paragraphe(texte=p.variante or p.texte, sources=[]) for p in brouillon.paragraphes])
+    try:
+        reproches = _relire(chiffre, f"{contexte}\n\n{_chiffres_confirmes(confirmes)}", appel)
+    except RedactionImpossible as erreur:
+        log.warning("variantes chiffrées non relues, donc retirées : %s", erreur)
+        return garder(lambda _: False)
+    corps = _serre(_corps(chiffre))
+    if any(_serre(r.phrase) not in corps for r in reproches):
+        return garder(lambda _: False)  # on ne sait pas laquelle il vise
+    return garder(lambda p: not any(_serre(r.phrase) in _serre(p.variante) for r in reproches))
+
+
 def rediger(offre: Mapping[str, Any], faits: list[Piece], langue: str, voix: list[Piece],
-            appel: Callable[..., Any] | None = None) -> Resultat:
+            appel: Callable[..., Any] | None = None,
+            confirmes: list[chiffres.Chiffre] | None = None) -> Resultat:
     """Le brouillon contrôlé, ou les raisons de son refus, après une reprise au plus."""
     appel = appel or appeler
     contexte = _dossier_de_travail(faits, offre)
-    matiere = f"{contexte}\n\n{_voix_et_interdits(voix)}\n\nNous sommes le {date.today():%d/%m/%Y}."
+    confirmes = confirmes or []
+    matiere = f"{contexte}\n\n{_chiffres_confirmes(confirmes)}\n\n{_voix_et_interdits(voix)}\n\nNous sommes le {date.today():%d/%m/%Y}."
     demande = (f"{matiere} Écris le corps de la lettre "
                f"en {dossier.langue_lisible(langue)}.")
     resultat = Resultat(False)
@@ -477,17 +583,16 @@ def rediger(offre: Mapping[str, Any], faits: list[Piece], langue: str, voix: lis
         brouillon = appel(CONSIGNE, demande, Brouillon, "high")
         controle = controler(brouillon, faits, offre)
         refus = list(controle.refus)
-        texte = "\n\n".join(p.texte.strip() for p in brouillon.paragraphes)
         if not refus:
-            relecture = appel(CONSIGNE_RELECTURE, f"{contexte}\n\n<lettre>\n{texte}\n</lettre>",
-                              Relecture, "medium")
-            refus = [f"« {r.phrase} » : {r.raison}" for r in relecture.reproches]
+            refus = [f"« {r.phrase} » : {r.raison}" for r in _relire(brouillon, contexte, appel)]
+        if not refus:
+            brouillon = _trier_les_variantes(brouillon, faits, offre, confirmes, contexte, appel)
         resultat = Resultat(not refus, brouillon, refus, controle.de_l_annonce)
         if not refus:
             break
         reproches = "\n".join(f"- {r}" for r in refus)
         demande = (f"{matiere} Voici un premier corps de "
-                   f"lettre, refusé :\n\n<lettre>\n{texte}\n</lettre>\n\nCe qui le fait refuser :\n"
+                   f"lettre, refusé :\n\n<lettre>\n{_corps(brouillon)}\n</lettre>\n\nCe qui le fait refuser :\n"
                    f"{reproches}\n\nRéécris-le en entier en {dossier.langue_lisible(langue)}, sans "
                    f"ces défauts.")
     return resultat
@@ -689,7 +794,8 @@ def _rediger_et_poser(offre_id: int, offre: Mapping[str, Any], repertoire: Path,
             "Le gabarit de cette lettre n'a pas de formule d'appel, ou de politesse, que la console "
             "reconnaisse : elle ne sait pas où poser le corps.")}
     langue = dossier._langue_du_gabarit(depart)
-    r = rediger(offre, faits, langue, voix_du_kit(langue))
+    confirmes = chiffres.valables()
+    r = rediger(offre, faits, langue, voix_du_kit(langue), confirmes=confirmes)
     if not r.ok:
         return REFUSEE, {"refus": r.refus, "message": (
             "Le brouillon de Claude n'a pas passé les contrôles. La lettre en place reste.")}
@@ -698,7 +804,8 @@ def _rediger_et_poser(offre_id: int, offre: Mapping[str, Any], repertoire: Path,
         depart, [p.texte for p in b.paragraphes], _poste_lisible(b.poste, str(offre.get("titre") or "")),
         _de_l_annonce(b.contact, offre), _de_l_annonce(b.adresse, offre))
     details = {
-        "paragraphes": [p.model_dump() for p in b.paragraphes],
+        "paragraphes": [{**p.model_dump(), "chiffres": _chiffres_de_la_variante(p, confirmes)}
+                        if p.variante else p.model_dump() for p in b.paragraphes],
         "manques": b.manques,
         "de_l_annonce": r.de_l_annonce,
     }
@@ -731,3 +838,57 @@ def _poser(offre_id: int, repertoire: Path, depart: str, jeton: str, texte: str,
     return PRETE, {**details, "message": (
         "Brouillon écrit par Claude à partir de ton CV. Relis-le avant de l'envoyer."
         if pdf["ok"] else f"Le brouillon est écrit, mais son PDF n'a pas pu être refait : {pdf['message']}")}
+
+
+# --------------------------------------------------------------------------
+# Choisir une variante
+# --------------------------------------------------------------------------
+
+
+def _uni(texte: str) -> str:
+    return " ".join(texte.split())
+
+
+def avec_les_choix(repertoire: Path, etat: dict[str, Any]) -> dict[str, Any]:
+    """L'état, où chaque paragraphe à variante dit laquelle des deux la lettre porte : `chiffree`
+    vrai ou faux, ou None si elle n'a plus ni l'une ni l'autre, donc plus rien à échanger. Une
+    variante dont un chiffre n'est plus confirmé ne se propose plus ; déjà prise, elle est
+    `a_revoir`, et se rend encore."""
+    if etat["etat"] != PRETE:
+        return etat
+    en_place = {_uni(bloc) for bloc, _ in lettre.decouper(dossier.lire_lettre(repertoire) or "")}
+    paragraphes = []
+    for p in etat.get("paragraphes") or []:
+        if p.get("variante"):
+            avec, sans = _uni(p["variante"]) in en_place, _uni(p["texte"]) in en_place
+            chiffree, tenue = avec if avec != sans else None, _toujours_confirmee(p)
+            p = {**p, "chiffree": chiffree, "a_revoir": bool(chiffree) and not tenue,
+                 "variante": p["variante"] if chiffree or tenue else ""}
+        paragraphes.append(p)
+    return {**etat, "paragraphes": paragraphes}
+
+
+class ChiffreARevoir(RuntimeError):
+    """Un chiffre de cette variante a été retiré, corrigé, ou est à revoir."""
+
+
+def choisir(offre_id: int, position: int, chiffree: bool) -> preparation.Etape:
+    """Échange dans la lettre le paragraphe et sa variante. Le reste de la lettre, retouché ou non,
+    ne change pas ; un paragraphe retouché ne s'échange plus (`retouche.LettreChangee`),
+    et une variante dont un chiffre n'est plus confirmé ne se prend plus (`ChiffreARevoir`)."""
+    ouverte = retouche.ouvrir(offre_id)
+    etat = lire_etat(dossier.chemin_du_dossier(db.lire_offre(offre_id))) or {}
+    paragraphes = etat.get("paragraphes") or []
+    if etat.get("etat") != PRETE or not 0 <= position < len(paragraphes) \
+            or not paragraphes[position].get("variante"):
+        raise retouche.LettreChangee
+    p = paragraphes[position]
+    if chiffree and not _toujours_confirmee(p):
+        raise ChiffreARevoir
+    retire, pose = (p["texte"], p["variante"]) if chiffree else (p["variante"], p["texte"])
+    lettre_montree = [_uni(m) for m in ouverte["paragraphes"]]
+    if lettre_montree.count(_uni(retire)) != 1:
+        raise retouche.LettreChangee
+    neuve = list(ouverte["paragraphes"])
+    neuve[lettre_montree.index(_uni(retire))] = pose.strip()
+    return retouche.enregistrer(offre_id, "\n\n".join(neuve), ouverte["empreinte"])

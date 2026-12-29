@@ -54,6 +54,7 @@ const ERREURS_API = {
   origine: "Refusé : l'adresse de la console n'est pas l'adresse publique déclarée sur le serveur (VEILLE_URL, ou VEILLE_EMPLOI_URL_PUBLIQUE en conteneur).",
   origine_inconnue: "Indisponible : l'adresse publique n'est pas définie sur le serveur (VEILLE_URL, ou VEILLE_EMPLOI_URL_PUBLIQUE en conteneur).",
   collecte_coupee: "La collecte est coupée sur cette console.",
+  chiffre_a_revoir: "Un chiffre de cette variante n'est plus confirmé. Ta lettre n'a pas changé : regarde Réglages, « Mes chiffres ».",
   collecte_en_cours: "Une collecte ou une vérification est déjà en cours.",
   configuration_non_designee: "Aucune configuration n'est désignée : cette console sert l'exemple. Pose VEILLE_CONFIG (docs/exploitation.md, « La configuration désignée »).",
   connexion_impossible: "La passkey n'a pas été reconnue.",
@@ -544,6 +545,13 @@ async function chargerReglages() {
       </div>
 
       <div class="bloc">
+        <h2>Mes chiffres</h2>
+        <p class="resume">Claude écrit ta lettre sans chiffres sur toi. Ceux que tu confirmes ici te sont
+          proposés en variante. Un chiffre qui évolue se confirme tous les trois mois.</p>
+        <div id="liste-chiffres"></div>
+      </div>
+
+      <div class="bloc">
         <h2>Fréquence de collecte</h2>
         ${frequences}
         <p class="resume">${r.frequence.actif
@@ -623,9 +631,73 @@ async function chargerReglages() {
       finally { ev.target.disabled = false; }
     };
 
+    chargerChiffres();
     chargerAppareils();
     $('#btn-ajouter-appareil').onclick = ajouterAppareil;
   } catch (e) { echecDuChargement(e, cible, "Les réglages n'ont pas pu se charger"); }
+}
+
+// Mes chiffres : ceux qu'une lettre peut donner, avec la date où ils ont été confirmés
+async function chargerChiffres() {
+  const cible = $('#liste-chiffres');
+  if (!cible) return;
+  try { afficherChiffres(cible, (await api('/api/chiffres')).chiffres); }
+  catch (e) { echecDuChargement(e, cible, "Tes chiffres n'ont pas pu se charger"); }
+}
+
+function afficherChiffres(cible, chiffres) {
+  const quand = {
+    valable: c => `<span class="menu">Confirmé le ${echapper(jourLisible(c.confirme_le))}</span>`,
+    a_revoir: c => `<span class="etiquette alerte">à revoir</span> <span class="menu">confirmé le ${echapper(jourLisible(c.confirme_le))}</span>`,
+    a_confirmer: () => '<span class="etiquette alerte">à confirmer</span>',
+  };
+  const formulaire = c => `
+    <form class="formulaire" data-chiffre="${c ? echapper(c.id) : ''}">
+      <label>Le fait <input name="fait" required maxlength="200" value="${c ? echapper(c.fait) : ''}"
+        placeholder="Cas de test réécrits"></label>
+      <label>Sa valeur <input name="valeur" required maxlength="200" value="${c ? echapper(c.valeur) : ''}"
+        placeholder="113"></label>
+      <label class="choix"><input type="checkbox" name="evolue" ${c && c.evolue ? 'checked' : ''}>
+        <span>Il évolue encore</span></label>
+      <div class="actions"><button type="submit">Enregistrer</button></div>
+    </form>`;
+  cible.innerHTML = chiffres.map(c => `
+    <div class="ligne-chiffre" style="margin:12px 0">
+      <b>${echapper(c.fait)}</b> : ${echapper(c.valeur)}<br>${quand[c.etat](c)}
+      <div class="actions">
+        ${c.etat === 'valable' ? '' : `<button data-geste="confirmer" data-id="${echapper(c.id)}">Toujours vrai</button>`}
+        <button class="discret" data-geste="retirer" data-id="${echapper(c.id)}">Retirer</button>
+      </div>
+      <details class="repli"><summary>Corriger</summary>${formulaire(c)}</details>
+    </div>`).join('') + `
+    <details class="repli"><summary>Ajouter un chiffre</summary>${formulaire(null)}</details>`;
+
+  const changer = async (bouton, chemin, options, dit) => {
+    bouton.disabled = true;
+    try {
+      const r = await api(chemin, options);
+      message(dit);
+      if (cible.isConnected) afficherChiffres(cible, r.chiffres);
+    } catch (e) { message(e.message, true); bouton.disabled = false; }
+  };
+  $$('button[data-geste]', cible).forEach(b => {
+    const chemin = `/api/chiffres/${encodeURIComponent(b.dataset.id)}`;
+    b.onclick = () => (b.dataset.geste === 'confirmer'
+      ? changer(b, `${chemin}/confirmer`, { method: 'POST' }, 'Chiffre confirmé.')
+      : confirm('Retirer ce chiffre de la liste ?')
+        && changer(b, chemin, { method: 'DELETE' }, 'Chiffre retiré.'));
+  });
+  $$('form[data-chiffre]', cible).forEach(f => {
+    f.onsubmit = ev => {
+      ev.preventDefault();
+      const corps = {
+        id: f.dataset.chiffre, fait: f.elements.fait.value, valeur: f.elements.valeur.value,
+        evolue: f.elements.evolue.checked,
+      };
+      changer($('button[type=submit]', f), '/api/chiffres',
+        { method: 'POST', body: JSON.stringify(corps) }, 'Chiffre enregistré, et confirmé à ce jour.');
+    };
+  });
 }
 
 // Appareils : les sessions ouvertes, un lien pour en ajouter un, et les
@@ -1792,7 +1864,7 @@ function afficherDossierPret(id, r) {
     <div class="actions ligne-actions">
       <button id="btn-envoyee-pret">Je l'ai envoyée</button>
       <button class="discret" id="btn-destinataire-pret">${qui.length || ecart ? 'Modifier le destinataire' : 'Ajouter un destinataire'}</button>
-      <button class="discret" id="btn-affiner-pret">Affiner la lettre</button>
+      <button class="discret" id="btn-affiner-pret" hidden>Affiner la lettre</button>
       ${d.archive ? '<button class="discret" id="btn-regenerer-pret">Régénérer le dossier</button>' : ''}
     </div>
     <div id="zone-regenerer"></div>
@@ -1838,7 +1910,10 @@ function afficherDossierPret(id, r) {
       remplace);
     brancherDestinataire(id, bouton => preparerCandidature(id, bouton, { regenerer: true }));
   };
-  $('#btn-affiner-pret').onclick = async ev => {
+  // Absent là où l'affinement ne peut pas servir : la rédaction, au-dessus, dit déjà si Claude manque.
+  const affiner = $('#btn-affiner-pret');
+  etatAffinement().then(e => { affiner.hidden = !e.possible; });
+  affiner.onclick = async ev => {
     ev.currentTarget.hidden = true;
     $('#zone-affinement').innerHTML = await blocAffinement(id);
     brancherAffinement(id);
@@ -1877,6 +1952,24 @@ async function suivreRedaction(id) {
     } catch (e) { message(e.message, true); }
     if (zone.isConnected) suivreRedaction(id);
   };
+  $$('button[data-variante]', zone).forEach(b => {
+    b.onclick = async () => {
+      b.disabled = true;
+      const chiffree = b.dataset.chiffree === '1';
+      try {
+        await api(`/api/offres/${Number(id)}/redaction/variante`, {
+          method: 'POST', body: JSON.stringify({ paragraphe: Number(b.dataset.variante), chiffree }),
+        });
+        message(chiffree ? 'Ce paragraphe donne maintenant tes chiffres.' : 'Ce paragraphe est de nouveau sans chiffres.');
+        // La lettre a changé : celle qu'on lit se referme, et se relit à jour.
+        const ouverte = $('.lettre-lue')?.closest('details');
+        if (ouverte) ouverte.open = false;
+        if (zone.isConnected) await suivreRedaction(id);
+        const detail = $('details', zone);
+        if (detail) detail.open = true;
+      } catch (e) { message(e.message, true); b.disabled = false; }
+    };
+  });
   const garder = $('#btn-garder-brouillon', zone);
   if (garder) garder.onclick = async () => {
     garder.disabled = true;
@@ -1904,12 +1997,24 @@ function blocRedaction(r) {
     const annonce = (r.de_l_annonce || []).length
       ? `<p class="avert">Repris de l'annonce, absent de ton CV : <b>${r.de_l_annonce.map(echapper).join(', ')}</b>.
           Vérifie que la lettre ne te les prête pas.</p>` : '';
-    const paragraphes = (r.paragraphes || []).map(p => `<p>${echapper(p.texte)}</p>
+    const variante = (p, i) => {
+      if (!p.variante || r.etat !== 'prete') return '';
+      const bouton = p.chiffree === true || p.chiffree === false
+        ? `<div class="actions"><button class="discret" data-variante="${i}" data-chiffree="${p.chiffree ? '' : '1'}">${
+          p.chiffree ? 'Revenir sans chiffres' : 'Prendre avec mes chiffres'}</button></div>`
+        : '<p class="menu">Tu as changé ce paragraphe dans ta lettre : il ne s\'échange plus ici.</p>';
+      return `<p class="resume"><b>Avec tes chiffres${p.chiffree ? ', dans ta lettre' : ''} :</b>
+        ${echapper(p.variante)}</p>${p.a_revoir ? `<p class="avert">Un chiffre de ce paragraphe n'est plus confirmé :
+        reviens sans chiffres, ou confirme-le dans Réglages, « Mes chiffres ».</p>` : ''}${bouton}`;
+    };
+    const paragraphes = (r.paragraphes || []).map((p, i) => `<p>${echapper(p.texte)}</p>
       ${p.sources.length ? `<p class="menu">D'après ${p.sources.map(s =>
-        `${echapper(s.piece)} : « ${echapper(s.extrait)} »`).join(' ; ')}</p>` : ''}`).join('');
+        `${echapper(s.piece)} : « ${echapper(s.extrait)} »`).join(' ; ')}</p>` : ''}${variante(p, i)}`).join('');
+    const chiffrables = (r.paragraphes || []).filter(p => p.variante && r.etat === 'prete').length;
     return `<div class="bloc"><p class="avert bonne">${echapper(r.message)}</p>
       ${annonce}
-      <details class="explication"><summary>Lire le brouillon, et d'où vient chaque paragraphe</summary>
+      <details class="explication"><summary>Lire le brouillon, et d'où vient chaque paragraphe${
+        chiffrables ? ` (${chiffrables} avec une variante chiffrée)` : ''}</summary>
         ${paragraphes}</details>
       ${liste("Ce que l'annonce demande et que ton CV ne montre pas", r.manques)}
       ${r.etat === 'a_part' ? '<div class="actions"><button id="btn-garder-brouillon">Prendre le brouillon de Claude</button></div>' : ''}
@@ -1922,7 +2027,7 @@ function blocRedaction(r) {
   }
   return r.possible
     ? `<div class="bloc"><p class="resume menu">${echapper(r.ce_qui_part)}</p>${rediger('Rédiger avec Claude')}</div>`
-    : `<p class="menu">Lettre assemblée depuis ton gabarit. ${echapper(r.raison)}</p>`;
+    : `<p class="menu">${echapper(r.raison)}</p>`;
 }
 
 // ---------------------------------------------------------------------------

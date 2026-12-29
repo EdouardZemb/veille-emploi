@@ -11,6 +11,8 @@ Rien ici ne décrit une vraie personne. Les adresses sont en `.exemple.invalid`.
 
 - `criteres.yaml` : obligatoire, avec `version: 1` à la racine ;
 - `sources.yaml` : facultatif ;
+- `chiffres.yaml` : facultatif. Les chiffres que tu acceptes de donner dans une lettre, importés
+  une fois ; ensuite, la liste se tient dans Réglages ;
 - `gabarits/` : au moins `lettre.md` et `relance.md`, puis les variantes
   (`lettre_en.md`, `relance_en.md`, `lettre_<famille>[_<langue>].md`,
   `lettre_atout_<atout>[_<langue>].md`) et `.provisoire` ;

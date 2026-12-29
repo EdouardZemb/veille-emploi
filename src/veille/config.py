@@ -461,7 +461,11 @@ def verifier_dossier(dossier: Path) -> list[str]:
     for nom in ("lettre.md", "relance.md"):
         if not (dossier / "gabarits" / nom).is_file():
             problemes.append(f"{dossier / 'gabarits' / nom} : gabarit obligatoire absent")
-    return problemes
+
+    from . import chiffres  # il lit ce module
+
+    graine = chiffres.probleme_du_fichier(dossier)
+    return [*problemes, graine] if graine else problemes
 
 
 def _problemes_de_criteres(brut: dict[str, Any]) -> list[str]:

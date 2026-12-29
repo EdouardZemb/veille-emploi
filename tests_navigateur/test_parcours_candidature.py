@@ -1532,6 +1532,38 @@ def test_dossier_pret_suit_la_redaction_et_montre_d_ou_vient_chaque_paragraphe(
     expect(zone.get_by_role("button", name="Demander un autre brouillon")).to_be_visible()
 
 
+def test_une_variante_chiffree_se_prend_d_un_toucher(telephone, parcours, fiches):
+    """« Prendre avec mes chiffres » échange le paragraphe, et l'écran propose d'y revenir."""
+    paragraphe = {"texte": "J'automatise des vérifications.", "sources": [],
+                  "variante": "J'automatise 120 vérifications."}
+    offre_id, choix = fiches["mince"], []
+
+    def repondre(route):
+        if route.request.method == "POST":
+            choix.append(route.request.post_data_json)
+        corps = {"possible": True, "raison": "", "ce_qui_part": "", "etat": "prete",
+                 "message": "Brouillon inventé prêt.", "manques": [], "de_l_annonce": [],
+                 "paragraphes": [{**paragraphe, "chiffree": bool(choix) and choix[-1]["chiffree"],
+                                  "a_revoir": bool(choix) and choix[-1]["chiffree"]},
+                                 {**paragraphe, "chiffree": None}]}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(corps, ensure_ascii=False))
+
+    _simuler_preparation(telephone, offre_id, [
+        _etape("pret", url=ANNONCE, genere=True, dossier=_dossier())])
+    telephone.route(f"**/api/offres/{offre_id}/redaction**", repondre)
+    telephone.route(f"**/api/offres/{offre_id}/redaction/variante", repondre)
+    _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
+    zone = telephone.locator("#zone-redaction")
+    zone.locator("summary", has_text="2 avec une variante chiffrée").click()
+    expect(zone).to_contain_text("il ne s'échange plus ici")
+    zone.get_by_role("button", name="Prendre avec mes chiffres").click()
+    expect(zone).to_contain_text("Un chiffre de ce paragraphe n'est plus confirmé")
+    # Le détail reste ouvert : le bouton du retour est là, sous le doigt.
+    zone.get_by_role("button", name="Revenir sans chiffres").click()
+    expect(zone.get_by_role("button", name="Prendre avec mes chiffres")).to_be_visible()
+    assert choix == [{"paragraphe": 0, "chiffree": True}, {"paragraphe": 0, "chiffree": False}]
+
+
 def test_un_echec_propose_de_reessayer(telephone, parcours, fiches):
     """La cause de l'échec, et « Réessayer » avec les mêmes options, le texte collé compris ;
     l'offre reste « Je postule » (ADR-0003, § 5)."""
@@ -1710,8 +1742,29 @@ def test_dossier_pret_propose_toujours_de_regenerer(telephone, parcours, fiches)
     assert corps == [{}, {"regenerer": True}]
 
 
+def _simuler_affinement(page, possible: bool) -> None:
+    page.route("**/api/affinement", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(
+            {"possible": possible, "raison": "Raison inventée", "remede": "", "ce_qui_part": ""})))
+
+
+def test_sans_acces_a_claude_dossier_pret_ne_le_dit_qu_une_fois(telephone, parcours, fiches):
+    """La rédaction donne la raison ; « Affiner la lettre », qui en donnerait une autre, s'efface."""
+    offre_id = fiches["affiner"]
+    _simuler_affinement(telephone, False)
+    telephone.route(f"**/api/offres/{offre_id}/redaction", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(
+            {"possible": False, "raison": "Il manque la clé inventée.", "ce_qui_part": "", "etat": ""})))
+    _simuler_preparation(telephone, offre_id, [_etape("pret", url=ANNONCE, dossier=_dossier())])
+    with telephone.expect_response("**/api/affinement"):
+        _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
+    expect(telephone.locator("#zone-redaction")).to_have_text("Il manque la clé inventée.")
+    expect(telephone.get_by_role("button", name="Affiner la lettre")).to_have_count(0)
+
+
 def test_affiner_la_lettre_ne_regenere_pas(telephone, parcours, fiches):
     """« Affiner la lettre » montre l'affinement, sans rien régénérer (point reporté 4)."""
+    _simuler_affinement(telephone, True)
     offre_id = fiches["affiner"]
     corps = _simuler_preparation(telephone, offre_id, [
         _etape("pret", url=ANNONCE, dossier=_dossier())])
@@ -1719,8 +1772,7 @@ def test_affiner_la_lettre_ne_regenere_pas(telephone, parcours, fiches):
     fenetre = telephone.locator("#fenetre")
     expect(_titre(telephone)).to_have_text("Dossier prêt")
     fenetre.get_by_role("button", name="Affiner la lettre").click()
-    expect(fenetre.get_by_text(
-        re.compile("Proposer une version affinée|Affinement indisponible")).first).to_be_visible()
+    expect(fenetre.get_by_role("button", name="Proposer une version affinée")).to_be_visible()
     assert corps == [{}]
 
 
@@ -1749,6 +1801,7 @@ def test_dossier_pret_se_touche_du_doigt_et_tient_dans_l_ecran(telephone, parcou
     kit provisoire : chaque lien et bouton fait 44 px, et rien ne défile de côté (ADR-0003,
     § 7). Une mesure avant d'ouvrir le destinataire et l'affinement, dont les boutons
     s'effacent ensuite, puis une autre, les deux blocs ouverts."""
+    _simuler_affinement(telephone, True)
     offre_id = fiches["doigt"]
     nom = ("Piecejointeinventeeautreslongue" * 3)[:80]
     assert len(nom) == 80 and " " not in nom
@@ -1774,12 +1827,12 @@ def test_dossier_pret_se_touche_du_doigt_et_tient_dans_l_ecran(telephone, parcou
             assert hauteur >= DOIGT, (texte, hauteur)
         _tient_dans_l_ecran(telephone)
 
+    expect(fenetre.get_by_role("button", name="Affiner la lettre")).to_be_visible()
     mesurer(("Modifier le destinataire", "Affiner la lettre", "Régénérer le dossier"))
     fenetre.get_by_role("button", name="Modifier le destinataire").click()
     expect(fenetre.get_by_role("button", name="Enregistrer et régénérer")).to_be_visible()
     fenetre.get_by_role("button", name="Affiner la lettre").click()
-    expect(fenetre.get_by_text(
-        re.compile("Proposer une version affinée|Affinement indisponible")).first).to_be_visible()
+    expect(fenetre.get_by_role("button", name="Proposer une version affinée")).to_be_visible()
     mesurer(("Enregistrer et régénérer",))
 
 

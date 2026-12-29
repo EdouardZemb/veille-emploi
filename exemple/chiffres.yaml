@@ -1,0 +1,19 @@
+# Les chiffres que Camille accepte de donner dans une lettre (ADR-0005). La console les importe une
+# fois, à son premier démarrage ; ensuite, la liste se tient dans Réglages, « Mes chiffres ».
+#
+# evolue : false pour un résultat terminé, qui se confirme une fois ; true pour un chiffre qui change,
+# à confirmer tous les trois mois. Sans `confirme_le`, le chiffre attend une confirmation.
+
+- fait: Vérifications automatisées pour le logiciel de gestion d'entrepôt, avec pytest et Appium
+  valeur: "120"
+  evolue: false
+  confirme_le: 2026-12-28
+
+- fait: Campagnes de test menées dans TestRail chez Maison Imaginaire SA
+  valeur: "18"
+  evolue: false
+  confirme_le: 2026-12-28
+
+- fait: Applications suivies chez Entreprise Exemple SA
+  valeur: "3"
+  evolue: true
