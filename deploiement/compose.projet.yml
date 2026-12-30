@@ -9,8 +9,8 @@
 #
 # - Les secrets : les scripts du modèle déchiffrent deploiement/secrets/<env>.env.enc et les
 #   exportent avant d'appeler docker compose (lib.sh, charger_secrets), qui les lit ici. Ils sont
-#   nommés dans secrets/prod.cles. Le staging n'a aucun de ceux de la collecte (secrets/staging.cles) :
-#   ils y sont vides, d'où `:-`, et la collecte n'y tourne pas.
+#   nommés dans secrets/prod.cles. Le staging a ceux de la collecte (secrets/staging.cles), sauf le
+#   destinataire du mail de repli : il y est vide, d'où `:-`, et aucun mail n'en part.
 # - La clé d'accès à Claude (ADR-0005), en essai : le staging seul a la sienne
 #   (secrets/staging.cles). Vide, comme en prod, la lettre assemblée reste.
 # - Les serveurs de Gmail, qui ne sont pas secrets : en clair. Ce sont aussi les valeurs par défaut
