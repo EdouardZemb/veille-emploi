@@ -43,6 +43,16 @@ p { margin: 0 0 3.5mm 0; text-align: justify; }
               padding: 0 2px; border: 1px solid #e0a0a0; }
 """
 
+# Une lettre se lit sur une page. Trop longue de quelques lignes, sa signature partirait seule sur
+# la seconde : on resserre par crans, sans descendre sous ce qui se lit. Une lettre trop longue pour
+# le dernier cran garde la mise en page normale.
+CRANS = (
+    "",
+    "body { font-size: 10pt; line-height: 1.42; } p { margin-bottom: 3mm; }",
+    "@page { margin: 18mm 20mm 16mm 20mm; } "
+    "body { font-size: 9.5pt; line-height: 1.38; } p { margin-bottom: 2.6mm; }",
+)
+
 _A_COMPLETER = re.compile(r"\[\[([^\]]+)\]\]")
 _SEPARATEUR_BLOC = re.compile(r"\n\s*\n")
 
@@ -182,10 +192,18 @@ def lettre_en_pdf(markdown: str, destination: Path) -> Rendu:
                      f"Markdown, elle n'est pas envoyable telle quelle.")
 
     corps, restants = _en_html(markdown)
-    page = (f"<!doctype html><html><head><meta charset='utf-8'>"
-            f"<style>{STYLE}</style></head><body>{corps}</body></html>")
+    def mettre_en_page(cran: str):
+        return HTML(string=f"<!doctype html><html><head><meta charset='utf-8'>"
+                           f"<style>{STYLE}{cran}</style></head><body>{corps}</body></html>").render()
+
     try:
-        HTML(string=page).write_pdf(str(destination))
+        normale = mettre_en_page(CRANS[0])
+        document = normale
+        for cran in CRANS[1:]:
+            if len(document.pages) == 1:
+                break
+            document = mettre_en_page(cran)
+        (document if len(document.pages) == 1 else normale).write_pdf(str(destination))
     except Exception as exc:  # pragma: no cover
         return Rendu(None, False, f"Rendu PDF échoué : {exc}")
     return Rendu(destination, True, marqueurs_restants=restants)

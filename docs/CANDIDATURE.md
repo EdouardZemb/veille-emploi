@@ -566,7 +566,9 @@ les crédits de l'API sont épuisés, il le dit aussi, et la lettre en place res
 Rendu par WeasyPrint, installé **dans le venv du projet** — aucun paquet
 système, la règle d'isolation tient. Les marqueurs non remplis sont
 **surlignés en rouge** dans le PDF : impossible d'envoyer un
-`[[nom du contact - À COMPLÉTER]]` sans le voir.
+`[[nom du contact - À COMPLÉTER]]` sans le voir. Une lettre qui déborde de
+quelques lignes se resserre un peu pour tenir sur une page ; beaucoup trop longue,
+elle garde sa mise en page normale, sur deux.
 
 ### La phrase du CV
 
