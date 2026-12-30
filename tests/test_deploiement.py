@@ -464,6 +464,12 @@ def test_l_image_n_embarque_aucun_dossier_d_instance():
 # --------------------------------------------------------------------------
 
 
+def test_le_staging_monte_la_configuration_reelle():
+    """La decision d'Edouard du 29/12/2026 (veille-emploi#107). Retirer la ligne ramene le staging
+    a l'exemple, et ce test avec elle."""
+    assert _projet_env()["STAGING_CONFIG"] == ["montee"]
+
+
 def _projet_env() -> dict[str, list[str]]:
     """`CLE=mots` : lu, jamais source, comme le fait lib.sh."""
     reglages: dict[str, list[str]] = {}
