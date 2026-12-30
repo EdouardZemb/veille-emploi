@@ -70,6 +70,7 @@ Les 8 tests du traitement des 410 (issue #3) passent depuis le 03/11/2026 : la r
 
 La plus récente d'abord. Un alignement change les fichiers gérés par le modèle, sans étiquette du projet.
 
+- `v0.17.4`, le 30/12/2026 : les tests de la sonde acceptent un projet qui déclare `STAGING_CONFIG`, sans quoi la CI refusait l'activation.
 - `v0.17.3`, le 30/12/2026 : le staging peut monter la vraie configuration, par `STAGING_CONFIG=montee` dans `deploiement/projet.env` ; la page du staging commence sous le bandeau « TEST », et le `pre-push` lance `scripts/avant-envoi.sh` quand le projet en a un.
 - `v0.17.0`, le 01/12/2026 (`veille-emploi#41`) : `CLAUDE.md` importe l'essentiel de la méthode, `docs/modele/essentiel.md`, au lieu de la méthode entière, et la porte de la mémoire de `CLAUDE.md` avertit au-delà de 22 000 octets. L'« État » de `CLAUDE.md` est ensuite passé au présent, et son histoire dans ce journal.
 - `v0.15.0`, le 28/11/2026 (`veille-emploi#39`) : la documentation au présent.

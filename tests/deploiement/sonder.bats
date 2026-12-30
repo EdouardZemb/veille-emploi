@@ -21,9 +21,10 @@ load aide
 setup() {
   preparer_environnement
   installer_doubles docker git curl
-  # Les commandes de l'instance que déclarerait le projet.env du projet ne sont pas celles du test :
-  # il part d'un projet qui n'en déclare aucune, et avec_donnees les ajoute.
-  sed -i '/^VERIFIER_CONFIG=/d; /^VERIFIER_CONTENU=/d' "$CLONE/deploiement/projet.env"
+  # Les commandes de l'instance que déclarerait le projet.env du projet ne sont pas celles du test,
+  # ni son STAGING_CONFIG, refusé sans elles : il part d'un projet qui n'en déclare aucune, et
+  # avec_donnees les ajoute.
+  sed -i '/^VERIFIER_CONFIG=/d; /^VERIFIER_CONTENU=/d; /^STAGING_CONFIG=/d' "$CLONE/deploiement/projet.env"
   # Le clone des données du test (aide.bash) devient le clone d'une origine. Les secrets et les clés
   # que le test y fabrique n'y sont pas versionnés : ils ne le rendent pas modifié.
   ORIGINE_DONNEES="$BATS_TEST_TMPDIR/origine-donnees.git"
@@ -106,7 +107,7 @@ appels_git_dans() {
 arbre_vise() {
   local arbre="$BATS_TEST_TMPDIR/arbre-vise" commande
   mkdir -p "$arbre/deploiement"
-  sed '/^VERIFIER_CONFIG=/d; /^VERIFIER_CONTENU=/d' "$CLONE/deploiement/projet.env" \
+  sed '/^VERIFIER_CONFIG=/d; /^VERIFIER_CONTENU=/d; /^STAGING_CONFIG=/d' "$CLONE/deploiement/projet.env" \
     >"$arbre/deploiement/projet.env"
   for commande in "$@"; do
     printf '%s=outil %s\n' "$commande" "${commande,,}" >>"$arbre/deploiement/projet.env"

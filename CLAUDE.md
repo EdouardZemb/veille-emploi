@@ -10,7 +10,7 @@ Pour Edouard seul. La console tourne sur son serveur et se consulte au télépho
 
 Ce dépôt de code est né le 04/11/2026 de la scission (M-0006 § 7). Le dépôt privé d'avant la scission, renommé `veille-emploi-donnees`, garde l'historique, l'instance et les issues ouvertes. Un numéro d'issue ou de PR cité sans dépôt est le sien. Ceux de ce dépôt repartent de #1 et se citent `veille-emploi#N`. L'histoire des lots, des versions et des alignements est dans [le journal des versions](CHANGELOG.md).
 
-Aligné sur `modele-projet` `v0.17.3` : cible `serveur`, nature `code`, mode de fusion `session` (`docs/modele/methode.md`, « Qui fusionne »). La règle de protection de `principal` requiert `texte-pr`, `socle / secrets` et `socle / confidentialite`.
+Aligné sur `modele-projet` `v0.17.4` : cible `serveur`, nature `code`, mode de fusion `session` (`docs/modele/methode.md`, « Qui fusionne »). La règle de protection de `principal` requiert `texte-pr`, `socle / secrets` et `socle / confidentialite`.
 
 L'instance réelle vit au dépôt de données, `veille-emploi-donnees`, privé : sa configuration (`config/`, que la console lit par `VEILLE_CONFIG` en mode local, ou par le montage `/config` en conteneur), ses secrets chiffrés, ses fichiers d'environnement, l'état du serveur et ses commandes. La chaîne du modèle déploie un couple : l'image de ce dépôt et un commit des données. Ce dépôt n'en porte rien : la porte de confidentialité le refuse, au hook comme en CI, et relit l'historique chaque semaine (`modele-historique.yml`).
 
