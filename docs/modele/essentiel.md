@@ -9,8 +9,9 @@ demande, la section que nomme « Quand lire quoi », à l'étape qui la demande.
 Ils s'ajoutent à ceux du projet.
 
 1. Aucun secret ne passe par la conversation. Les étapes 👤 le disent.
-2. Aucune donnée personnelle réelle dans le dépôt, les tests ou le staging. Le jeu de données
-   factice est **écrit**, pas dérivé de données réelles (M-0001).
+2. Aucune donnée personnelle réelle dans le dépôt ni dans les tests ; dans le staging non plus,
+   sauf si le projet déclare `STAGING_CONFIG=montee` (M-0006, § 5). Le jeu de données factice est
+   **écrit**, pas dérivé de données réelles (M-0001).
 3. Personne n'écrit sur le serveur après son amorçage : tout y arrive par git. Une session y lit,
    elle n'y écrit jamais. Seule exception : les gestes 👤 écrits à l'avance, qu'Edouard lance
    lui-même. Ce sont les gestes 👤 de `docs/exploitation.md` (la mise en service, et les secours :

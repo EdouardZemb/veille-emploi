@@ -39,11 +39,12 @@
 #      main) lève les deux contrôles pour ce déploiement, et le journal le dit, même au premier ;
 #   1 ter. les données du couple visé, s'il a un commit de données : la règle des paires
 #      (controler_paires, lib.sh), l'instantané en lecture seule du commit,
-#      $VEILLE_EMPLOI_ETAT/instantanes/<sha> (preparer_instantane ; jamais config/ en staging), puis les
-#      commandes déclarées, dans un conteneur jetable de l'image visée, sur cet instantané :
-#      VERIFIER_CONFIG hors staging, et VERIFIER_CONTENU avec, sur /en-service, le contenu de
-#      l'instantané du couple en service, s'il en a un, refait d'abord s'il manque
-#      (verifier_instantane). Une règle des paires en défaut, un instantané impossible (celui du
+#      $VEILLE_EMPLOI_ETAT/instantanes/<sha> (preparer_instantane ; config/ en staging,
+#      avec STAGING_CONFIG=montee seulement), puis les commandes déclarées, dans un conteneur
+#      jetable de l'image visée, sur cet instantané :
+#      VERIFIER_CONFIG là où /config se monte (config_montee_en, lib.sh), et VERIFIER_CONTENU avec,
+#      sur /en-service, le contenu de l'instantané du couple en service, s'il en a un, refait
+#      d'abord s'il manque (verifier_instantane). Une règle des paires en défaut, un instantané impossible (celui du
 #      couple en service compris) ou une vérification qui n'a pas eu lieu : code 1 signalé,
 #      rien de changé, rien de marqué en échec, et la sonde réessaiera. Des données non conformes
 #      (code 2) : echec ← "<image> <sha>", code 1 signalé, et rien d'autre ne change : le
@@ -69,7 +70,7 @@
 #      version et les variables de l'env de
 #      l'environnement (env/<env>.env du clone des données) que le compose exige, dont
 #      VEILLE_EMPLOI_URL_PUBLIQUE ; avec un commit de données, VEILLE_EMPLOI_CONFIG=<instantané>/config
-#      (hors staging, si VERIFIER_CONFIG est déclarée) et VEILLE_EMPLOI_CONTENU=<instantané>/contenu (si
+#      (si VERIFIER_CONFIG est déclarée ; en staging, avec STAGING_CONFIG=montee seulement) et VEILLE_EMPLOI_CONTENU=<instantané>/contenu (si
 #      VERIFIER_CONTENU l'est), que `dc` monte en lecture seule (compose.config.yml,
 #      compose.contenu.yml) ; en staging seulement, et en dernier, VEILLE_EMPLOI_RELAIS=<empreinte>,
 #      l'empreinte SHA-256 de scripts/modele/marque.py du clone, le relais de la marque du staging
@@ -84,11 +85,11 @@
 #      `docker compose up -d --wait --remove-orphans` (un conteneur dont aucun des fichiers
 #      compose ne déclare plus le service est retiré) ; avec un commit de données, les montages du
 #      conteneur app (`docker container inspect`) : sur /config et /contenu, l'instantané visé en
-#      lecture seule s'il les monte, rien sinon (jamais /config en staging), les chemins sous leur
+#      lecture seule s'il les monte, rien sinon, les chemins sous leur
 #      forme canonique, sans résoudre les liens ; puis santé sur
 #      127.0.0.1 : statut ok, la version attendue, la révision du label
 #      org.opencontainers.image.revision de l'image et, avec un commit de données et
-#      VERIFIER_CONFIG déclarée, le champ configuration : exemple en staging, montee en prod ;
+#      VERIFIER_CONFIG déclarée, le champ configuration : montee là où /config se monte, exemple sinon ;
 #   5. succès : deploye ← "<image> <version> <commit>" (l'ancien dans precedent), donnees ← le chemin
 #      canonique du dossier de données, echec effacé, signal ok ;
 #   6. échec : echec ← "<image> <commit>" d'abord (la sonde ne retentera pas ce couple, même si la
@@ -181,7 +182,7 @@ EMPREINTE_RELAIS="" # en staging : l'empreinte SHA-256 du relais de la marque, q
 DONNEES_NEUVES=0   # 1 avec --donnees-neuves : la garde du dossier de données est levée
 # Posées par preparer_couple et verifier_donnees, d'après le couple visé et deploiement/projet.env.
 INSTANTANE_VISE=""        # l'instantané des données du couple visé ; vide sans commit de données
-MONTER_CONFIG=0           # 1 : compose.env monte la configuration sur /config (jamais en staging)
+MONTER_CONFIG=0           # 1 : compose.env monte la configuration sur /config (config_montee_en, lib.sh)
 MONTER_CONTENU=0          # 1 : compose.env monte le contenu sur /contenu
 CONFIGURATION_ATTENDUE="" # le champ configuration que la santé doit dire, exemple ou montee ; vide : non lu
 COMMIT_PRECEDENT=""       # le commit du couple que l'étape 3 copie dans compose.env.precedent ; vide : inconnu
@@ -369,13 +370,13 @@ sante_conforme() {
 
 # preparer_couple : d'après le commit du couple visé et deploiement/projet.env (DECLARE_CONFIG et
 # DECLARE_CONTENU, de donnees_declarees), ce que compose.env monte et ce que la santé doit dire. Sans
-# commit de données (« - »), rien n'est monté et le champ configuration n'est pas lu. Le staging ne
-# monte jamais /config : sa santé doit dire exemple.
+# commit de données (« - »), rien n'est monté et le champ configuration n'est pas lu. Un staging
+# qui ne monte pas /config (config_montee_en, lib.sh) doit dire exemple.
 preparer_couple() {
   MONTER_CONFIG=0 MONTER_CONTENU=0 CONFIGURATION_ATTENDUE=""
   [ "$COMMIT_DONNEES" != - ] || return 0
   if [ "$DECLARE_CONFIG" -eq 1 ]; then
-    if [ "$NOM_ENV" = prod ]; then
+    if config_montee_en "$NOM_ENV"; then
       MONTER_CONFIG=1
       CONFIGURATION_ATTENDUE=montee
     else
@@ -473,7 +474,7 @@ canonique() {
 # controler_montages <source de /config> <source de /contenu> : après le `up`, les montages du
 # conteneur app, lus par `docker container inspect` (le JSON de .Mounts, une ligne « <point> <RW>
 # <source> » par montage, par jq), sont ceux du couple lancé : sur /config et /contenu, cette source
-# en lecture seule, ou rien si elle est vide (jamais /config en staging). Les deux sources se
+# en lecture seule, ou rien si elle est vide. Les deux sources se
 # comparent sous leur forme canonique (canonique) : docker rend la source nettoyée, et $VEILLE_EMPLOI_ETAT
 # peut porter un « // ». Rend 0, ou 1 journalisé.
 controler_montages() {
@@ -977,7 +978,7 @@ main() {
     "VEILLE_EMPLOI_SAUVEGARDES=$VEILLE_EMPLOI_SAUVEGARDES"
     "VEILLE_EMPLOI_URL_PUBLIQUE=$VEILLE_EMPLOI_URL_PUBLIQUE"
   )
-  # Les montages de l'instantané visé, que `dc` lit dans compose.env (jamais /config en staging).
+  # Les montages de l'instantané visé, que `dc` lit dans compose.env.
   [ "$MONTER_CONFIG" -eq 0 ] || config_visee="$INSTANTANE_VISE/config"
   [ "$MONTER_CONTENU" -eq 0 ] || contenu_vise="$INSTANTANE_VISE/contenu"
   [ -z "$config_visee" ] || lignes+=("VEILLE_EMPLOI_CONFIG=$config_visee")

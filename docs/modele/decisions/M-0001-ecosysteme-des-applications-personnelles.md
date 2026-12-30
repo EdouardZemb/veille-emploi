@@ -2,6 +2,8 @@
 
 - **Statut** : accepté le 2026-10-16
 - **Amendé** le 2026-11-22, avec le lot 20 : la section « Confirmation »
+- **Amendé** le 2026-12-29 : un projet peut mettre ses données réelles sur son staging, par
+  `STAGING_CONFIG=montee` (§ 2 ; M-0006, § 5)
 - **Contexte amont** : ADR-0010 de `creche-planner`, dont ce texte reprend les règles 2 à 5. La
   règle 1 (le référentiel de compétences, possédé par la veille emploi) est propre à la veille et
   reste là-bas :
@@ -48,6 +50,12 @@ encore.
   ne l'est pas.
 - Le jeu factice est **écrit**, pas dérivé de données réelles. Aucune anonymisation de données
   réelles ne sert de source.
+- **L'exception, déclarée projet par projet** : `STAGING_CONFIG=montee`, dans
+  `deploiement/projet.env`, met la configuration réelle sur le staging (M-0006, § 5). Elle est pour
+  une application dont le propriétaire est le seul usager, et qui ne se juge que sur ses vraies
+  données. Une version non validée lit alors ces données ; elle garde son propre silo, et n'a accès
+  ni à la base ni aux secrets de la prod. L'application tourne toujours entièrement sur son jeu
+  factice, ailleurs : dans les tests, en CI et en local.
 
 ### 3. Les garde-fous de qualité sont la condition d'entrée
 
@@ -88,7 +96,7 @@ Dans le projet :
 - `.github/workflows/modele-historique.yml` : la relecture de tout l'historique chaque semaine ;
 - `.githooks/pre-commit` : la porte de confidentialité, avant chaque commit ;
 - `deploiement/deployer.sh` (cible `serveur`) : le staging servi sur l'exemple, jamais sur
-  `/config`, quand le projet déclare `VERIFIER_CONFIG` ;
+  `/config`, quand le projet déclare `VERIFIER_CONFIG` sans `STAGING_CONFIG=montee` ;
 - `scripts/modele/confidentialite.py` : la porte, qui refuse ce qui identifie dans un dépôt de code,
   et partout les secrets.
 

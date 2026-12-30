@@ -27,8 +27,9 @@
 #   lire_projet_env_facultatif <clé> [<fichier>]  la même chose pour une clé facultative : absente, PROJET_MOTS vide
 #   donnees_declarees                  DECLARE_CONFIG, DECLARE_CONTENU : 1 si projet.env déclare VERIFIER_CONFIG, VERIFIER_CONTENU, sinon 0
 #   donnees_declarees_dans <fichier>   la même chose, d'après ce fichier, le projet.env d'une autre version
+#   config_montee_en <env>             succès si cet environnement monte la configuration réelle : la prod, et le staging avec STAGING_CONFIG=montee
 #   controler_paires <commit>          la règle des paires : chaque dossier de l'instance du commit avec sa commande, et l'inverse (son README.md seul ne compte pas)
-#   preparer_instantane <commit>       INSTANTANE : l'instantané en lecture seule des dossiers déclarés du commit de données (sans config/ en staging)
+#   preparer_instantane <commit>       INSTANTANE : l'instantané en lecture seule des dossiers déclarés du commit de données (en staging, config/ avec STAGING_CONFIG=montee seulement)
 #   _retirer_fige <chemin>             (privée) retire un dossier figé en lecture seule, comme un instantané : les droits d'abord, jamais à travers un lien ; le ménage des instantanés (nettoyer-images.sh) s'en sert aussi
 #   verifier_instantane <env> <image> <instantané> [<instantané en service>]  VERIFIER_CONFIG et VERIFIER_CONTENU, en conteneur jetable
 #   _verifier_par <CLÉ> <libellé> <image> <-v …> -- <arguments…>  (privée) une commande de projet.env en conteneur jetable, sans réseau ; ci/verifier-image.sh s'en sert aussi, sur l'exemple du dépôt
@@ -330,8 +331,9 @@ VEILLE_EMPLOI_OPTIONS_JETABLES=(--user 1000:1000 --read-only --tmpfs /tmp --cap-
 # projet qui n'en déclare aucune ne monte rien.
 
 # donnees_declarees : DECLARE_CONFIG et DECLARE_CONTENU à 1 si deploiement/projet.env déclare
-# VERIFIER_CONFIG, VERIFIER_CONTENU (lire_projet_env_facultatif), à 0 sinon. Échec, journalisé, si
-# projet.env ne se lit pas.
+# VERIFIER_CONFIG, VERIFIER_CONTENU (lire_projet_env_facultatif), à 0 sinon ; STAGING_MONTE_CONFIG à
+# 1 s'il porte STAGING_CONFIG=montee, à 0 sans cette ligne. Échec, journalisé, si projet.env ne se
+# lit pas, si STAGING_CONFIG a une autre valeur, ou si elle est là sans VERIFIER_CONFIG.
 donnees_declarees() {
   donnees_declarees_dans "$VEILLE_EMPLOI_CLONE/deploiement/projet.env"
 }
@@ -342,11 +344,31 @@ donnees_declarees() {
 # lirait sinon le projet.env du clone, celui d'une autre version.
 donnees_declarees_dans() {
   : "${1:?donnees_declarees_dans : fichier manquant}"
-  DECLARE_CONFIG=0 DECLARE_CONTENU=0
+  DECLARE_CONFIG=0 DECLARE_CONTENU=0 STAGING_MONTE_CONFIG=0
   lire_projet_env_facultatif VERIFIER_CONFIG "$1" || return 1
   [ -z "${PROJET_MOTS[0]:-}" ] || DECLARE_CONFIG=1
   lire_projet_env_facultatif VERIFIER_CONTENU "$1" || return 1
   [ -z "${PROJET_MOTS[0]:-}" ] || DECLARE_CONTENU=1
+  lire_projet_env_facultatif STAGING_CONFIG "$1" || return 1
+  [ -n "${PROJET_MOTS[0]:-}" ] || return 0
+  if [ "${PROJET_MOTS[*]}" != montee ]; then
+    journal "STAGING_CONFIG invalide dans $1 : '${PROJET_MOTS[*]}' (attendu : montee, ou aucune ligne)"
+    return 1
+  fi
+  if [ "$DECLARE_CONFIG" -eq 0 ]; then
+    journal "STAGING_CONFIG sans VERIFIER_CONFIG dans $1 : aucune configuration à monter"
+    return 1
+  fi
+  STAGING_MONTE_CONFIG=1
+}
+
+# config_montee_en <prod|staging> : succès si cet environnement monte la configuration réelle sur
+# /config, d'après la dernière lecture de projet.env (donnees_declarees) : la prod dès que
+# VERIFIER_CONFIG est déclarée ; le staging, seulement si STAGING_CONFIG=montee l'est aussi (M-0006,
+# § 5, amendé). La seule règle de ce choix : l'extraction, la vérification, le montage et la santé
+# attendue la suivent.
+config_montee_en() {
+  [ "$DECLARE_CONFIG" -eq 1 ] && { [ "$1" = prod ] || [ "$STAGING_MONTE_CONFIG" -eq 1 ]; }
 }
 
 # _exiger_commit <commit> <fonction> : un commit de données, 40 caractères hexadécimaux, sinon code
@@ -401,12 +423,13 @@ controler_paires() {
 
 # preparer_instantane <commit> : INSTANTANE ← $VEILLE_EMPLOI_ETAT/instantanes/<commit>, l'instantané des
 # dossiers déclarés du commit de données <commit>, chacun sous son nom final (config/, contenu/, quel
-# que soit le mode). En staging, config/ n'est jamais extrait, même quand VERIFIER_CONFIG est
-# déclarée : le staging ne monte ni ne vérifie jamais /config (M-0003, § 6). Complet (il a
-# chaque dossier à extraire, selon la même règle), il se réutilise tel quel. Sinon, il se fait sous
-# <commit>.partiel : le .partiel d'un essai coupé est retiré (_retirer_fige), chaque dossier y est
-# extrait du commit (`git archive`, jamais de la copie de travail du clone), les droits passent en
-# lecture seule (a-w), puis le .partiel prend son nom. Rend 0, ou 1 journalisé ; un essai qui échoue
+# que soit le mode). En staging, config/ n'est extrait que si le projet y monte /config
+# (config_montee_en ; M-0003, § 6). Complet (il a chaque dossier à extraire, selon la même règle),
+# il se réutilise tel quel. En staging, un instantané d'avant STAGING_CONFIG n'a pas config/ : il se
+# complète de lui seul, sans toucher à contenu/, que le conteneur en service monte peut-être
+# (_completer_config). Sinon, il se fait sous <commit>.partiel (_extraire_sous) : le .partiel d'un
+# essai coupé est retiré (_retirer_fige), chaque dossier y est extrait du commit (`git archive`,
+# jamais de la copie de travail du clone), les droits passent en lecture seule (a-w), puis le .partiel prend son nom. Rend 0, ou 1 journalisé ; un essai qui échoue
 # laisse son .partiel, pour le diagnostic, jusqu'au suivant, et un instantané incomplet n'est jamais
 # remplacé. À appeler après charger_env, sous le verrou de l'état.
 preparer_instantane() {
@@ -416,7 +439,7 @@ preparer_instantane() {
   INSTANTANE="$VEILLE_EMPLOI_ETAT/instantanes/$commit"
   partiel="$INSTANTANE.partiel"
   donnees_declarees || return 1
-  if [ "$DECLARE_CONFIG" -eq 1 ] && [ "${VEILLE_EMPLOI_ENV:?preparer_instantane : charger_env doit précéder}" != staging ]; then
+  if config_montee_en "${VEILLE_EMPLOI_ENV:?preparer_instantane : charger_env doit précéder}"; then
     dossiers+=("$SOUS_DOSSIER_CONFIG:config")
   fi
   [ "$DECLARE_CONTENU" -eq 0 ] || dossiers+=("$SOUS_DOSSIER_CONTENU:contenu")
@@ -428,6 +451,10 @@ preparer_instantane() {
     fi
     for source in "${dossiers[@]}"; do
       nom="${source##*:}"
+      if [ "$nom" = config ] && [ "$VEILLE_EMPLOI_ENV" = staging ] && [ ! -e "$INSTANTANE/config" ] && [ ! -L "$INSTANTANE/config" ]; then
+        _completer_config "$commit" || return 1
+        continue
+      fi
       if [ ! -d "$INSTANTANE/$nom" ] || [ -L "$INSTANTANE/$nom" ]; then
         journal "instantané des données incomplet : $INSTANTANE (sans $nom) ; rien n'est remplacé"
         return 1
@@ -437,7 +464,20 @@ preparer_instantane() {
     return 0
   fi
 
-  # Le .partiel d'un essai coupé, peut-être déjà en lecture seule.
+  _extraire_sous "$commit" "$partiel" "${dossiers[@]}" || return 1
+  if ! chmod -R a-w -- "$partiel" || ! mv -T -- "$partiel" "$INSTANTANE"; then
+    journal "instantané des données impossible : $partiel ne se fige pas ou ne prend pas son nom"
+    return 1
+  fi
+  journal "instantané des données prêt : $INSTANTANE"
+}
+
+# _extraire_sous <commit> <partiel> [<source>:<nom>…] : <partiel>, refait à neuf (celui d'un essai
+# coupé, peut-être déjà en lecture seule, se retire d'abord), avec chaque dossier <source> du commit
+# de données sous <nom>. Rend 0, ou 1 journalisé.
+_extraire_sous() {
+  local commit="$1" partiel="$2" source nom sortie
+  shift 2
   if ! _retirer_fige "$partiel"; then
     journal "instantané des données impossible : $partiel, laissé par un essai coupé, ne se retire pas"
     return 1
@@ -446,7 +486,7 @@ preparer_instantane() {
     journal "instantané des données impossible : $partiel ne se crée pas"
     return 1
   fi
-  for source in "${dossiers[@]}"; do
+  for source in "$@"; do
     nom="${source##*:}"
     source="${source%:*}"
     if ! sortie="$( (set -o pipefail
@@ -456,11 +496,25 @@ preparer_instantane() {
       return 1
     fi
   done
-  if ! chmod -R a-w -- "$partiel" || ! mv -T -- "$partiel" "$INSTANTANE"; then
-    journal "instantané des données impossible : $partiel ne se fige pas ou ne prend pas son nom"
+}
+
+# _completer_config <commit> : ajoute config/ à l'instantané $INSTANTANE de ce commit, qui ne l'a
+# pas : extrait sous <commit>.partiel, figé, puis mis en place d'un seul renommage. Le reste de
+# l'instantané garde ses fichiers et ses inodes. L'instantané redevient en lecture seule, même si le
+# renommage échoue. Le dossier déplacé garde son droit d'écriture le temps du renommage : déplacer
+# un dossier change son « .. », et le noyau le refuse à son propriétaire sans ce droit. Rend 0, ou 1
+# journalisé.
+_completer_config() {
+  local commit="$1" partiel="$INSTANTANE.partiel" code=0
+  _extraire_sous "$commit" "$partiel" "$SOUS_DOSSIER_CONFIG:config" || return 1
+  { chmod -R a-w -- "$partiel/config" && chmod u+w -- "$partiel/config" "$INSTANTANE" \
+    && mv -T -- "$partiel/config" "$INSTANTANE/config" && chmod a-w -- "$INSTANTANE/config"; } || code=1
+  chmod a-w -- "$INSTANTANE" || code=1
+  if [ "$code" -ne 0 ] || ! _retirer_fige "$partiel"; then
+    journal "instantané des données impossible : $INSTANTANE ne se complète pas de config"
     return 1
   fi
-  journal "instantané des données prêt : $INSTANTANE"
+  journal "instantané des données complété de config : $INSTANTANE"
 }
 
 # _retirer_fige <chemin> : retire <chemin>, un dossier peut-être figé en lecture seule (a-w), comme
@@ -482,24 +536,27 @@ _retirer_fige() {
 # verifier_instantane <env> <image> <instantané> [<instantané en service>] : lance sur l'instantané
 # chaque commande déclarée, dans un conteneur jetable de <image> (--rm), sans réseau, avec les options
 # des conteneurs jetables, chaque dossier en lecture seule sur son point de montage :
-# `<VERIFIER_CONFIG…> /config` (jamais en staging, qui ne monte jamais /config), puis
+# `<VERIFIER_CONFIG…> /config` (en staging, seulement s'il monte /config : config_montee_en), puis
 # `<VERIFIER_CONTENU…> /contenu`, suivi de /en-service, le contenu de l'instantané en service, s'il
 # en a un. Le contrat de l'image : 0 conforme, 2 non conforme, 64 usage. Seul le code fait foi ; la
 # sortie va au journal, jamais sur stdout. Rend 0 si tout est conforme, 2 dès qu'une commande dit
 # « non conforme », 1 si la vérification n'a pas eu lieu (projet.env illisible, un dossier à monter
 # absent, code 64 ou tout autre code). Aucun conteneur ne part si un dossier à monter manque.
 verifier_instantane() {
-  local nom_env="${1:-}" image="${2:-}" instantane="${3:-}" en_service="${4:-}"
+  local nom_env="${1:-}" image="${2:-}" instantane="${3:-}" en_service="${4:-}" avec_config=0
   local -a contenu=(-v "$instantane/contenu:/contenu:ro" -- /contenu)
   valider_env "$nom_env"
   { [[ "$image" =~ $MOTIF_REFERENCE ]] && [ -n "$instantane" ]; } \
     || arreter 64 "usage : verifier_instantane <env> <image@sha256:…> <instantané> [<instantané en service>]"
   donnees_declarees || return 1
-  [ "$nom_env" = prod ] || [ "$DECLARE_CONFIG" -eq 0 ] \
-    || journal "staging : VERIFIER_CONFIG n'est pas lancée, /config n'y est jamais monté"
+  if config_montee_en "$nom_env"; then
+    avec_config=1
+  elif [ "$DECLARE_CONFIG" -eq 1 ]; then
+    journal "staging : VERIFIER_CONFIG n'est pas lancée, /config n'y est pas monté"
+  fi
 
   # Tout ce qui sera monté existe, avant le premier conteneur : docker créerait un dossier absent.
-  if [ "$nom_env" = prod ] && [ "$DECLARE_CONFIG" -eq 1 ]; then
+  if [ "$avec_config" -eq 1 ]; then
     _exiger_dossier "$instantane/config" "instantané sans config" || return 1
   fi
   if [ "$DECLARE_CONTENU" -eq 1 ]; then
@@ -512,7 +569,7 @@ verifier_instantane() {
     fi
   fi
 
-  if [ "$nom_env" = prod ] && [ "$DECLARE_CONFIG" -eq 1 ]; then
+  if [ "$avec_config" -eq 1 ]; then
     _verifier_par VERIFIER_CONFIG configuration "$image" -v "$instantane/config:/config:ro" -- /config || return
   fi
   if [ "$DECLARE_CONTENU" -eq 1 ]; then
@@ -633,11 +690,11 @@ attendre_sante() {
 }
 
 # reserver_a_prod <env> <script> : les sauvegardes et leur restauration ne concernent que la prod
-# (le staging n'a que des données factices, M-0005). Code 64 sinon, avant tout effet de bord.
+# (le staging ne se sauvegarde pas, M-0005). Code 64 sinon, avant tout effet de bord.
 reserver_a_prod() {
   valider_env "${1:-}"
   [ "$1" = prod ] \
-    || arreter 64 "$2 est réservé à la prod (reçu : '$1') : le staging n'a que des données factices (M-0005)"
+    || arreter 64 "$2 est réservé à la prod (reçu : '$1') : le staging ne se sauvegarde pas (M-0005)"
 }
 
 # refuser_image_heritee : VEILLE_EMPLOI_IMAGE, VEILLE_EMPLOI_VERSION, VEILLE_EMPLOI_CONFIG, VEILLE_EMPLOI_CONTENU ou VEILLE_EMPLOI_RELAIS

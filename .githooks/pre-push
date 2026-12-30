@@ -1,4 +1,19 @@
 #!/bin/sh
 # Géré par le modèle (docs/modele/methode.md) — ne pas modifier ici.
+# Le contrôle propre au projet vit dans `scripts/avant-envoi.sh`, s'il existe : il reçoit les
+# arguments et l'entrée de git tels quels, et son échec refuse l'envoi.
 racine=$(git rev-parse --show-toplevel) || exit 1
-exec sh "$racine/scripts/modele/lancer.sh" "$racine/scripts/modele/pre_push.py"
+# Le « x » garde les fins de ligne, que `$(…)` retirerait.
+entree=$(cat && printf x) || exit 1
+entree=${entree%x}
+printf '%s' "$entree" |
+  sh "$racine/scripts/modele/lancer.sh" "$racine/scripts/modele/pre_push.py" || exit 1
+projet=$racine/scripts/avant-envoi.sh
+if [ -e "$projet" ] || [ -L "$projet" ]; then
+  # Un lien cassé ou un dossier n'est pas une absence, et `dash` rend 0 sur un dossier.
+  if [ ! -f "$projet" ]; then
+    echo "pre-push : envoi refusé, scripts/avant-envoi.sh n'est pas un fichier." >&2
+    exit 1
+  fi
+  printf '%s' "$entree" | sh "$projet" "$@" || exit 1
+fi

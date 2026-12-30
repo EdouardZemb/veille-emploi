@@ -7,6 +7,8 @@
 - **Amendé** le 2026-11-18, avec le lot 19 : en staging, le relais de la marque
   (`compose.marque.yml`) publie le port sur la boucle locale à la place d'`app` (§ 1)
 - **Amendé** le 2026-11-22, avec le lot 20 : la section « Confirmation »
+- **Amendé** le 2026-12-29 : avec `STAGING_CONFIG=montee`, le staging monte `/config` (§ 6 ; M-0006,
+  § 5)
 - **Contexte amont** : la chaîne de livraison d'`ancrage`, d'où vient la mécanique de la cible
   `serveur` ; M-0004 (la chaîne de livraison) ; M-0005 (les sauvegardes) ;
   M-0006 (le code et les données)
@@ -183,8 +185,12 @@ et `instance/contenu/` du dépôt lui-même, à un dépôt.
   Quand le projet déclare `VERIFIER_CONFIG`, le déploiement exige `exemple` en staging et `montee`
   en prod, et la sonde le contrôle à chaque passage, sur l'adresse publique. Sinon, le champ n'est
   pas lu.
-- **Le staging ne monte jamais `/config`** et n'y lance jamais `VERIFIER_CONFIG`, quoi que porte le
+- **Le staging ne monte pas `/config`** et n'y lance pas `VERIFIER_CONFIG`, quoi que porte le
   commit de données : il sert l'exemple. Il monte `/contenu`, et y lance `VERIFIER_CONTENU`.
+- **Sauf avec `STAGING_CONFIG=montee`**, à côté de `VERIFIER_CONFIG` : le staging monte alors
+  `/config`, y lance `VERIFIER_CONFIG`, et sa santé doit dire `montee`. Toute autre valeur, ou ce
+  réglage sans `VERIFIER_CONFIG`, refuse le déploiement. L'application décide de ce que cela change
+  pour elle : elle ne charge pas son jeu factice à côté des vraies données.
 - **La prod ne se replie pas sur l'exemple** : c'est l'application qui refuse de démarrer sans
   `/config` (M-0006, § 5). La chaîne, elle, garantit que la prod d'un projet qui déclare
   `VERIFIER_CONFIG` reçoit le montage, et que sa santé dit `montee`. Deux exceptions, où la prod

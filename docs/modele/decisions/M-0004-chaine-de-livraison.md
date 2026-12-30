@@ -11,6 +11,8 @@
   porte qu'en prod (§ 5 ; la boucle locale, M-0003 § 1), et le ménage ne retire jamais l'image du
   relais (§ 3)
 - **Amendé** le 2026-11-22, avec le lot 20 : la section « Confirmation »
+- **Amendé** le 2026-12-29 : avec `STAGING_CONFIG=montee`, l'instantané du staging porte `config/`
+  (§ 3 et § 8 ; M-0006, § 5)
 - **Contexte amont** : la chaîne de livraison d'`ancrage` (son ADR-0006), généralisée par le
   modèle ; M-0002 (les étiquettes sont à Edouard) ; M-0003 (le contrat de l'image) ; M-0006 (le
   code et les données)
@@ -68,7 +70,7 @@ ramener l'autre moitié du couple quitté (M-0006, § 6).
 ### 3. Les environnements et les images
 
 - Un seul `compose.yml` pour les deux environnements ; seuls `env/<env>.env` et le nom du projet
-  Compose changent. Le staging suit `:main`, avec des données factices (M-0001) ; la prod suit la
+  Compose changent. Le staging suit `:main`, avec des données factices (M-0001 ; l'exception, `STAGING_CONFIG=montee`, est dans M-0006, § 5) ; la prod suit la
   plus haute étiquette.
 - Les adresses : `<sous_domaine>.<domaine>` et `<sous_domaine>-staging.<domaine>`, un seul niveau
   de sous-domaine, celui que couvre le certificat gratuit de Cloudflare.
@@ -208,7 +210,8 @@ suivante.
 `~/.local/state/veille-emploi/<env>/instantanes/<commit>/config` et `…/contenu`, quel que soit le mode.
 Elle travaille sous `<commit>.partiel`, qu'elle retire d'abord s'il reste d'un essai coupé, fige
 les droits en lecture seule, puis renomme. Un instantané complet se réutilise tel quel. En staging,
-`config/` n'est jamais extrait.
+`config/` n'est extrait qu'avec `STAGING_CONFIG=montee` ; l'instantané d'un commit déjà déployé
+avant ce réglage se complète alors de `config/`, et le reste ne bouge pas.
 
 **Le montage de l'instantané.** Le `compose.env` du couple porte `VEILLE_EMPLOI_CONFIG` et
 `VEILLE_EMPLOI_CONTENU`, les chemins de l'instantané, et `dc` (`lib.sh`) ajoute `compose.config.yml`

@@ -40,6 +40,9 @@ Les limites connues du relais, que cette liste ne ferme pas :
   fin s'y lit comme du texte ;
 - un `::before` propre à l'application sur une fenêtre modale ou un `popover` ouvert est remplacé
   par la bande ;
+- la page commence sous la bande, mais un élément de l'application en position fixe ou collante en
+  haut de l'écran, ou une fenêtre modale qui le touche, passe dessous ; une page faite pour tenir
+  juste dans l'écran (`100vh`) défile de la hauteur de la bande ;
 - seules quatre formes se cherchent, `</head>`, `<body`, `<title>` et `<link ... rel=...icon...>`,
   et seulement dans l'en-tête : une forme écrite autrement (`</head >`, un `<title>` après
   `<body`) n'est pas vue ;
@@ -160,6 +163,14 @@ _DECLARATIONS = (
     "text-align: center; pointer-events: none; z-index: 2147483647;"
 )
 
+# La bande est en position fixe : la page commence sous elle, et un défilement vers un élément
+# l'arrête sous elle. La marge sûre du haut n'entre pas dans le premier décalage : c'est à
+# l'application de la prendre, en staging comme en prod.
+_PAGE = (
+    "html { padding-top: 20px !important; "
+    "scroll-padding-top: calc(20px + env(safe-area-inset-top, 0px)); }\n"
+)
+
 # Trois règles séparées : un navigateur qui ne connaît pas `:popover-open` rejetterait toute une
 # liste de sélecteurs.
 FEUILLE = (
@@ -168,6 +179,7 @@ FEUILLE = (
         selecteur + " { " + _DECLARATIONS + " }\n"
         for selecteur in ("html::before", "dialog[open]::before", ":popover-open::before")
     )
+    + _PAGE
 ).encode("utf-8")
 
 

@@ -448,6 +448,43 @@ messages_du_journal() {
   [[ "$output" == *"réglages du projet illisibles : $vise, ligne 1 invalide"* ]]
 }
 
+# STAGING_CONFIG=montee, à côté de VERIFIER_CONFIG, fait monter /config en staging aussi (M-0006, § 5,
+# amendé) ; sans lui, la prod seule. Toute autre valeur, ou le réglage sans VERIFIER_CONFIG, est une
+# faute dite : un staging qu'on croit sur les vraies données servirait l'exemple, ou l'inverse.
+@test "config_montee_en : la prod toujours, le staging avec STAGING_CONFIG=montee" {
+  local lire='donnees_declarees || exit 1
+    for e in prod staging; do if config_montee_en "$e"; then echo "$e oui"; else echo "$e non"; fi; done'
+  local projet="$CLONE/deploiement/projet.env" valeur
+  declarer
+  avec_lib "$lire"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'prod non\nstaging non' ]
+  declarer VERIFIER_CONFIG
+  avec_lib "$lire"
+  [ "$output" = $'prod oui\nstaging non' ]
+  echo STAGING_CONFIG=montee >>"$projet"
+  avec_lib "$lire"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'prod oui\nstaging oui' ]
+  # d'un projet.env à l'autre, le réglage ne reste pas
+  avec_lib 'donnees_declarees; donnees_declarees_dans '"$BATS_TEST_TMPDIR/absent.env"'
+    if config_montee_en staging; then echo oui; else echo non; fi'
+  [ "$output" = non ]
+  for valeur in exemple Montee "montee aussi"; do
+    declarer VERIFIER_CONFIG
+    echo "STAGING_CONFIG=$valeur" >>"$projet"
+    avec_lib "$lire"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"STAGING_CONFIG invalide dans $projet"* ]]
+    [[ "$output" != *oui* ]]
+  done
+  declarer VERIFIER_CONTENU
+  echo STAGING_CONFIG=montee >>"$projet"
+  avec_lib "$lire"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"STAGING_CONFIG sans VERIFIER_CONFIG dans $projet"* ]]
+}
+
 # La règle des paires : un dossier de l'instance présent dans le commit (un fichier au moins, autre
 # que son README.md : voir le test suivant) va avec sa commande, et une commande avec son dossier.
 # Chaque paire en défaut est dite ; un commit illisible refuse aussi.
@@ -620,6 +657,52 @@ messages_du_journal() {
   [ -z "$(find "$instantane" -mindepth 1)" ]
 }
 
+# Avec STAGING_CONFIG=montee, le staging extrait config/ comme la prod. Le jour où le réglage arrive,
+# l'instantané du même commit existe déjà sans config/, et le conteneur en service monte peut-être
+# son contenu/ : config/ s'y ajoute, le reste n'est ni retiré ni refait.
+@test "instantané : STAGING_CONFIG=montee extrait config/, et complète un instantané d'avant" {
+  local instantane inode
+  declarer VERIFIER_CONFIG VERIFIER_CONTENU
+  commit_de_donnees "$SOUS_CONFIG/profil.yml" "$SOUS_CONTENU/page.md"
+  instantane="$VEILLE_EMPLOI_RACINE_ETAT/staging/instantanes/$COMMIT"
+  avec_lib 'charger_env staging; preparer_instantane '"$COMMIT"
+  [ "$status" -eq 0 ]
+  [ ! -e "$instantane/config" ]
+  inode="$(stat -c %i "$instantane/contenu")"
+  echo STAGING_CONFIG=montee >>"$CLONE/deploiement/projet.env"
+  # un essai coupé entre l'extraction et la mise en place : son .partiel se retire
+  mkdir -p "$instantane.partiel/config"
+  echo reste >"$instantane.partiel/config/reste"
+  chmod -R a-w "$instantane.partiel"
+  avec_lib 'charger_env staging; preparer_instantane '"$COMMIT"'; echo "INSTANTANE=$INSTANTANE"'
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "INSTANTANE=$instantane" ]
+  [[ "$output" == *"instantané des données complété de config : $instantane"* ]]
+  [ "$(cat "$instantane/config/profil.yml")" = "fichier d'exemple $SOUS_CONFIG/profil.yml" ]
+  [ ! -e "$instantane/config/reste" ]
+  [ "$(stat -c %i "$instantane/contenu")" = "$inode" ]
+  [ -z "$(find "$instantane" -perm /222)" ]
+  [ ! -e "$instantane.partiel" ]
+  # complet : réutilisé
+  avec_lib 'charger_env staging; preparer_instantane '"$COMMIT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"instantané des données réutilisé : $instantane"* ]]
+  # un commit neuf : les deux dossiers d'emblée
+  commit_de_donnees "$SOUS_CONFIG/profil.yml" "$SOUS_CONTENU/page.md"
+  avec_lib 'charger_env staging; preparer_instantane '"$COMMIT"
+  [ "$status" -eq 0 ]
+  instantane="$VEILLE_EMPLOI_RACINE_ETAT/staging/instantanes/$COMMIT"
+  [ "$(find "$instantane" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' ' ')" = "config contenu " ]
+  # un config qui n'est pas un dossier ne se complète pas : refus, comme en prod
+  chmod -R u+w "$instantane"
+  rm -rf "$instantane/config"
+  echo fichier >"$instantane/config"
+  avec_lib 'charger_env staging; preparer_instantane '"$COMMIT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"instantané des données incomplet : $instantane (sans config)"* ]]
+  [ "$(cat "$instantane/config")" = fichier ]
+}
+
 # Les commandes de vérification : chacune dans un conteneur jetable de l'image visée, sans réseau,
 # avec les options des conteneurs jetables, son seul dossier monté en lecture seule. 0 conforme,
 # 2 non conforme ; 64 ou tout autre code : la vérification n'a pas eu lieu (1).
@@ -683,7 +766,7 @@ messages_du_journal() {
   avec_lib 'verifier_instantane staging '"$IMAGE_VISEE $instantane"
   [ "$status" -eq 0 ]
   [ "$(appels_de docker)" = "docker run --rm --network none $JETABLES -v $instantane/contenu:/contenu:ro $IMAGE_VISEE outil verifier_contenu /contenu" ]
-  [[ "$output" == *"staging : VERIFIER_CONFIG n'est pas lancée, /config n'y est jamais monté"* ]]
+  [[ "$output" == *"staging : VERIFIER_CONFIG n'est pas lancée, /config n'y est pas monté"* ]]
   # sans config/ dans l'instantané non plus
   rm -rf "$instantane/config"
   avec_lib 'verifier_instantane staging '"$IMAGE_VISEE $instantane"
@@ -692,6 +775,22 @@ messages_du_journal() {
   # un environnement inconnu est une faute d'usage
   avec_lib 'verifier_instantane recette '"$IMAGE_VISEE $instantane"
   [ "$status" -eq 64 ]
+}
+
+# Avec STAGING_CONFIG=montee, le staging vérifie la configuration comme la prod.
+@test "vérifier : STAGING_CONFIG=montee lance VERIFIER_CONFIG en staging" {
+  local instantane="$BATS_TEST_TMPDIR/instantane"
+  mkdir -p "$instantane/config"
+  declarer VERIFIER_CONFIG
+  echo STAGING_CONFIG=montee >>"$CLONE/deploiement/projet.env"
+  creer_double docker 'echo conforme'
+  avec_lib 'verifier_instantane staging '"$IMAGE_VISEE $instantane"
+  [ "$status" -eq 0 ]
+  [ "$(appels_de docker)" = "docker run --rm --network none $JETABLES -v $instantane/config:/config:ro $IMAGE_VISEE outil verifier_config /config" ]
+  [[ "$output" != *"n'est pas lancée"* ]]
+  creer_double docker 'echo écart; exit 2'
+  avec_lib 'verifier_instantane staging '"$IMAGE_VISEE $instantane"
+  [ "$status" -eq 2 ]
 }
 
 # VERIFIER_CONTENU reçoit en second argument le contenu du couple en service, monté sur
