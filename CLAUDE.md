@@ -20,7 +20,7 @@ La console se connecte par passkeys (ADR-0001) et suit le parcours de l'ADR-0003
 
 Restent ouverts : `scripts/tailnet/maj-jeton-claude.sh`, que le dépôt de données garde jusqu'à ce qu'Edouard décide où il va (l'écart déclaré du lot « la fin du mode systemd », accepté le 22/11/2026, constat LE-21) ; un push que le service push accepte peut se perdre quand le téléphone n'est pas joignable (AM-5).
 
-Dernière chose faite : retoucher sa lettre au téléphone (`veille-emploi#96`). Avant elle : candidater et relancer sans quitter la console (`veille-emploi#69`). Prochain : à placer par Edouard.
+Dernière chose faite : le staging travaille sur les données réelles (`veille-emploi#107`). Avant elle : retoucher sa lettre au téléphone (`veille-emploi#96`). Prochain : à placer par Edouard.
 
 ## Commandes
 
