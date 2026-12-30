@@ -42,8 +42,8 @@ seule.
 - **La base ne sort du serveur que chiffrée**, dans la copie distante de la sauvegarde de la nuit
   (`docs/exploitation.md`, « Ce qui tourne ») ; aucun service tiers ne la lit.
 - **Le staging ne tient que le jeu factice** de `factice/`, écrit à la main, tant qu'aucune
-  configuration ne lui est montée. Avec `STAGING_CONFIG=montee` (`docs/exploitation.md`), il
-  tient de vraies offres, sans sauvegarde.
+  configuration ne lui est montée. Avec `STAGING_CONFIG=montee` (`docs/exploitation.md`), comme
+  depuis le 30/12/2026, il tient de vraies offres, sans sauvegarde.
 
 ---
 
