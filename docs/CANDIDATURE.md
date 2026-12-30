@@ -539,8 +539,9 @@ montre pas (ADR-0005).
   nombre ou un nom absent du CV et de l'annonce, une affirmation de
   `affirmations_refusees`, ou une phrase que la seconde lecture ne trouve pas
   prouvée le font refuser. Il est repris une fois ; refusé encore, la lettre
-  assemblée reste, avec les raisons.
-- **Ce qui change avec le corps** : l'objet, qui prend l'intitulé de l'annonce ;
+  assemblée reste, avec les raisons. Un brouillon trop long est repris de même,
+  puis accepté jusqu'à 450 mots.
+- **Ce qui change avec le corps** : la date, qui devient celle du jour ; l'objet, qui prend l'intitulé de l'annonce ;
   le nom et l'adresse que l'annonce donne, là où tu n'en as pas saisi ; la liste
   des pièces jointes du gabarit, qui part. Sans nom, les marqueurs du
   destinataire disparaissent.
@@ -565,7 +566,9 @@ les crédits de l'API sont épuisés, il le dit aussi, et la lettre en place res
 Rendu par WeasyPrint, installé **dans le venv du projet** — aucun paquet
 système, la règle d'isolation tient. Les marqueurs non remplis sont
 **surlignés en rouge** dans le PDF : impossible d'envoyer un
-`[[nom du contact - À COMPLÉTER]]` sans le voir.
+`[[nom du contact - À COMPLÉTER]]` sans le voir. Une lettre qui déborde de
+quelques lignes se resserre un peu pour tenir sur une page ; beaucoup trop longue,
+elle garde sa mise en page normale, sur deux.
 
 ### La phrase du CV
 

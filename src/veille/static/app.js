@@ -1779,6 +1779,14 @@ function brancherLecture(id) {
   };
 }
 
+// Ceux du dossier dans leur propre zone : une rédaction qui finit les remplace (`suivreRedaction`).
+function avertissementsDossier(r, d) {
+  const duDossier = d.avertissements || [];
+  const autres = (r.avertissements || []).filter(a => !duDossier.includes(a));
+  return `${avertissementsEtape({ avertissements: autres })}<div id="avertissements-dossier">${
+    avertissementsEtape(d)}</div>`;
+}
+
 const REGENERER_REMPLACE =
   "Régénérer remplace la lettre, même affinée : l'ancienne reste dans l'historique du dossier.";
 // Sur une lettre retouchée, le mot générique ne suffit pas : c'est son travail qui part.
@@ -1816,7 +1824,7 @@ function afficherDossierPret(id, r) {
     adressee = `<p class="resume">${lettre ? 'Adressée à' : 'Destinataire enregistré :'} <b>${echapper(qui[0])}</b>${qui.slice(1).map(l => `<br>${echapper(l)}`).join('')}</p>`;
   } else if (lettre) {
     // Un gabarit qui dit « Madame, Monsieur, » ne laisse rien en rouge : ne l'annoncer que s'il y est.
-    adressee = `<p class="resume">${d.destinataire_en_rouge
+    adressee = `<p class="resume"${d.destinataire_en_rouge ? ' id="destinataire-rouge"' : ''}>${d.destinataire_en_rouge
       ? "La lettre n'a pas de destinataire : elle le laisse en rouge dans le PDF, à compléter."
       : 'La lettre ne nomme aucun destinataire.'}</p>`;
   } else {
@@ -1847,7 +1855,7 @@ function afficherDossierPret(id, r) {
   // Le PDF et le zip sont ceux de la lettre enregistrée : sans cette phrase, ils partiraient
   // sans la retouche qu'on croit faite.
   const enAttente = d.lettre && lireBrouillon(id);
-  montrerEtape(`${enAttente ? `<p class="avert grave">${RETOUCHE_EN_ATTENTE}</p>` : ''}${avertissementsEtape(r)}
+  montrerEtape(`${enAttente ? `<p class="avert grave">${RETOUCHE_EN_ATTENTE}</p>` : ''}${avertissementsDossier(r, d)}
     <h2>${d.incomplet ? 'Dossier incomplet' : 'Dossier prêt'}</h2>
     ${provisoire}
     <div id="zone-redaction" aria-live="polite"></div>
@@ -1940,7 +1948,12 @@ async function suivreRedaction(id) {
   if (!zone.isConnected) return;
   // Le brouillon vient de remplacer la lettre : celle qu'on lit se referme, et se relit à jour.
   const lue = $('.lettre-lue')?.closest('details');
-  if (r.etat === 'prete' && zone.dataset.etat === 'en_cours' && lue) lue.open = false;
+  if (r.etat === 'prete' && zone.dataset.etat === 'en_cours') {
+    if (lue) lue.open = false;
+    const alertes = $('#avertissements-dossier');
+    if (alertes && r.avertissements) alertes.innerHTML = avertissementsEtape(r);
+    if (r.destinataire_en_rouge === false) $('#destinataire-rouge')?.remove();
+  }
   zone.dataset.etat = r.etat;
   zone.innerHTML = blocRedaction(r);
   const lancer = $('#btn-rediger', zone);
