@@ -69,7 +69,8 @@
 #      - déjà déployé (premier et troisième champs de `deploye`) : en prod, contrôle de dérive des
 #        unités ; puis l'adresse publique doit répondre HTTP 200 (une redirection est un échec),
 #        avec un corps statut ok pour cet environnement et, si VERIFIER_CONFIG est déclarée,
-#        configuration montee en prod, exemple en staging ; signal ok ;
+#        configuration montee en prod ; en staging, montee si le compose.env du couple en service
+#        monte /config, exemple sinon ; signal ok ;
 #      - sinon : le clone passe sur l'étiquette (canal etiquette), le clone des données sur
 #        l'étiquette de données s'il y en a une (même sans commande déclarée : l'env et les secrets
 #        de la prod suivent la série) et, en prod, les unités sont réinstallées
@@ -532,10 +533,11 @@ main() {
   if { [ "$reference" = "$ECHEC_IMAGE" ] && [ "$commit" = "$ECHEC_COMMIT" ]; } \
     || { [ "$reference" = "$DEPLOYE_IMAGE" ] && [ "$commit" = "$DEPLOYE_COMMIT" ]; }; then
     # Le champ configuration, comme deployer.sh l'exige (M-0003, amendé) : un couple en service a un
-    # commit dès qu'une commande est déclarée, et le staging ne monte jamais /config.
+    # commit dès qu'une commande est déclarée. En staging, ce que monte le couple en service fait
+    # foi : entre la fusion de STAGING_CONFIG et la publication de son image, il sert encore l'exemple.
     if [ "$DECLARE_CONFIG" -eq 1 ]; then
       configuration=montee
-      [ "$nom_env" = prod ] || configuration=exemple
+      [ "$nom_env" = prod ] || valeur_de VEILLE_EMPLOI_CONFIG "$etat/compose.env" >/dev/null || configuration=exemple
     fi
     message="$version en service"
     [ "$commit" = - ] || message="$message, données ${commit:0:12}"

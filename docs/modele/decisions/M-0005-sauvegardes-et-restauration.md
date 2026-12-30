@@ -9,6 +9,7 @@
 - **Amendé** le 2026-11-01, avec la v0.7.1 : tant que la prod n'a rien déployé, `serveur` peut
   dire « non » aux heures des sauvegardes (§ 2)
 - **Amendé** le 2026-11-22, avec le lot 20 : la section « Confirmation »
+- **Amendé** le 2026-12-29 : le staging ne se sauvegarde pas, même sur des données réelles (§ 1)
 - **Contexte amont** : les sauvegardes d'`ancrage` (son ADR-0007, §4 et §5), dont la mécanique
   est extraite ; M-0003 (le contrat de l'instantané) ; M-0004 (la chaîne de livraison)
 
@@ -24,7 +25,8 @@ elle ne connaît que les commandes du contrat, `SAUVEGARDER`, `VERIFIER` et, fac
 
 ### 1. La prod seulement
 
-Le staging n'a que des données factices (M-0001). `sauvegarder.sh`, `tester-restauration.sh` et
+Le staging a des données factices (M-0001), ou, avec `STAGING_CONFIG=montee` (M-0006, § 5), des
+données que la prod a aussi ou que la collecte refait : il ne se sauvegarde pas. `sauvegarder.sh`, `tester-restauration.sh` et
 `restaurer.sh` refusent tout autre environnement (code 64).
 
 ### 2. Chaque nuit, `sauvegarder.sh prod`

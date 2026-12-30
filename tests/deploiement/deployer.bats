@@ -1994,7 +1994,7 @@ container inspect" ]
   vise="$(instantane_de staging "$COMMIT")"
   deployer staging "$NOUVELLE" main --commit-donnees "$COMMIT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"staging : VERIFIER_CONFIG n'est pas lancée, /config n'y est jamais monté"* ]]
+  [[ "$output" == *"staging : VERIFIER_CONFIG n'est pas lancée, /config n'y est pas monté"* ]]
   [ "$(verifications)" = "$(verification contenu "$NOUVELLE" "$vise")" ]
   [ ! -e "$vise/config" ]
   aucune_ligne '^VEILLE_EMPLOI_CONFIG=' "$etat/compose.env"
@@ -2020,6 +2020,44 @@ container inspect" ]
     export DOUBLE_CURL_CONFIGURATION=auto
   done
   [[ "$output" == *"/config monté alors que le couple ne le monte pas : false $CLONE_DONNEES/$SOUS_CONFIG"* ]]
+}
+
+# STAGING_CONFIG=montee : le staging vérifie et monte la configuration, et sa santé doit dire montee.
+# Le même commit était en service sans /config : l'instantané se complète. Un échec revient au
+# couple d'avant, sans /config, dont la santé doit dire exemple. La marque du staging reste.
+@test "deployer : STAGING_CONFIG=montee monte /config en staging" {
+  local etat="$VEILLE_EMPLOI_RACINE_ETAT/staging" vise
+  horloge_qui_avance
+  preparer_secrets_de_test staging JETON=jeton-staging-7 HC_SONDE=https://hc.example/ping/sonde-staging
+  avec_donnees VERIFIER_CONFIG
+  commit_de_donnees "$SOUS_CONFIG/profil.yml"
+  vise="$(instantane_de staging "$COMMIT")"
+  deployer staging "$ANCIENNE" main --commit-donnees "$COMMIT"
+  [ "$status" -eq 0 ]
+  [ -z "$(montage_de /config)" ]
+  poser_donnees staging
+  echo STAGING_CONFIG=montee >>"$CLONE/deploiement/projet.env"
+
+  # la santé dit exemple alors que /config est monté : échec, et retour au couple sans /config
+  export DOUBLE_CURL_CONFIGURATION=exemple
+  deployer staging "$NOUVELLE" main --commit-donnees "$COMMIT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"configuration montee) ; dernière réponse"* ]]
+  [[ "$output" == *"retour à main réussi"* ]]
+  [ -z "$(montage_de /config)" ]
+  [ "$(cat "$etat/deploye")" = "$ANCIENNE main $COMMIT" ]
+
+  export DOUBLE_CURL_CONFIGURATION=auto
+  : >"$APPELS"
+  deployer staging "$SUIVANTE" main --commit-donnees "$COMMIT"
+  [ "$status" -eq 0 ]
+  [ "$(verifications)" = "$(verification config "$SUIVANTE" "$vise")" ]
+  grep -Fx "VEILLE_EMPLOI_CONFIG=$vise/config" "$etat/compose.env"
+  grep -Fx "VEILLE_EMPLOI_RELAIS=$(empreinte_du_relais)" "$etat/compose.env"
+  appels_de docker | grep -Fx "$(dc_de staging config marque) up -d --wait --wait-timeout 120 --remove-orphans"
+  [ "$(montage_de /config)" = "false $vise/config" ]
+  [[ "$output" == *"santé conforme"*"configuration montee"* ]]
+  [ "$(cat "$etat/deploye")" = "$SUIVANTE main $COMMIT" ]
 }
 
 # Un projet qui ne déclare aucune commande de l'instance ne change pas de comportement : rien n'est

@@ -732,6 +732,26 @@ etiqueter_les_donnees() {
   [ "$status" -eq 0 ]
   [ "$(signaux)" = "$(signal "main en service, données ${commit:0:12}") $HC" ]
 
+  # STAGING_CONFIG=montee : le couple en service dit ce que sa santé doit dire. Tant qu'il est celui
+  # d'avant le réglage (compose.env sans /config, l'image neuve pas encore publiée), exemple, sans
+  # fausse alerte ; dès qu'il monte /config, montee.
+  echo STAGING_CONFIG=montee >>"$CLONE/deploiement/projet.env"
+  : >"$APPELS"
+  sonder staging
+  [ "$status" -eq 0 ]
+  [ "$(signaux)" = "$(signal "main en service, données ${commit:0:12}") $HC" ]
+  echo "VEILLE_EMPLOI_CONFIG=$ETAT/instantanes/$commit/config" >>"$ETAT/compose.env"
+  : >"$APPELS"
+  sonder staging
+  [ "$status" -eq 1 ]
+  [ "$(signaux)" = "$(signal 'adresse publique : réponse inattendue (attendu : statut ok, environnement staging, configuration montee)') $HC/fail" ]
+  : >"$APPELS"
+  export DOUBLE_CURL_PUBLIC_CORPS='{"statut":"ok","environnement":"staging","configuration":"montee"}'
+  sonder staging
+  [ "$status" -eq 0 ]
+  sed -i '/^STAGING_CONFIG=/d' "$CLONE/deploiement/projet.env"
+  rm -f "$ETAT/compose.env"
+
   # VERIFIER_CONTENU seule : le champ configuration n'est pas lu
   sed -i 's/^VERIFIER_CONFIG=/VERIFIER_CONTENU=/' "$CLONE/deploiement/projet.env"
   unset DOUBLE_CURL_PUBLIC_CORPS

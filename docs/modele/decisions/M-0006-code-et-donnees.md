@@ -14,6 +14,8 @@
 - **Amendé** le 2026-11-04, avec le correctif modele-projet#94 : à la scission, `env/` et `cles/`
   sont rendus à neuf, et `.sops.yaml` se refait pour le nouveau chemin des secrets (§ 6).
 - **Amendé** le 2026-11-22, avec le lot 20 : la section « Confirmation »
+- **Amendé** le 2026-12-29 : `STAGING_CONFIG=montee`, dans `projet.env`, met la configuration réelle
+  sur le staging (§ 5)
 - **S'applique en deux temps.** D'abord la porte par nature et le gabarit de données (§ 1 à 4).
   Ensuite la chaîne à deux dépôts et les règles de chemins (§ 3, dernier point, § 5 à 7). Entre les
   deux, la chaîne lit encore tout dans le clone du code, comme avant.
@@ -192,7 +194,7 @@ décrivent l'instance et le parc, pas l'auteur.
   qu'ils gardent du vrai contenu.
 - **La route de santé dit quelle configuration sert** : un champ `configuration`, qui vaut
   `exemple` ou `montee`. Le déploiement exige `exemple` en staging, et `montee` en prod quand le
-  projet a une configuration. Sinon il échoue, et le couple est marqué en échec. La sonde le
+  projet a une configuration, comme en staging avec `STAGING_CONFIG=montee`. Sinon il échoue, et le couple est marqué en échec. La sonde le
   contrôle aussi à chaque passage, sur l'adresse publique.
 - **`VERIFIER_CONFIG <dossier>`**, déclarée dans `deploiement/projet.env`, valide une configuration.
   Comme `VERIFIER`, elle rend 0 si la configuration est conforme, 2 si elle ne l'est pas, 64 en cas
@@ -209,9 +211,16 @@ décrivent l'instance et le parc, pas l'auteur.
   la portent, et lit encore l'ancienne.
 - **Ils vont par paires** : `config/` avec `VERIFIER_CONFIG`, `contenu/` avec `VERIFIER_CONTENU`. La
   chaîne refuse un dossier sans sa commande, et une commande sans son dossier.
-- **Le staging ne monte jamais `/config`.** Il tourne sur `exemple/` et le jeu factice, avec ses
+- **Le staging ne monte pas `/config`.** Il tourne sur `exemple/` et le jeu factice, avec ses
   propres valeurs d'instance et ses propres secrets. Il monte `/contenu`, puisque le contenu de
   l'instance n'est pas une donnée personnelle. La chaîne refuse un montage de `/config` en staging.
+- **Sauf si le projet déclare `STAGING_CONFIG=montee`** dans `deploiement/projet.env` : le staging
+  monte alors la configuration réelle de la tête de la branche des données, vérifiée comme en prod,
+  et la chaîne exige `montee`. Le défaut reste l'exemple. Ce que le propriétaire accepte en le
+  déclarant : une version non validée lit ses données, sur une adresse publique que seule la
+  connexion de l'application garde. Le staging garde sa base et ses secrets à lui ; ce qu'il lit
+  d'un service extérieur, il le lit par des accès que son `staging.cles` nomme, et il n'écrit rien
+  au nom de l'usager. Les tests, la CI et le mode local restent sur l'exemple.
 
 ### 6. La chaîne de livraison (amende M-0004), en cible `serveur`
 
