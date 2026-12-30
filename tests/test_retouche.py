@@ -255,6 +255,21 @@ def test_la_note_interne_du_gabarit_ne_se_dit_pas():
     assert porte.alertes_du_texte(repertoire) == []
 
 
+def test_une_affirmation_interdite_ne_se_cherche_que_dans_ce_que_le_pdf_montre():
+    """La note du gabarit rappelle ce qu'il ne faut pas écrire : elle n'affirme rien."""
+    from veille import preferences
+
+    [regle, *_], _ = preferences.affirmations_refusees()
+    _, repertoire = _offre()
+    chemin = repertoire / lettre.NOM_LETTRE
+    texte = chemin.read_text(encoding="utf-8")
+    chemin.write_text(f"{texte}\n\n<!-- Pour toi.\n\nNe jamais écrire {regle.motifs[0]}. -->\n", encoding="utf-8")
+    assert porte.alertes_du_texte(repertoire) == []
+    chemin.write_text(texte.replace("Madame, Monsieur,", f"Madame, Monsieur,\n\nJe suis {regle.motifs[0]}.", 1),
+                      encoding="utf-8")
+    assert any(a.startswith("La lettre affirme") for a in porte.alertes_du_texte(repertoire))
+
+
 def test_une_affirmation_interdite_se_dit_sans_bloquer(pdf):
     from veille import preferences
 

@@ -174,12 +174,18 @@ def _affirmations_interdites(lettre: L.Lettre) -> Controle:
                         "Branche le magasin de préférences, ou assume cette "
                         "version en connaissance de cause.")
 
+    # Une note du gabarit, en commentaire, rappelle ce qu'il ne faut pas écrire : elle n'affirme
+    # rien, et ne part pas. Seul compte ce que le PDF montre, le texte qu'une retouche y ampute compris.
+    from . import rendu
+
+    montre = normaliser("\n\n".join(rendu.blocs_rendus(
+        lettre.texte, notes_comprises=L.est_retouchee(lettre.repertoire))))
     trouves: list[tuple[L.Paragraphe, preferences.Preference, str]] = []
     for p in lettre.paragraphes:
         cible = normaliser(p.texte)
         for regle in regles:
             for motif in regle.motifs:
-                if contient(cible, motif):
+                if contient(cible, motif) and contient(montre, motif):
                     trouves.append((p, regle, motif))
                     break
 

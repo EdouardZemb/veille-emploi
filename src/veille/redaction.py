@@ -66,7 +66,9 @@ PEREMPTION = timedelta(minutes=15)
 
 EN_COURS, PRETE, A_PART, REFUSEE, ECHEC = "en_cours", "prete", "a_part", "refusee", "echec"
 
-MOTS_MIN, MOTS_MAX = 120, 380
+# Au-delà de `MOTS_MAX`, le brouillon se reprend ; repris, il passe jusqu'à `MOTS_PLAFOND` : quelques
+# mots de trop ne valent pas de perdre une lettre juste.
+MOTS_MIN, MOTS_VISES, MOTS_MAX, MOTS_PLAFOND = 120, 320, 380, 450
 # Un passage cité plus court que cela se retrouve partout, et ne prouve rien.
 EXTRAIT_MIN = 12
 
@@ -189,7 +191,7 @@ CV vieillit, et ses chiffres avec lui. Dis ce qu'elle a fait et ce que cela a ch
 - Une exigence centrale de l'annonce que le CV ne montre pas se dit en une phrase ou deux, après \
 les atouts, sans excuse. Une exigence secondaire se tait, et va dans `manques`.
 - Le dernier paragraphe dit le lieu et la disponibilité, si le CV les donne, et propose un échange.
-- Quatre à six paragraphes courts, 200 à 320 mots en tout, dans la langue demandée, avec tous ses \
+- Quatre à six paragraphes courts, 200 à {MOTS_VISES} mots en tout, dans la langue demandée, avec tous ses \
 accents.
 - Des phrases simples et directes, à la première personne. Pas de tiret cadratin, pas de liste, \
 pas de mise en forme, pas de superlatif, pas de formule toute faite.
@@ -404,7 +406,8 @@ def _corps(brouillon: Brouillon) -> str:
     return "\n\n".join(p.texte.strip() for p in brouillon.paragraphes)
 
 
-def controler(brouillon: Brouillon, faits: list[Piece], offre: Mapping[str, Any]) -> Controle:
+def controler(brouillon: Brouillon, faits: list[Piece], offre: Mapping[str, Any],
+              mots_max: int = MOTS_MAX) -> Controle:
     c = Controle()
     texte = _corps(brouillon)
     kit = "\n".join(p.texte for p in faits)
@@ -420,8 +423,9 @@ def controler(brouillon: Brouillon, faits: list[Piece], offre: Mapping[str, Any]
         c.refus.append("aucun paragraphe ne s'appuie sur ton CV")
 
     mots = len(texte.split())
-    if not MOTS_MIN <= mots <= MOTS_MAX:
-        c.refus.append(f"{mots} mots, hors de {MOTS_MIN} à {MOTS_MAX}")
+    if not MOTS_MIN <= mots <= mots_max:
+        c.refus.append(f"{mots} mots, hors de {MOTS_MIN} à {mots_max}"
+                       + (f" : vise {MOTS_VISES} au plus" if mots > mots_max else ""))
     if any(not p.texte.strip() for p in brouillon.paragraphes):
         c.refus.append("un paragraphe est vide")
     if re.search(r"\[\[|\{\{|<!--|\*\*|^\s*(#|[-*] )", texte, re.MULTILINE):
@@ -579,9 +583,9 @@ def rediger(offre: Mapping[str, Any], faits: list[Piece], langue: str, voix: lis
     demande = (f"{matiere} Écris le corps de la lettre "
                f"en {dossier.langue_lisible(langue)}.")
     resultat = Resultat(False)
-    for _ in range(2):
+    for mots_max in (MOTS_MAX, MOTS_PLAFOND):
         brouillon = appel(CONSIGNE, demande, Brouillon, "high")
-        controle = controler(brouillon, faits, offre)
+        controle = controler(brouillon, faits, offre, mots_max)
         refus = list(controle.refus)
         if not refus:
             refus = [f"« {r.phrase} » : {r.raison}" for r in _relire(brouillon, contexte, appel)]
@@ -608,6 +612,12 @@ _POLITESSE = re.compile(
 
 _OBJET = re.compile(r"^\W*(objet|subject|application|candidature)\b", re.IGNORECASE)
 _PIECES = re.compile(r"^\W*(pi[èe]ces? jointes?|p\. ?j\.|enclosures?|attachments?)\b", re.IGNORECASE)
+
+
+# « Mulhouse, le 18/11/2026 », seul sur sa ligne : un lieu, puis une date telle que la génération
+# l'écrit. « Votre annonce du 18/11/2026 » n'en est pas une.
+_DATE_DE_LETTRE = re.compile(r"^((?:[^\d\n,]{1,40},[ \t]*)?(?:le[ \t]+)?)\d{2}/\d{2}/\d{4}(?=[ \t]*$)",
+                             re.IGNORECASE | re.MULTILINE)
 
 
 def _poste_lisible(poste: str, titre: str) -> str:
@@ -670,6 +680,8 @@ def composer(assemblee: str, corps: list[str], poste: str = "", contact: str = "
             bloc = f"**Application: {poste}**" if anglais else f"**Objet : candidature, {poste}**"
         elif "[[" in bloc:
             bloc = _entete(bloc, contact, adresse)
+        # Un dossier préparé il y a des semaines : la lettre se date du jour où elle s'écrit.
+        bloc = _DATE_DE_LETTRE.sub(rf"\g<1>{date.today():%d/%m/%Y}", bloc)
         if bloc.strip():
             tete.append((bloc, separateur))
     salut = blocs[appel][0]

@@ -10,7 +10,7 @@ import json
 import re
 import shutil
 import tempfile
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx2
@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from tests.aide_session import connecter
 from tests.test_preparation_api import _offre, _preparer
-from veille import chiffres, db, dossier, lettre, redaction
+from veille import chiffres, db, dossier, lettre, preparation, redaction
 from veille.app import app
 from veille.redaction import Brouillon, Paragraphe, Piece, Relecture, Reproche, Source
 
@@ -161,6 +161,26 @@ def test_un_refus_est_repris_une_fois_avec_ses_raisons():
     assert "Selenium" in m.demandes[1][0]
 
 
+def _de_mots(nombre):
+    b = _brouillon()
+    b.paragraphes[0].texte = " ".join(f"{b.paragraphes[0].texte} {REMPLISSAGE * 3}".split()[:nombre])
+    return b
+
+
+def test_une_lettre_un_peu_longue_se_reprend_une_fois_puis_passe():
+    longue = _de_mots(redaction.MOTS_MAX + 2)
+    m = _Modele(longue, longue, Relecture(reproches=[]))
+    r = redaction.rediger(OFFRE, FAITS, "fr", VOIX, appel=m)
+    assert r.ok and f"{redaction.MOTS_MAX + 2} mots" in m.demandes[1][0]
+    assert f"{redaction.MOTS_VISES} au plus" in m.demandes[1][0]
+
+
+def test_une_lettre_vraiment_trop_longue_reste_refusee():
+    longue = _de_mots(redaction.MOTS_PLAFOND + 1)
+    r = redaction.rediger(OFFRE, FAITS, "fr", VOIX, appel=_Modele(longue, longue))
+    assert not r.ok and "mots, hors de" in r.refus[0]
+
+
 def test_la_lettre_type_donne_la_voix_et_jamais_une_preuve():
     m = _Modele(_brouillon(), Relecture(reproches=[]))
     redaction.rediger(OFFRE, FAITS, "fr", VOIX, appel=m)
@@ -191,6 +211,18 @@ def test_le_corps_seul_change():
     texte = redaction.composer(LETTRE, ["Un.", "Deux."])
     avant, apres = LETTRE.split("Je postule")[0], LETTRE[LETTRE.index("Je vous prie"):]
     assert texte == avant + "Un.\n\nDeux.\n\n" + apres
+
+
+@pytest.mark.parametrize("ligne", ["Mulhouse, le {}", "Bâle, {}", "Le {}", "{}"])
+def test_la_date_de_l_en_tete_devient_celle_du_jour(ligne):
+    vieille = LETTRE.replace("Fret Digital AG", "Fret Digital AG\n" + ligne.format("18/11/2025"), 1)
+    texte = redaction.composer(vieille, ["Un."])
+    assert ligne.format(f"{date.today():%d/%m/%Y}") in texte.splitlines() and "18/11/2025" not in texte
+
+
+@pytest.mark.parametrize("ligne", ["Votre annonce du 18/11/2025", "Réf. A, publiée le 18/11/2025 à Bâle"])
+def test_une_date_qui_n_est_pas_celle_de_la_lettre_reste(ligne):
+    assert ligne in redaction.composer(LETTRE.replace("Fret Digital AG", ligne, 1), ["Un."])
 
 
 @pytest.mark.parametrize("fin", [
@@ -669,6 +701,16 @@ def test_un_paragraphe_retouche_ne_s_echange_plus(a_choisir):
     (base / lettre.NOM_LETTRE).write_text(retouchee, encoding="utf-8")
     assert chiffree() is None
     assert choisir(True).status_code == 409 and _texte(base) == retouchee
+
+
+def test_l_etat_dit_les_avertissements_de_la_nouvelle_lettre(client, pret, monkeypatch):
+    """L'écran, ouvert avant la rédaction, montre ceux de la lettre remplacée."""
+    offre_id, base = pret
+    client.post(f"/api/offres/{offre_id}/redaction")
+    r = client.get(f"/api/offres/{offre_id}/redaction").json()
+    vrai = preparation.dossier_pret(db.lire_offre(offre_id))
+    assert r["avertissements"] == vrai["avertissements"]
+    assert r["destinataire_en_rouge"] is vrai["destinataire_en_rouge"]
 
 
 def test_un_paragraphe_sans_variante_ne_s_echange_pas(a_choisir):

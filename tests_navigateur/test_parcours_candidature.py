@@ -1511,11 +1511,13 @@ def test_dossier_pret_suit_la_redaction_et_montre_d_ou_vient_chaque_paragraphe(
         {**acces, "etat": "prete", "message": "Brouillon inventé prêt.",
          "paragraphes": [{"texte": "J'écris des <b>tests</b> inventés.",
                           "sources": [{"piece": "cv.fr.pdf", "extrait": "tests inventés du CV"}]}],
+         "avertissements": ["Neuf"], "destinataire_en_rouge": False,
          "manques": ["Une exigence inventée"], "de_l_annonce": ["Outil inventé"]},
     ]
     offre_id = fiches["mince"]
     _simuler_preparation(telephone, offre_id, [
-        _etape("pret", url=ANNONCE, genere=True, dossier=_dossier())])
+        _etape("pret", url=ANNONCE, genere=True, avertissements=["De l'offre", "3 passages à compléter"],
+               dossier={**_dossier(), "avertissements": ["3 passages à compléter"]})])
     telephone.route(f"**/api/offres/{offre_id}/redaction", lambda route: route.fulfill(
         status=200, content_type="application/json",
         body=json.dumps(etats.pop(0) if len(etats) > 1 else etats[0], ensure_ascii=False)))
@@ -1523,6 +1525,11 @@ def test_dossier_pret_suit_la_redaction_et_montre_d_ou_vient_chaque_paragraphe(
     zone = telephone.locator("#zone-redaction")
     expect(zone).to_contain_text("Claude rédige ta lettre")
     expect(zone).to_contain_text("Brouillon inventé prêt.")
+    # Les avertissements de l'ancienne lettre partent avec elle ; ceux de l'offre restent.
+    fenetre = telephone.locator("#fenetre")
+    expect(fenetre).to_contain_text("Neuf")
+    expect(fenetre).to_contain_text("De l'offre")
+    expect(fenetre).not_to_contain_text("3 passages à compléter")
     expect(zone).to_contain_text("Une exigence inventée")
     expect(zone).to_contain_text("Outil inventé")
     zone.locator("summary").click()

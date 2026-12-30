@@ -1013,9 +1013,14 @@ def api_redaction(offre_id: int):
     base = dossier.chemin_du_dossier(offre) if offre else None
     etat = redaction.lire_etat(base) if base is not None else None
     acces = redaction.disponible()
-    return {"possible": acces.possible, "raison": acces.raison,
-            "ce_qui_part": redaction.CE_QUI_PART,
-            **(redaction.avec_les_choix(base, etat) if etat else {"etat": ""})}
+    corps = {"possible": acces.possible, "raison": acces.raison,
+             "ce_qui_part": redaction.CE_QUI_PART,
+             **(redaction.avec_les_choix(base, etat) if etat else {"etat": ""})}
+    if corps["etat"] == redaction.PRETE:
+        # L'écran, ouvert avant la rédaction, montre encore ce qui manquait à l'ancienne lettre.
+        pret = preparation.dossier_pret(offre) or {}
+        corps |= {c: pret[c] for c in ("avertissements", "destinataire_en_rouge") if c in pret}
+    return corps
 
 
 @app.post("/api/offres/{offre_id}/redaction", dependencies=[Depends(auth.exiger_session)])
