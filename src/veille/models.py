@@ -185,6 +185,12 @@ _MENTION_DE_GENRE = re.compile(
 _FORMES_JURIDIQUES = frozenset({"sa", "sas", "sasu", "sarl", "ag", "gmbh", "ltd", "inc"})
 
 
+# Le motif d'archive de son constat : la trace qu'une sonde lancée ensuite n'efface pas.
+CONSTAT_RETIREE = "constatée retirée par Edouard"
+# La même, écrite sans accents avant `veille-emploi#86` : la base en garde.
+CONSTATS_RETIREE = frozenset({CONSTAT_RETIREE, "constate retiree par Edouard"})
+
+
 def cle_poste(titre: str | None, employeur: str | None) -> str:
     """Ce qui nomme un poste, d'une source à l'autre : l'employeur sans sa forme juridique, et
     l'intitulé sans sa mention de genre. Vide si l'un des deux manque : rien ne dit alors que deux

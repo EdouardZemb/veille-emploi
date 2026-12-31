@@ -716,6 +716,31 @@ def test_une_annonce_non_verifiable_n_est_pas_dite_retiree(connecte, verdict):
     assert connecte.get(f"/api/offres/{offre_id}").json()["annonce_retiree"] is False
 
 
+@pytest.mark.parametrize("verdict", ["interdite", "injoignable", "vivante", "retiree"])
+def test_une_archivee_de_sa_main_ne_revient_pas_apres_une_verification(connecte, verdict):
+    offre_id = _offre("interessante")
+    connecte.post(f"/api/offres/{offre_id}/constat?en_ligne=false")
+    db.enregistrer_verification(offre_id, verdict, "raison inventée", datetime.now(),
+                                avance=verdict == "retiree", reinitialise=verdict == "vivante")
+    if verdict == "retiree":
+        db.signaler_probablement_retiree(offre_id, "absente à deux vérifications")
+    assert _raisons(connecte) == {}
+
+
+def test_un_rejet_leve_par_le_texte_complet_donne_trente_jours(connecte):
+    offre_id = _offre("nouveau")
+    _vieillir(offre_id)
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET statut='ecartee', motif_ecartement=? WHERE id=?",
+                   (db.PREFIXE_AUTOMATIQUE + "inventé", offre_id))
+    offre = scorer(Offre(titre="Testeur", employeur="Exemple", description="Inventée.", url="",
+                         source="test"))
+    offre.rejete_auto, offre.differee = False, False
+    db.enregistrer_texte_complet(offre_id, "Le texte entier, inventé.", offre, "collage")
+    assert db.lire_offre(offre_id)["statut"] == "nouveau"
+    assert db.lire_offre(offre_id)["remise_en_file_le"]
+
+
 def _poste(titre="Testeur inventé", employeur="Exemple SA", lieu="Bourg-Exemple",
            source="test") -> int:
     offre = scorer(Offre(titre=titre, employeur=employeur, lieu=lieu, description="Inventée.",

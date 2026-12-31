@@ -48,7 +48,8 @@ La file ne montre que le récent et le vivant
   poste déjà en candidature (même employeur, même intitulé, même lieu) se range
   sous lui : la file ne la montre pas, et la fiche de la candidature la cite
   sous « Le même poste, vu aussi ailleurs ». Une candidature envoyée ne se
-  range jamais, et rien ne se range sous une annonce retirée. Le même poste
+  range jamais, et rien ne se range sous une annonce retirée ; une retirée
+  se range sous une vivante, sauf si elle porte le seul dossier. Le même poste
   dans deux villes reste deux offres. « Candidatures » et « Toutes les offres »
   montrent toujours les deux.
 

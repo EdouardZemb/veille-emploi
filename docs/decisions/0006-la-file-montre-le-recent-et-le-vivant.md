@@ -42,11 +42,14 @@ la collecte ne rapproche pas, y tenait deux lignes.
    même lieu. Un lieu absent d'un seul côté laisse deux lignes : un poste caché à tort coûte plus
    qu'une ligne de trop. Le rapprochement se calcule à la lecture, rien ne fusionne en base. Une
    candidature envoyée ne se range jamais, et rien ne se range sous une annonce retirée, puisque la
-   nouvelle est peut-être la seule encore en ligne.
+   nouvelle est peut-être la seule encore en ligne. Une retirée se range sous une vivante, sauf si
+   elle porte le seul dossier du poste : sa ligne dit alors que l'annonce de ce dossier est partie.
 
 ## Conséquences
 
-- Une offre ancienne que le score fait passer au-dessus du seuil va droit dans « Anciennes ».
+- Une offre ancienne que « Recalculer tous les scores » fait passer au-dessus du seuil, ou sort des
+  mises de côté, va droit dans « Anciennes » : un critère changé ne remplit pas la file de vieilles
+  annonces.
 - Une offre rangée ne paraît plus dans la file ; « Candidatures » et « Toutes les offres » la
   montrent toujours.
 - Un nouvel appareil, ou un navigateur vidé, ne marque aucune nouvelle à sa première visite.

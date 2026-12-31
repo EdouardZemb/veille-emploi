@@ -414,6 +414,14 @@ def test_les_anciennes_quittent_la_file_par_score():
     ({"archivee_le": "2026-11-10", "verifiee_par": "auto"}, "annonce_retiree"),
     # Archivée de sa main : plus rien à finir.
     ({"archivee_le": "2026-11-10", "verifiee_par": "edouard"}, None),
+    # Une sonde lancée après son archivage réécrit `verifiee_par`, pas le motif.
+    ({"archivee_le": "2026-11-10", "verifiee_par": "auto",
+      "archive_motif": "constatée retirée par Edouard"}, None),
+    ({"archivee_le": "2026-11-10", "verifiee_par": "auto",
+      "archive_motif": "constate retiree par Edouard"}, None),
+    # Archivée par la vérification, puis revue vivante.
+    ({"archivee_le": "2026-11-10", "verifiee_par": "auto", "verdict_verification": "vivante"},
+     "a_envoyer"),
     # Signalée retirée, après son dernier constat « encore en ligne ».
     ({"probablement_retiree": 1, "verifiee_par": "edouard"}, "annonce_retiree"),
     # Ce que la console n'a pas pu vérifier n'est jamais dit retiré.
@@ -513,6 +521,25 @@ def test_rien_ne_se_range_sous_une_annonce_retiree():
     offres = [_p(1, "interessante", dossier_chemin="d", probablement_retiree=1), _p(2, "nouveau"),
               _p(3, "interessante", archivee_le="2026-11-01", verifiee_par="edouard")]
     assert etats.ranger_les_memes_postes(offres) == {}
+
+
+def test_une_archivee_revue_vivante_ne_range_rien_sous_elle():
+    """Archivée, elle n'a pas de ligne dans la file : l'offre à voir y disparaîtrait."""
+    offres = [_p(1, "interessante", archivee_le="2026-11-01", verdict_verification="vivante"),
+              _p(2, "nouveau")]
+    assert etats.ranger_les_memes_postes(offres) == {}
+
+
+@pytest.mark.parametrize("premiere, retiree, rangees", [
+    ({"statut": "interessante"}, {}, {1: 2}),
+    ({"statut": "interessante", "dossier_chemin": "d"}, {"dossier_chemin": "d"}, {1: 2}),
+    ({"statut": "candidature_envoyee"}, {"dossier_chemin": "d"}, {1: 2}),
+    # Le seul dossier du poste garde sa ligne : il dit que son annonce est partie.
+    ({"statut": "interessante"}, {"dossier_chemin": "d"}, {}),
+])
+def test_une_retiree_se_range_sous_une_vivante(premiere, retiree, rangees):
+    offres = [_p(1, "interessante", probablement_retiree=1, **retiree), _p(2, **premiere)]
+    assert etats.ranger_les_memes_postes(offres) == rangees
 
 
 def test_deux_offres_a_voir_restent_deux_et_une_close_ne_range_rien():

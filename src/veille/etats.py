@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Iterable, Mapping
 
-from .models import cle_poste, meme_lieu
+from .models import CONSTATS_RETIREE, cle_poste, meme_lieu
 from .suivi import jour_de
 
 ETATS: tuple[str, ...] = ("a_voir", "je_postule", "envoyee", "entretien", "close")
@@ -91,9 +91,17 @@ def ancienne(offre: Mapping[str, Any], aujourd_hui: date) -> bool:
 
 def annonce_retiree(offre: Mapping[str, Any]) -> bool:
     """Une offre « Je postule » dont l'annonce a quitté son site : la vérification l'a établi, ou
-    Edouard l'a constaté. Un site illisible ou injoignable ne pose aucune de ces deux marques."""
+    Edouard l'a constaté. Un site illisible ou injoignable ne pose aucune de ces deux marques ;
+    une archivée revue vivante depuis n'est plus dite retirée."""
     return offre.get("statut") == "interessante" and bool(
-        offre.get("probablement_retiree") or offre.get("archivee_le"))
+        offre.get("probablement_retiree")
+        or (offre.get("archivee_le") and offre.get("verdict_verification") != "vivante"))
+
+
+def _archivee_de_sa_main(offre: Mapping[str, Any]) -> bool:
+    """Le motif, et pas `verifiee_par` seul : « Vérifier maintenant » réécrit celui-ci."""
+    return bool(offre.get("archivee_le")) and (
+        offre.get("verifiee_par") == "edouard" or offre.get("archive_motif") in CONSTATS_RETIREE)
 
 
 def raison_a_finir(offre: Mapping[str, Any], aujourd_hui: date) -> str | None:
@@ -113,12 +121,12 @@ def raison_a_finir(offre: Mapping[str, Any], aujourd_hui: date) -> str | None:
         if due and due <= aujourd_hui.isoformat():
             return "relance_due"
         return None
-    if annonce_retiree(offre):
-        # Archivée de sa main, elle n'attend plus de geste ; par la vérification seule, elle le dit.
-        if offre.get("archivee_le") and offre.get("verifiee_par") == "edouard":
-            return None
-        return "annonce_retiree"
     if statut == "interessante":
+        # Archivée de sa main, elle n'attend plus de geste ; par la vérification seule, elle le dit.
+        if _archivee_de_sa_main(offre):
+            return None
+        if annonce_retiree(offre):
+            return "annonce_retiree"
         if not offre.get("dossier_chemin"):
             return "a_preparer"
         return "a_completer" if offre.get("dossier_incomplet") else "a_envoyer"
@@ -160,6 +168,12 @@ def _avancement(offre: Mapping[str, Any]) -> tuple[int, bool, int]:
     return -EN_COURS.index(etat_de(offre)), not offre.get("dossier_chemin"), offre["id"]
 
 
+def _sans_annonce(offre: Mapping[str, Any]) -> bool:
+    """« Je postule » dont l'annonce est retirée ou archivée : rien ne se range sous elle."""
+    return annonce_retiree(offre) or (offre.get("statut") == "interessante"
+                                      and bool(offre.get("archivee_le")))
+
+
 def _meme_endroit(une: Mapping[str, Any], autre: Mapping[str, Any]) -> bool:
     """Le même lieu, dit des deux côtés ou d'aucun : un lieu absent d'un seul laisse un doute, et
     un poste caché à tort coûte plus qu'une ligne de trop."""
@@ -172,20 +186,24 @@ def _meme_endroit(une: Mapping[str, Any], autre: Mapping[str, Any]) -> bool:
 def ranger_les_memes_postes(offres: Iterable[Mapping[str, Any]]) -> dict[int, int]:
     """Les offres à ranger sous une autre, `{offre: candidature}` : le même poste, chez le même
     employeur et au même endroit, est déjà en « Je postule » ou au-delà. Une candidature envoyée ne
-    se range jamais, ses échéances comptent ; sous une annonce retirée, rien ne se range : la
-    nouvelle est peut-être la seule encore en ligne."""
-    en_cours = [o for o in offres if etat_de(o) in EN_COURS and not annonce_retiree(o)]
+    se range jamais, ses échéances comptent ; sous une annonce retirée ou archivée, rien ne se
+    range : la nouvelle est peut-être la seule encore en ligne. Une retirée se range sous une
+    vivante, sauf si elle porte le seul dossier du poste."""
+    en_cours = [o for o in offres if etat_de(o) in EN_COURS]
     premieres: dict[str, list[Mapping[str, Any]]] = {}
     rangees: dict[int, int] = {}
-    for offre in sorted(en_cours, key=_avancement):
+    for offre in sorted(en_cours, key=lambda o: (_sans_annonce(o), _avancement(o))):
         cle, etat = cle_poste(offre.get("titre"), offre.get("employeur")), etat_de(offre)
         if not cle:
             continue
         memes = premieres.setdefault(cle, [])
         premiere = next((p for p in memes if _meme_endroit(p, offre)), None)
         if premiere and etat in ("a_voir", "je_postule"):
-            rangees[offre["id"]] = premiere["id"]
-        elif etat != "a_voir":
+            seul_dossier = (offre.get("dossier_chemin") and etat_de(premiere) == "je_postule"
+                            and not premiere.get("dossier_chemin"))
+            if not (seul_dossier and _sans_annonce(offre)):
+                rangees[offre["id"]] = premiere["id"]
+        elif etat != "a_voir" and not _sans_annonce(offre):
             memes.append(offre)
     return rangees
 

@@ -20,7 +20,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from . import suivi
 from .config import CHEMIN_DB, plier
-from .models import Contribution, Offre, meme_lieu, precise_le_lieu
+from .models import CONSTAT_RETIREE, Contribution, Offre, meme_lieu, precise_le_lieu
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS offres (
@@ -516,8 +516,9 @@ def enregistrer_texte_complet(offre_id: int, texte: str, offre, origine: str) ->
             cx.execute("UPDATE offres SET statut='differee', motif_ecartement=? WHERE id=?",
                        (PREFIXE_AUTOMATIQUE + offre.motif_differe, offre_id))
         elif statut != "nouveau":
-            cx.execute("UPDATE offres SET statut='nouveau', motif_ecartement=NULL WHERE id=?",
-                       (offre_id,))
+            cx.execute("UPDATE offres SET statut='nouveau', motif_ecartement=NULL, "
+                       "remise_en_file_le=? WHERE id=?",
+                       (datetime.now().isoformat(timespec="seconds"), offre_id))
 
 
 def annuler_texte_complet(offre_id: int) -> bool:
@@ -764,7 +765,7 @@ def offres_a_rapprocher() -> list[dict[str, Any]]:
     with connexion() as cx:
         return [dict(r) for r in cx.execute(
             """SELECT id, titre, employeur, lieu, source, statut, score, dossier_chemin,
-                      archivee_le, probablement_retiree
+                      archivee_le, probablement_retiree, verdict_verification
                FROM offres
                WHERE statut IN ('interessante','candidature_envoyee','relance_envoyee',
                                 'reponse_recue','entretien')
@@ -1428,7 +1429,9 @@ def signaler_probablement_retiree(offre_id: int, motif: str) -> None:
             "SELECT probablement_retiree FROM offres WHERE id = ?", (offre_id,)
         ).fetchone()
         cx.execute(
-            "UPDATE offres SET probablement_retiree = 1, archive_motif = ? WHERE id = ?",
+            """UPDATE offres SET probablement_retiree = 1,
+                      archive_motif = CASE WHEN archivee_le IS NULL THEN ? ELSE archive_motif END
+               WHERE id = ?""",
             (motif, offre_id),
         )
     if not (deja and deja["probablement_retiree"]):
@@ -1497,10 +1500,10 @@ def marquer_verifiee_par_edouard(offre_id: int, encore_en_ligne: bool) -> None:
                WHERE id = ?""",
             (quand, verdict,
              "constatée en ligne par Edouard" if encore_en_ligne
-             else "constatée retirée par Edouard",
+             else CONSTAT_RETIREE,
              encore_en_ligne, quand,
              encore_en_ligne, quand,
-             encore_en_ligne, "constatée retirée par Edouard",
+             encore_en_ligne, CONSTAT_RETIREE,
              encore_en_ligne,
              offre_id),
         )
