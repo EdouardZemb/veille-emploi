@@ -7,12 +7,12 @@ tes **documents** et ajuster tes **réglages**. Elle a trois onglets.
 | Onglet | Ce qu'on y fait |
 |--------|-----------------|
 | **À faire** | ce qui attend un geste, puis les offres à décider |
-| **Candidatures** | trois groupes : *Je postule* (« dossier prêt », « dossier incomplet » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
-| **Plus** | six lignes : *Chercher une offre*, *Toutes les offres*, *Mes critères*, *Bilan*, *Documents* et *Réglages* (notifications, appareils connectés, seuil de notification, fréquence de collecte, état des sources) |
+| **Candidatures** | trois groupes : *Je postule* (« dossier prêt », « lettre à compléter », « dossier incomplet » ou « à préparer »), *Envoyée* (avec la date de relance, ou de reprise de contact) et *Entretien* (avec sa date) |
+| **Plus** | six lignes : *Chercher une offre*, *Toutes les offres*, *Mes critères*, *Bilan*, *Documents* et *Réglages* (notifications, appareils connectés, seuil de notification, accord pour la rédaction par Claude, fréquence de collecte, état des sources) |
 
 « À faire » montre d'abord « À finir » : un entretien à venir, une relance due
 ou un contact à reprendre, un entretien sans nouvelles, un dossier prêt à
-envoyer, un dossier incomplet, un dossier à préparer, une annonce retirée. Puis « À voir » : au plus 50 offres au-dessus
+envoyer, une lettre à compléter ou un dossier incomplet, un dossier à préparer, une annonce retirée. Puis « À voir » : au plus 50 offres au-dessus
 du seuil, dix d'abord, puis dix de plus à chaque « Voir la suite », avec des liens vers les autres et vers celles sous le seuil. Puis
 « Plus tard », replié. Une offre remise à plus tard revient sept jours après,
 dans « À voir », devant les offres déjà vues et quel que soit son score ; « Changer la date » choisit un
@@ -22,8 +22,8 @@ quand la date est celle de l'alerte, « collectée » quand la source n'en donne
 pas ; passé 30 jours, l'âge se remarque. La carte a trois boutons :
 « Je postule », « Plus tard » et « Non » (un motif, un fréquent écartant en un
 toucher, ou « N'est plus en ligne »). Toucher une notification ouvre
-« À faire » ; celle d'une seule offre y ouvre aussi sa fiche, après la
-connexion s'il le faut.
+« À faire » ; celle d'une seule offre y ouvre aussi sa fiche, et celle d'une
+lettre son dossier, après la connexion s'il le faut.
 
 La file ne montre que le récent et le vivant
 ([ADR-0006](decisions/0006-la-file-montre-le-recent-et-le-vivant.md)) :
@@ -79,7 +79,7 @@ et, à part, les rejets du score, puis quatre listes repliées : les anciennes, 
 pastille sur sa ligne compte les archivées nouvelles, et s'éteint quand on
 déplie leur liste. *Réglages* porte les notifications en tête et « Quitter »
 au pied. Le retour d'Android ferme la fenêtre ouverte, sauf depuis
-« Modifier la lettre », où il revient d'abord à « Dossier prêt » ; sans fenêtre, il
+l'éditeur de la lettre, où il revient d'abord à « Dossier prêt » ; sans fenêtre, il
 revient à la vue d'avant, qui s'ouvre en haut ; depuis « À faire », il quitte
 l'application.
 
@@ -230,6 +230,10 @@ Le **push web** est le canal principal : téléphone Android, PWA installable su
 l'écran d'accueil ([DEMARRAGE.md](DEMARRAGE.md), § 5), notification dès qu'une
 offre dépasse le seuil de notification, réglé dans Réglages. Son prérequis est
 le HTTPS — c'est la première brique à valider, tout le volet mobile en dépend.
+
+Une autre dit que Claude a fini une lettre, ou qu'il n'a pas pu l'écrire
+([ADR-0007](decisions/0007-l-accord-se-donne-une-fois.md)). Elle n'a pas de repli
+par mail : le dossier reste dans « À finir ».
 
 Le bloc « Notifications » de *Plus › Réglages* dit si cet appareil les reçoit.
 « Activer les notifications » l'abonne, puis envoie une notification d'essai ;

@@ -17,7 +17,7 @@ from playwright.sync_api import expect
 from .test_cibles_tactiles import DOIGT, TELEPHONE
 
 # Sans CV, et sans PDF là où WeasyPrint manque, le dossier de ces tests peut être incomplet.
-ECRAN_DU_DOSSIER = re.compile("Dossier (prêt|incomplet)")
+ECRAN_DU_DOSSIER = re.compile(r"Dossier (prêt|incomplet)|Lettre à compléter")
 LETTRE = """Camille Exemple
 
 Madame, Monsieur,
@@ -57,7 +57,7 @@ def dossier_invente(serveur, monkeypatch):
 
 
 def _editer(page, offre_id: int):
-    """La fiche, « Dossier prêt › », puis « Modifier la lettre » ; rend les paragraphes."""
+    """La fiche, « Dossier prêt › », puis « Modifier » ; rend les paragraphes."""
     page.evaluate("id => ouvrirFiche(id)", offre_id)
     fenetre = page.locator("#fenetre")
     fenetre.get_by_role("button", name=ECRAN_DU_DOSSIER).click()
@@ -145,6 +145,9 @@ def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente, monke
     _bouton(telephone, "Enregistrer").click()
     fenetre = telephone.locator("#fenetre")
     expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
+    # Le job « navigateur » de la CI n'a pas WeasyPrint : « rendu » n'y a pas de zip non plus.
+    if fenetre.locator("#autres-actions").count():
+        fenetre.locator("#autres-actions summary").click()
     fenetre.locator("#btn-regenerer, #btn-regenerer-pret").click()
     expect(fenetre).to_contain_text("régénérer la refait sans tes retouches")
     expect(_bouton(telephone, "Régénérer maintenant")).to_be_visible()
@@ -193,7 +196,7 @@ def test_une_version_d_avant_se_lit_et_se_reprend(telephone, dossier_invente):
     offre_id, lettre = dossier_invente
     _editer(telephone, offre_id).nth(1).fill("Bonjour,")
     _bouton(telephone, "Enregistrer").click()
-    _bouton(telephone, "Modifier la lettre").click()
+    _bouton(telephone, "Modifier").click()
     _bouton(telephone, "Versions d'avant").click()
     version = telephone.locator("#versions-lettre details")
     expect(version).to_have_count(1)
@@ -227,7 +230,7 @@ def test_une_lettre_changee_entre_temps_laisse_choisir(telephone, dossier_invent
     _bouton(telephone, "Enregistrer").click()
     expect(telephone.locator("#fenetre h2")).to_have_text(ECRAN_DU_DOSSIER)
     assert "Bonjour," in lettre.read_text(encoding="utf-8")
-    _bouton(telephone, "Modifier la lettre").click()
+    _bouton(telephone, "Modifier").click()
     _bouton(telephone, "Versions d'avant").click()
     expect(telephone.locator("#versions-lettre")).to_contain_text("Une autre lettre inventée.")
 
@@ -301,7 +304,7 @@ def test_le_dossier_dit_qu_une_retouche_attend(telephone, dossier_invente):
     # Ramenée au texte enregistré, elle n'attend plus.
     zones.nth(1).fill("Madame, Monsieur,")
     _bouton(telephone, "Revenir au dossier").click()
-    expect(_bouton(telephone, "Modifier la lettre")).to_be_visible()
+    expect(_bouton(telephone, "Modifier")).to_be_visible()
     expect(fenetre).not_to_contain_text("n'est pas enregistrée")
     _editer(telephone, offre_id).nth(1).fill("Bonjour,")
     _bouton(telephone, "Enregistrer").click()
@@ -368,31 +371,48 @@ def test_un_paragraphe_enleve_se_remet_a_sa_place(telephone, dossier_invente):
 def test_un_destinataire_se_met_dans_une_lettre_retouchee(telephone, dossier_invente):
     offre_id, lettre = dossier_invente
     zones = _editer(telephone, offre_id)
-    zones.nth(1).fill("Bonjour,")
+    zones.nth(0).fill("Camille Exemple, retouché")
     _bouton(telephone, "Enregistrer").click()
-    fenetre = telephone.locator("#fenetre")
-    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
-    fenetre.locator("#btn-destinataire-pret").click()
-    fenetre.locator("#d-contact").fill("Anne Inventée")
-    _bouton(telephone, "Enregistrer et le mettre dans la lettre").click()
-    expect(fenetre).to_contain_text("Le destinataire est mis dans la lettre")
-    expect(zones.nth(1)).to_have_value("Bonjour,")
-    expect(zones.nth(2)).to_have_value(re.compile("auprès d'Anne Inventée, par"))
-    # Rien n'est écrit avant qu'il ait relu, et il peut encore changer de destinataire.
-    assert "Anne" not in lettre.read_text(encoding="utf-8")
-    _bouton(telephone, "Revenir au dossier").click()
-    fenetre.locator("#btn-destinataire-pret").click()
-    fenetre.locator("#d-contact").fill("Paul Fictif")
-    _bouton(telephone, "Enregistrer et le mettre dans la lettre").click()
-    expect(zones.nth(2)).to_have_value(re.compile("auprès de Paul Fictif, par"))
-    # Il relit ce qui a changé, pas toute la lettre.
-    changes = fenetre.locator(".remplacements li")
-    expect(changes).to_have_count(1)
-    expect(changes).to_contain_text(re.compile("d'Anne Inventée, .*devient.* de Paul Fictif, "))
-    _bouton(telephone, "Enregistrer").click()
-    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
+    fenetre, champ = telephone.locator("#fenetre"), telephone.locator("#destinataire-lettre")
+    champ.fill("Mme Inventée")
+    _bouton(telephone, "Mettre dans la lettre").click()
+    expect(fenetre.locator("#lettre-lue")).to_contain_text("Madame Inventée,")
     texte = lettre.read_text(encoding="utf-8")
-    assert "Bonjour," in texte and "de Paul Fictif" in texte
+    assert "Camille Exemple, retouché" in texte and "auprès d'Inventée, par" in texte
+    # Vidé, il rend la formule générique.
+    champ.fill("")
+    champ.press("Enter")
+    expect(fenetre.locator("#lettre-lue")).to_contain_text("Madame, Monsieur,")
+    assert "retouché" in lettre.read_text(encoding="utf-8")
+
+
+def test_un_destinataire_se_met_dans_une_retouche_en_attente(telephone, dossier_invente):
+    """Rien n'est écrit dans la lettre avant qu'il ait relu, et enregistré."""
+    offre_id, lettre = dossier_invente
+    zones = _editer(telephone, offre_id)
+    zones.nth(0).fill("Camille Exemple, retouché")
+    _bouton(telephone, "Revenir au dossier").click()
+    fenetre = telephone.locator("#fenetre")
+    fenetre.locator("#destinataire-lettre").fill("Mme Inventée")
+    _bouton(telephone, "Mettre dans la lettre").click()
+    expect(fenetre).to_contain_text("Le destinataire est mis dans la lettre")
+    expect(fenetre.locator(".remplacements")).to_contain_text("« Madame, Monsieur, » devient « À l'attention de Madame Inventée")
+    assert [z.input_value() for z in zones.all()][:3] == [
+        "Camille Exemple, retouché", "À l'attention de Madame Inventée", "Madame Inventée,"]
+    assert lettre.read_text(encoding="utf-8") == LETTRE
+    _bouton(telephone, "Enregistrer").click()
+    expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
+    assert "Madame Inventée," in lettre.read_text(encoding="utf-8")
+
+
+def test_completer_mene_au_premier_passage(telephone, dossier_invente):
+    offre_id, _ = dossier_invente
+    telephone.evaluate("id => ouvrirFiche(id)", offre_id)
+    fenetre = telephone.locator("#fenetre")
+    fenetre.get_by_role("button", name=ECRAN_DU_DOSSIER).click()
+    fenetre.get_by_role("button", name="Compléter la lettre (2)").click()
+    expect(fenetre.locator("#btn-passage")).to_have_text("À compléter (2)")
+    assert telephone.evaluate("() => getSelection().toString()") == "[[contact - A COMPLETER]]"
 
 
 def test_la_barre_reste_au_dessus_du_clavier(telephone, dossier_invente):

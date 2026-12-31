@@ -53,7 +53,7 @@ CHAMPS_DESTINATAIRE = dossier.CHAMPS_DESTINATAIRE
 # régénérer, ou une régénération a échoué. Le geste nommé est celui de « Dossier prêt ».
 ECART_DESTINATAIRE = (
     "Un autre destinataire est enregistré, que la lettre n'a pas encore. Pour l'y mettre, touche "
-    "« Modifier le destinataire »."
+    "« Mettre dans la lettre »."
 )
 
 # La dernière génération n'est pas allée au bout : la lettre peut être neuve, et le zip l'ancien.
@@ -64,7 +64,7 @@ DOSSIER_INACHEVE = (
 # La lettre a été retouchée, et son PDF n'a pas pu être refait : celui du zip est d'avant.
 PDF_A_REFAIRE = (
     "Le PDF et le zip n'ont pas encore ta dernière lettre : le PDF n'a pas pu être refait. Ton texte "
-    "est gardé. Touche « Modifier la lettre », puis « Enregistrer », avant d'envoyer."
+    "est gardé. Touche « Modifier », puis « Enregistrer », avant d'envoyer."
 )
 AUCUNE_LETTRE = "Aucune lettre dans le paquet d'envoi : à vérifier avant envoi."
 
@@ -258,15 +258,16 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
     `lettre` dit s'il y a une lettre à modifier ; `retouchee`, si Edouard l'a reprise dans la
     console (`retouche`) : régénérer remplacerait alors son travail.
 
-    `destinataire` est celui de la base, que « Modifier le destinataire » préremplit ;
+    `destinataire` est celui de la base, que le champ en tête de la lettre montre ;
     `destinataire_lettre`, celui que porte la lettre, d'après la note que chaque génération
     complète laisse dans le dossier, ou None sans note (un dossier d'avant le lot 2, une
     génération en échec). Quand les deux diffèrent, un dernier avertissement le dit.
-    `destinataire_en_rouge` dit si le PDF montre un marqueur de destinataire, et `lettre`, si le
-    dossier a une lettre à lire.
+    `lettre` dit si le dossier a une lettre à lire.
 
     `incomplet` : le paquet n'a pas de CV, pas de lettre, ou une lettre qui n'est que le
     squelette ; l'écran s'intitule alors « Dossier incomplet », et l'envoi reste possible.
+    `a_completer` : le nombre de passages que la lettre laisse à compléter ; l'écran s'intitule
+    alors « Lettre à compléter (n) ».
     `langue_a_choisir` : aucune lettre dans le paquet, parce que l'annonce ne dit pas sa langue,
     ou en dit une que le code ne sert pas. `langue_choisie` : celle qu'Edouard a choisie, que
     « Régénérer le dossier » propose de changer."""
@@ -325,10 +326,10 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
         "archive": archive,
         "destinataire": enregistre,
         "destinataire_lettre": note,
-        "destinataire_en_rouge": dossier.destinataire_en_rouge(repertoire),
         "lettre": dossier.lire_lettre(repertoire) is not None,
         "retouchee": lettre.est_retouchee(repertoire),
         "incomplet": bool(essentiels),
+        "a_completer": dossier.marqueurs_restants(repertoire),
         "langue_a_choisir": langue_a_choisir,
         "langue_choisie": offre.get("langue_choisie") or "",
         "avertissements": avertissements,
@@ -336,10 +337,10 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 def dire_les_incomplets(offres: Iterable[dict[str, Any]]) -> None:
-    """Pose `dossier_incomplet` sur chaque offre « Je postule » qui a un dossier : les listes et la
-    fiche disent alors la même chose que l'écran du dossier. Un dossier qui a quitté le disque
-    n'est pas dit prêt. Un dossier qui ne se lit pas (une génération l'écrit peut-être en ce
-    moment, ou un fichier est abîmé) non plus, et n'empêche pas la file de s'afficher."""
+    """Pose `dossier_incomplet`, et `lettre_a_completer`, sur chaque offre « Je postule » qui a
+    un dossier : les listes et la fiche disent alors la même chose que l'écran du dossier. Un
+    dossier qui a quitté le disque n'est pas dit prêt. Un dossier qui ne se lit pas (une génération
+    l'écrit peut-être en ce moment, ou un fichier est abîmé) non plus, et n'empêche pas la file de s'afficher."""
     for offre in offres:
         if offre["statut"] != "interessante" or not offre["dossier_chemin"]:
             continue
@@ -349,6 +350,7 @@ def dire_les_incomplets(offres: Iterable[dict[str, Any]]) -> None:
             log.exception("offre %s : dossier illisible", offre["id"])  # pragma: no mutate
             lu = None
         offre["dossier_incomplet"] = lu is None or lu["incomplet"]
+        offre["lettre_a_completer"] = lu["a_completer"] if lu else 0
 
 
 def _nom_de_la_lettre() -> str:

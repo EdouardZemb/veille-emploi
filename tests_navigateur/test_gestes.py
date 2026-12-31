@@ -438,6 +438,7 @@ def test_un_dossier_incomplet_se_dit_et_se_complete_par_la_langue(telephone, par
     assert corps == [{}, {"regenerer": True}]
 
     # Touchée par erreur, elle se change en régénérant.
+    fenetre.locator("#autres-actions summary").click()
     fenetre.get_by_role("button", name="Régénérer le dossier").click()
     expect(fenetre.locator(".choix-langue button")).to_have_text(["Français"])
     fenetre.get_by_role("button", name="Français").click()

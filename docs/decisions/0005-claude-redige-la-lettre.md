@@ -1,7 +1,8 @@
 # ADR-0005 — La lettre : Claude en rédige le corps depuis le CV, et la personne valide
 
 - **Statut** : accepté le 2026-12-28 dans son principe (« Claude rédige, tu valides »), et le même jour
-  pour l'accès à Claude (§ 4 de la décision)
+  pour l'accès à Claude (§ 4 de la décision). Complété par l'ADR-0007 : l'accord se donne une fois,
+  et la rédaction ne suit la génération qu'avec lui
 - **Contexte amont** : le retour d'usage du 2026-12-28 : la lettre générée ne part jamais sans une
   reprise pénible ; ADR-0003 (« Dossier prêt ») ; `docs/LIMITES.md`, § 5, que cette décision change
 

@@ -233,13 +233,14 @@ de ton gabarit que la console retouche, dans la lettre et dans la relance.
 Un marqueur inconnu ou vide **reste visible** dans le fichier généré :
 
 ```
-[[civilité du contact - À COMPLÉTER]]
+[[contrat - À COMPLÉTER]]
 ```
 
 Il porte le nom de ce qui manque ; un marqueur inconnu garde le nom que ton gabarit écrit.
 
 C'est délibéré. Une case vide se voit à la relecture ; une valeur inventée,
-non.
+non. Le destinataire fait exception : sans lui, la lettre garde une formule d'appel
+générique (voir « Le destinataire »).
 
 ---
 
@@ -266,7 +267,7 @@ Les délais par défaut sont dans `src/veille/suivi.py`.
 « Mot de relance », dans la fiche d'une offre envoyée, remplit ton gabarit
 (`relance.md`, ou `relance_en.md` pour une annonce en anglais). La console n'envoie
 rien : tu relis, tu copies, tu envoies. Chaque passage à compléter a son bouton au-dessus
-du texte, comme dans « Modifier la lettre » : tu le touches, puis tu tapes par-dessus.
+du texte, comme dans l'éditeur de la lettre : tu le touches, puis tu tapes par-dessus.
 
 Quand la langue de l'annonce n'est pas reconnue, ou n'est ni le français ni
 l'anglais, l'écran propose « Français » et « Anglais », puis rédige depuis le gabarit
@@ -349,23 +350,25 @@ lettre de l'atout logistique, pas la lettre générique.
 
 Il porte, de haut en bas :
 
-- à qui la lettre est adressée, ou, si sa note dit qu'elle n'en a pas, qu'elle
-  n'en nomme aucun, ou qu'elle le laisse en rouge dans le PDF quand elle porte
-  un marqueur de destinataire ; puis la référence de l'annonce que porte la
-  lettre, même sans destinataire, puisqu'elle part dans la lettre ;
-- « Lire la lettre », un volet qui la montre telle que le PDF la met en page, ce
-  qui reste à compléter en rouge, sans les notes de ton gabarit ;
+- le titre, « Dossier prêt », seulement quand la lettre et le CV sont là et que
+  rien ne reste à compléter. Sinon « Lettre à compléter (2) », et « Compléter la
+  lettre (2) » ouvre l'éditeur sur le premier passage ; ou « Dossier incomplet »
+  (plus bas) ;
+- où en est la rédaction par Claude ;
+- la lettre, telle que le PDF la met en page, sans rien déplier, ce qui reste à
+  compléter en rouge. « À qui s'adresse la lettre » est en tête (voir « Le
+  destinataire »). Sous chaque paragraphe que Claude a écrit, « D'où ça vient »
+  déplie le passage du CV dont il est tiré, et sa variante chiffrée s'il en a une ;
+- « Modifier », l'éditeur (voir plus bas), et « Réécrire », qui demande un autre
+  brouillon à Claude ;
 - les pièces d'envoi, une à une, chacune sous le nom qu'elle porte dans le
   zip : un formulaire en ligne, au téléphone, les demande souvent une par une,
   et doit recevoir `Camille-Exemple-CV-France.pdf`, jamais `cv.fr.pdf` ;
-- « Tout en un zip », le paquet d'envoi ;
-- « Voir l'annonce › » ;
-- « Modifier la lettre » (voir plus bas) ;
-- « Je l'ai envoyée », « Ajouter un destinataire »
-  (« Modifier le destinataire » quand il y en a un, ou quand la lettre et la
-  base diffèrent), « Affiner la lettre » et « Régénérer le dossier », qui dit ce
-  qu'il remplace et attend « Régénérer maintenant ». Il sert, par exemple, quand
-  le texte complet de l'annonce est arrivé après la lettre.
+- « Tout en un zip », le paquet d'envoi, puis « Voir l'annonce › » ;
+- « Je l'ai envoyée » ;
+- « Autres actions », où « Régénérer le dossier » dit ce qu'il remplace et attend
+  « Régénérer maintenant ». Il sert, par exemple, quand le texte complet de
+  l'annonce est arrivé après la lettre.
 
 En tête, l'écran dit ce qui compte avant d'envoyer. Il le relit sur le dossier à
 chaque ouverture, pas seulement au passage qui génère :
@@ -382,7 +385,7 @@ chaque ouverture, pas seulement au passage qui génère :
 
 Sans CV, sans lettre, ou avec une lettre qui n'est que le squelette, l'écran
 s'intitule « Dossier incomplet ». « À faire », « Candidatures » et la fiche
-disent la même chose. L'envoi reste possible.
+portent le même titre que l'écran. L'envoi reste toujours possible.
 
 Quand il n'y a pas de lettre parce que la langue de l'annonce n'est pas
 reconnue, ou n'est pas servie, l'écran le dit en une phrase, avec le CV
@@ -394,24 +397,15 @@ Un paquet d'envoi absent ou illisible (un dossier ancien, un zip tronqué) ne
 donne aucune pièce. L'écran le dit, et « Régénérer le dossier » prend la place
 de « Tout en un zip ».
 
-L'écran lit à qui la lettre est adressée dans la note que chaque génération
-complète laisse dans le dossier, `lettre.destinataire.json`, et non dans la
-base. Un destinataire enregistré depuis, dans le détail de l'offre (où
-« Enregistrer » ne régénère rien) ou avant une régénération en échec, n'est pas
-dans la lettre : l'écran montre celui de la lettre, et le dit en tête, « Un
-autre destinataire est enregistré, que la lettre n'a pas encore. Pour l'y
-mettre, touche « Modifier le destinataire », puis « Enregistrer et
-régénérer ». » Le bouton préremplit le destinataire enregistré. La note ne part
-jamais : ni pièce, ni zip, ni *Plus › Documents*.
-
-Un dossier sans note, généré avant le lot 2 de l'ADR-0003 ou laissé par une
-génération en échec, ne dit pas à qui sa lettre est adressée : l'écran affiche
-« Destinataire enregistré », celui de la base, sans affirmer que la lettre le
-porte ; sans destinataire enregistré, il le dit, sans rien affirmer de la
-lettre.
+À qui la lettre est adressée se lit dans la note que la console laisse dans le
+dossier, `lettre.destinataire.json`. Un destinataire enregistré depuis, dans le
+détail de l'offre, n'est pas dans la lettre : l'écran le dit en tête, et « Mettre
+dans la lettre » l'y met. La note ne part jamais : ni pièce, ni zip, ni
+*Plus › Documents*. Un dossier sans note, généré avant le lot 2 de l'ADR-0003 ou
+laissé par une génération en échec, ne dit rien d'un écart.
 
 Sur la fiche d'une offre « Je postule » qui a déjà son dossier,
-« Dossier prêt › » (ou « Dossier incomplet › ») ouvre cet écran sans rien
+« Dossier prêt › », ou le titre qu'il porte alors, ouvre cet écran sans rien
 générer.
 
 ### Deux paquets, et c'est le point important
@@ -434,7 +428,7 @@ régénération : un paquet périmé qui traîne est un paquet qui peut partir.
 
 ### Modifier la lettre
 
-« Modifier la lettre », sur « Dossier prêt », ouvre les paragraphes que le PDF
+« Modifier », sous la lettre, ouvre les paragraphes que le PDF
 montre, chacun dans sa zone, sans les notes du gabarit. C'est toi qui écris : la
 console n'y ajoute rien.
 
@@ -466,23 +460,15 @@ d'une lettre vide, d'une affirmation que ta configuration interdit
 (`affirmations_refusees`), et d'une phrase que le PDF prendrait pour une note
 interne, comme « ne pas envoyer » : il s'arrêterait là, sans la suite.
 
-**Régénérer refait la lettre sans tes retouches.** L'écran le dit avant, pour
-« Régénérer le dossier ». Le destinataire, lui, ne demande pas de régénérer une
-lettre retouchée : « Enregistrer et le mettre dans la lettre » remplit les
-passages à compléter, remplace l'ancien destinataire, et ouvre l'éditeur, qui
-montre chaque passage changé, avant et après. Un mot qui peut être autre chose
-que le destinataire reste comme il est : « Madame, Monsieur », ou un prénom
-dans « la Rose des Vents ». Rien
-ne s'écrit avant que tu aies relu et enregistré. « Dossier prêt » montre ensuite
-le destinataire enregistré, sans affirmer que la lettre lui est adressée.
+**Régénérer refait la lettre sans tes retouches**, et « Réécrire » la remplace par
+un autre brouillon : l'écran le dit avant, et attend ta confirmation. Changer de
+destinataire garde tout le reste.
 
 Une candidature envoyée ne se retouche plus.
 
 ### Régénérer sans rien perdre
 
-Sur « Dossier prêt », changer le destinataire régénère le dossier, comme
-« Régénérer le dossier ». La lettre que la régénération remplace ne se perd
-pas : avant de régénérer, la console range la lettre en place, affinée ou non,
+La lettre que « Régénérer le dossier » remplace ne se perd pas : avant de régénérer, la console range la lettre en place, affinée ou non,
 dans l'historique du dossier (`lettre.historique/`), sous l'étiquette
 `avant-regeneration`.
 
@@ -497,7 +483,7 @@ une génération réussie : un fichier du dossier, `generation.en-cours`, posé 
 début de la génération, n'est retiré qu'à la fin. Un autre jour, l'ancien
 dossier, que l'offre garde, le dit aussi. La note du destinataire part
 dès le début de la génération, et ne revient qu'à la fin d'une génération
-complète : « Dossier prêt » n'affirme alors aucun destinataire.
+complète.
 
 ### La lettre est assemblée à partir de l'annonce
 
@@ -525,10 +511,17 @@ brouillon la remplace ensuite.
 ### Claude rédige le corps
 
 Le dossier est rendu tout de suite, avec la lettre assemblée. Claude écrit
-ensuite un corps propre à l'offre, en arrière-plan : fermer l'écran n'arrête
-rien. « Dossier prêt » dit où il en est, puis montre le brouillon, le passage du
-CV dont vient chaque paragraphe, et ce que l'annonce demande et que le CV ne
-montre pas (ADR-0005).
+ensuite un corps propre à l'offre, en arrière-plan : fermer l'écran ou
+l'application n'arrête rien. À la fin, une notification dit que la lettre est
+prête, ou qu'elle n'a pas pu être rédigée, et ouvre le dossier. Le brouillon
+devient la lettre ; l'écran donne le passage du CV dont vient chaque paragraphe,
+et ce que l'annonce demande et que le CV ne montre pas (ADR-0005).
+
+**Ton accord se donne une fois**, dans *Plus › Réglages › Rédaction par Claude*,
+qui dit ce qui quitte le serveur, et s'y retire (ADR-0007). Il est refusé par
+défaut. Donné, « Je postule » lance la rédaction de lui-même. Sans lui, rien ne
+part seul : « Rédiger avec Claude », sous la lettre, dit ce qui part et attend ta
+confirmation, pour ce dossier seulement.
 
 - **Les faits viennent du CV seul.** Les lettres types du kit ne donnent que la
   voix.
@@ -547,8 +540,8 @@ montre pas (ADR-0005).
   d'avant reste.
 - **Ce qui change avec le corps** : la date, qui devient celle du jour ; l'objet, qui prend l'intitulé de l'annonce ;
   le nom et l'adresse que l'annonce donne, là où tu n'en as pas saisi ; la liste
-  des pièces jointes du gabarit, qui part. Sans nom, les marqueurs du
-  destinataire disparaissent.
+  des pièces jointes du gabarit, qui part. Le nom et l'adresse trouvés s'enregistrent
+  sur l'offre : le champ en tête de la lettre les montre, et les corrige.
 - **Ta lettre n'est jamais remplacée** si tu l'as changée entre-temps : le
   brouillon attend à côté, et tu choisis. L'ancienne reste dans l'historique.
 
@@ -556,13 +549,14 @@ montre pas (ADR-0005).
 Dans *Plus › Réglages › Mes chiffres*, tu tiens la liste de ceux que tu
 confirmes : un résultat terminé se confirme une fois, un chiffre qui évolue tous
 les trois mois. Quand l'un d'eux sert un paragraphe, « Dossier prêt » en montre
-une variante sous le brouillon : « Prendre avec mes chiffres » l'échange dans la
+une variante sous lui, dans « D'où ça vient » : « Prendre avec mes chiffres » l'échange dans la
 lettre, « Revenir sans chiffres » la rend. Un chiffre absent de la liste, ou à
 revoir, n'est jamais proposé, même s'il l'était à la rédaction. S'il est déjà
 dans la lettre, « Dossier prêt » te le signale.
 
 Le texte du CV, les lettres types, tes chiffres confirmés et l'annonce sont envoyés à Anthropic. L'accès
-demande `ANTHROPIC_API_KEY` ; sans elle, rien ne part, et l'écran le dit. Quand
+demande `ANTHROPIC_API_KEY` (`docs/exploitation.md`) ; sans elle, rien ne part, et
+l'écran le dit. Quand
 les crédits de l'API sont épuisés, il le dit aussi, et la lettre en place reste.
 
 ### Le PDF
@@ -570,7 +564,7 @@ les crédits de l'API sont épuisés, il le dit aussi, et la lettre en place res
 Rendu par WeasyPrint, installé **dans le venv du projet** — aucun paquet
 système, la règle d'isolation tient. Les marqueurs non remplis sont
 **surlignés en rouge** dans le PDF : impossible d'envoyer un
-`[[nom du contact - À COMPLÉTER]]` sans le voir. Une lettre qui déborde de
+`[[contrat - À COMPLÉTER]]` sans le voir. Une lettre qui déborde de
 quelques lignes se resserre un peu pour tenir sur une page ; beaucoup trop longue,
 elle garde sa mise en page normale, sur deux.
 
@@ -615,27 +609,37 @@ elle la trouve dans le texte. Ils sont **enregistrés sur l'offre** : chercher
 un nom de recruteur prend cinq minutes, ça ne se perd pas à la régénération
 suivante.
 
-**Le destinataire n'est jamais demandé avant le dossier.** Sur
-« Dossier prêt », « Ajouter un destinataire » ouvre les champs, et
-« Enregistrer et régénérer » les enregistre, puis régénère la lettre (voir
-« Régénérer sans rien perdre ») : le bloc rappelle que la régénération
-remplace la lettre, même affinée, et que l'ancienne reste dans l'historique du
-dossier. Une lettre retouchée ne se régénère pas : le destinataire s'y met, et tu
-relis (voir « Modifier la lettre »). Les mêmes champs sont dans le détail de l'offre, où « Enregistrer »
-ne régénère rien : la lettre garde alors son destinataire, et « Dossier prêt »
-dit l'écart (voir « L'écran « Dossier prêt » »).
+**Le destinataire n'est jamais demandé avant le dossier.** « À qui s'adresse la
+lettre », en tête de la lettre, prend le nom comme tu l'écrirais : « Mme Durand »,
+« M. Jean Petit », ou un nom seul. « Mettre dans la lettre » le pose dans
+l'en-tête, dans la formule d'appel et dans la formule de politesse, puis refait le
+PDF. Rien d'autre ne bouge, ni tes retouches ni le texte de Claude, et la lettre
+d'avant reste dans l'historique. La console ne devine pas une civilité : en
+français, un nom seul va dans l'en-tête, et la formule d'appel reste générique.
+
+Quand une retouche attend d'être enregistrée, le nom s'y met, et l'éditeur s'ouvre
+sur chaque passage changé, avant et après : rien ne s'écrit avant que tu aies
+enregistré. Un mot qui peut être autre chose que le destinataire reste comme il
+est : « Madame, Monsieur », ou un prénom dans « la Rose des Vents ». Si la console
+ne reconnaît pas la formule d'appel de ta lettre, elle le dit, et tu écris le nom
+avec « Modifier ». Pendant que Claude rédige, le champ attend.
+
+L'adresse et la référence se saisissent dans le détail de l'offre, où
+« Enregistrer » ne touche pas la lettre : « Dossier prêt » dit l'écart, et « Mettre
+dans la lettre » le règle.
 
 Ils ne sont **jamais obligatoires**. Il existe des offres où le nom n'est nulle
-part, et imposer la saisie transformerait une aide en obstacle. Laissés vides,
-le nom, la formule et l'adresse apparaissent **en rouge dans le PDF** ; la
-référence, elle, disparaît de la lettre.
+part, et imposer la saisie transformerait une aide en obstacle. Sans nom, la
+lettre garde « Madame, Monsieur, » ou « Dear Hiring Team, » ; sans adresse, la
+ligne disparaît, comme la mention de la référence. Rien n'est en rouge pour eux.
 
 ---
 
-## L'affinement — un bouton, jamais une étape
+## L'affinement — hors de l'écran depuis l'ADR-0007
 
-Sur « Dossier prêt », « Affiner la lettre » l'ouvre, sans rien régénérer. Le bouton
-ne paraît que là où l'affinement est installé.
+« Dossier prêt » ne le propose plus : « Modifier » et « Réécrire » en tiennent lieu
+(ADR-0007). Ses routes restent, et « Prendre le brouillon de Claude » passe par l'une
+d'elles. Ce qui suit les décrit.
 
 ### Ce qu'il réutilise
 
@@ -644,8 +648,7 @@ Claude Code (`CLAUDE_CODE_OAUTH_TOKEN`, rendu par `claude setup-token`, dans
 l'environnement de la console du poste, ou dans le fichier que désigne
 `VEILLE_ENV`), et réutilise une installation existante du SDK Agent, que
 désigne `VEILLE_SDK_AGENT`. Sans identifiants, il se dit indisponible, avec
-sa raison. Il n'est pas dans l'image : en prod comme au staging, « Affiner la
-lettre » le dit indisponible (`docs/exploitation.md`).
+sa raison. Il n'est pas dans l'image (`docs/exploitation.md`).
 
 **Conséquence : aucune clé à créer, aucune ligne de facturation nouvelle.**
 

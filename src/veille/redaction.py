@@ -54,7 +54,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from . import (
-    accord, affinement, chiffres, config, db, dossier, lettre, preferences, preparation, rendu, retouche,
+    affinement, chiffres, config, db, destinataire, dossier, lettre, notifications, preferences,
+    preparation, rendu, retouche,
 )
 from .config import contient, normaliser
 
@@ -311,8 +312,8 @@ class Disponibilite:
 def disponible() -> Disponibilite:
     if not os.environ.get(VARIABLE_CLE, "").strip():
         return Disponibilite(False, (
-            "Claude ne peut pas rédiger ta lettre : il manque ANTHROPIC_API_KEY dans les secrets de la "
-            "console. La lettre en place reste, et tu peux la modifier."))
+            "Claude ne peut pas rédiger ta lettre : la console n'a pas sa clé d'accès. La lettre en "
+            "place reste, et tu peux la modifier."))
     return Disponibilite(True)
 
 
@@ -665,15 +666,6 @@ def rediger(offre: Mapping[str, Any], faits: list[Piece], langue: str, voix: lis
     return resultat
 
 
-_POLITESSE = re.compile(
-    r"^\W*(je vous prie d.agr[ée]er|veuillez (agr[ée]er|recevoir)|recevez,|cordialement"
-    r"|bien cordialement|(dans|en) l.attente.{0,160}(agr[ée]er|salutations)"
-    r"|yours (sincerely|faithfully|truly)|(kind|best|warm) regards|sincerely)",
-    re.IGNORECASE | re.DOTALL,
-)
-
-
-_OBJET = re.compile(r"^\W*(objet|subject|application|candidature)\b", re.IGNORECASE)
 _PIECES = re.compile(r"^\W*(pi[èe]ces? jointes?|p\. ?j\.|enclosures?|attachments?)\b", re.IGNORECASE)
 
 
@@ -699,60 +691,32 @@ def _de_l_annonce(valeur: str, offre: Mapping[str, Any]) -> str:
     return " ".join(valeur.split()) if serre and serre in _serre(_annonce(offre)) else ""
 
 
-def _marqueur(*cles: str) -> str:
-    """Le motif du marqueur resté vide de l'une de ces clés : par son libellé, comme la génération
-    l'écrit, ou par sa clé, comme dans les lettres d'avant les libellés."""
-    noms = "|".join(re.escape(nom) for cle in cles for nom in (cle, accord.LIBELLES[cle]))
-    return rf"\[\[(?:{noms})[ \t]*-[^\]]*\]\]"
-
-
-# La civilité et le nom se suivent : ensemble, ils font place à un seul contact.
-_UN_CONTACT = _marqueur("contact_civilite", "contact")
-_CONTACT = re.compile(rf"{_UN_CONTACT}(?:[ \t]*{_UN_CONTACT})*")
-_ADRESSE = re.compile(_marqueur("adresse_entreprise"))
-
-
-def _entete(bloc: str, contact: str, adresse: str) -> str:
-    """Un bloc d'avant la formule d'appel, ses marqueurs restants remplis ou retirés. Les tiens,
-    ceux de tes coordonnées, restent : le PDF les montre."""
-    bloc = _CONTACT.sub(lambda _: contact, bloc)
-    bloc = _ADRESSE.sub(lambda _: adresse, bloc)
-    return re.sub(r"[ \t]*·[ \t]*$", "", bloc, flags=re.MULTILINE).strip()
-
-
 def composer(assemblee: str, corps: list[str], poste: str = "", contact: str = "",
-             adresse: str = "") -> str | None:
+             adresse: str = "", employeur: str = "") -> str | None:
     """La lettre assemblée, son corps remplacé, et ce qui dépend de l'offre avec lui ; None si l'on
     n'y reconnaît pas la formule d'appel puis celle de politesse : mieux vaut garder la lettre que
-    deviner où elle commence."""
+    deviner où elle commence. `contact` et `adresse` ne se donnent que sans destinataire choisi."""
     blocs = lettre.decouper(assemblee)
-    appel = next((i for i, (b, _) in enumerate(blocs)
-                  if b.lstrip().startswith(dossier.REPERES_APPEL)), None)
+    appel = destinataire.rang_de_l_appel(blocs)
     if appel is None:
         return None
-    # Une formule d'appel que son paragraphe suit à la ligne : la coupe garderait ce paragraphe.
-    if len(blocs[appel][0].strip().splitlines()) > 1:
-        return None
-    fin = next((i for i in range(appel + 1, len(blocs)) if _POLITESSE.match(blocs[i][0])), None)
+    fin = next((i for i in range(appel + 1, len(blocs))
+                if destinataire.POLITESSE.match(blocs[i][0])), None)
     if fin is None:
         return None
     anglais = dossier._langue_du_gabarit(assemblee) == "en"
     tete = []
     for bloc, separateur in blocs[:appel]:
-        if poste and _OBJET.match(bloc):
+        if poste and destinataire.OBJET.match(bloc):
             bloc = f"**Application: {poste}**" if anglais else f"**Objet : candidature, {poste}**"
-        elif "[[" in bloc:
-            bloc = _entete(bloc, contact, adresse)
         # Un dossier préparé il y a des semaines : la lettre se date du jour où elle s'écrit.
         bloc = _DATE_DE_LETTRE.sub(rf"\g<1>{date.today():%d/%m/%Y}", bloc)
-        if bloc.strip():
-            tete.append((bloc, separateur))
-    salut = blocs[appel][0]
-    if "[[" in salut:
-        salut = (f"Dear {contact or 'Hiring Team'}," if anglais else "Madame, Monsieur,")
+        tete.append((bloc, separateur))
     neufs = [(p.strip(), "\n\n") for p in corps]
     suite = [b for b in blocs[fin:] if not _PIECES.match(b[0])]
-    return lettre.recoller([*tete, (salut, "\n\n"), *neufs, *suite])
+    return lettre.recoller(destinataire.mettre(
+        [*tete, (blocs[appel][0], "\n\n"), *neufs, *suite],
+        {"contact": contact, "adresse_entreprise": adresse}, employeur, anglais))
 
 
 # --------------------------------------------------------------------------
@@ -847,8 +811,29 @@ def _travailler(offre_id: int, offre: Mapping[str, Any], repertoire: Path, depar
         log.exception("offre %s : la rédaction de la lettre a échoué", offre_id)
         etat, champs = ECHEC, {"message": "La rédaction a échoué. La lettre en place reste."}
     with _VERROU:
-        if _a_nous(repertoire, jeton):
-            _ecrire_etat(repertoire, etat, **champs)
+        if not _a_nous(repertoire, jeton):
+            return
+        _ecrire_etat(repertoire, etat, **champs)
+    _prevenir(offre_id, offre, etat)
+
+
+# Ce que dit le téléphone, sans la raison d'un refus : l'écran du dossier la donne.
+_NOTIFICATIONS = {
+    PRETE: ("Ta lettre est prête", "Touche pour la relire."),
+    A_PART: ("Un brouillon de Claude t'attend", "Ta lettre avait changé : elle est restée en place."),
+}
+_NON_REDIGEE = ("Ta lettre n'a pas été rédigée", "La lettre en place reste. Touche pour voir pourquoi.")
+
+
+def _prevenir(offre_id: int, offre: Mapping[str, Any], etat: str) -> None:
+    """Dit au téléphone que la rédaction est finie, et y ouvre le dossier. Une notification perdue
+    ne perd rien : « À finir » garde le dossier."""
+    titre, suite = _NOTIFICATIONS.get(etat, _NON_REDIGEE)
+    poste = " · ".join(filter(None, (offre.get("titre"), offre.get("employeur"))))
+    try:
+        notifications.envoyer_push(titre, f"{poste}\n{suite}", url=f"/?dossier={offre_id}")
+    except Exception:
+        log.exception("offre %s : la notification de la lettre n'est pas partie", offre_id)
 
 
 def _a_nous(repertoire: Path, jeton: str) -> bool:
@@ -873,11 +858,20 @@ def _rediger_et_poser(offre_id: int, offre: Mapping[str, Any], repertoire: Path,
     r = rediger(offre, faits, langue, voix_du_kit(langue), confirmes=confirmes)
     if not r.ok:
         return REFUSEE, {"refus": r.refus, "message": (
-            "Le brouillon de Claude n'a pas passé les contrôles. La lettre en place reste.")}
+            "Claude a essayé deux fois, et son texte disait des choses que ton CV ne prouve pas, ou "
+            "ne tenait pas dans une lettre : celle en place reste.")}
     b = r.brouillon
+    # Relus ici : il a pu dire à qui il écrit depuis le départ. Son choix passe devant l'annonce.
+    choisi = db.lire_offre(offre_id) or offre
+    trouves = {"contact_nom": _de_l_annonce(b.contact, offre),
+               "adresse_entreprise": _de_l_annonce(b.adresse, offre)}
+    if any(choisi.get(c) for c in ("contact_nom", "contact_civilite")):
+        trouves["contact_nom"] = ""
+    if choisi.get("adresse_entreprise"):
+        trouves["adresse_entreprise"] = ""
     texte = composer(
         depart, [p.texte for p in b.paragraphes], _poste_lisible(b.poste, str(offre.get("titre") or "")),
-        _de_l_annonce(b.contact, offre), _de_l_annonce(b.adresse, offre))
+        trouves["contact_nom"], trouves["adresse_entreprise"], str(offre.get("employeur") or ""))
     details = {
         "paragraphes": [{**p.model_dump(), "chiffres": _chiffres_de_la_variante(p, confirmes)}
                         if p.variante else p.model_dump() for p in b.paragraphes],
@@ -885,11 +879,12 @@ def _rediger_et_poser(offre_id: int, offre: Mapping[str, Any], repertoire: Path,
         "de_l_annonce": r.de_l_annonce,
     }
     with _a_son_tour(reserver):
-        return _poser(offre_id, repertoire, depart, jeton, texte, details)
+        return _poser(offre_id, repertoire, depart, jeton, texte, details,
+                      {c: v for c, v in trouves.items() if v and v in texte})
 
 
 def _poser(offre_id: int, repertoire: Path, depart: str, jeton: str, texte: str,
-           details: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+           details: dict[str, Any], trouves: Mapping[str, str]) -> tuple[str, dict[str, Any]]:
     lettre_en_place = repertoire / lettre.NOM_LETTRE
     if not _a_nous(repertoire, jeton):
         return ECHEC, {}
@@ -908,6 +903,10 @@ def _poser(offre_id: int, repertoire: Path, depart: str, jeton: str, texte: str,
     # Sa provenance décrivait la lettre remplacée.
     (repertoire / lettre.NOM_META).unlink(missing_ok=True)
     lettre.historiser(repertoire, ETIQUETTE_BROUILLON)
+    if trouves:
+        # Le destinataire que l'annonce nomme est dans la lettre : l'écran le montre, et le corrige.
+        db.maj_champs(offre_id, **trouves)
+        dossier.ecrire_note_destinataire(repertoire, db.lire_offre(offre_id))
     pdf = dossier.regenerer_pdf(repertoire)
     db.journaliser(offre_id, "lettre_redigee", MODELE)
     return PRETE, {**details, "message": (
@@ -941,6 +940,29 @@ def avec_les_choix(repertoire: Path, etat: dict[str, Any]) -> dict[str, Any]:
                  "variante": p["variante"] if chiffree or tenue else ""}
         paragraphes.append(p)
     return {**etat, "paragraphes": paragraphes}
+
+
+def origines(repertoire: Path, blocs: list[str]) -> list[tuple[str, dict[str, Any] | None]]:
+    """Chaque paragraphe de la lettre, avec ce que Claude a dit de lui : le rang et les sources du
+    paragraphe du brouillon dont il a encore le texte exact, ou sa variante ; None pour les autres."""
+    etat = lire_etat(repertoire) or {}
+    connus: dict[str, dict[str, Any]] = {}
+    if etat.get("etat") == PRETE:
+        for rang, p in enumerate(avec_les_choix(repertoire, etat).get("paragraphes") or []):
+            for texte in (p["texte"], (etat["paragraphes"][rang].get("variante") or "")):
+                if texte:
+                    connus[_uni(texte)] = {"rang": rang, **p}
+    return [(bloc, connus.get(_uni(bloc))) for bloc in blocs]
+
+
+def dire_pris(repertoire: Path) -> None:
+    """Le brouillon qui attendait à côté est devenu la lettre : ses origines valent pour elle."""
+    with _VERROU:
+        etat = lire_etat(repertoire) or {}
+        if etat.get("etat") == A_PART:
+            champs = {c: v for c, v in etat.items() if c not in ("etat", "le", "message")}
+            _ecrire_etat(repertoire, PRETE, **champs, message=(
+                "Brouillon écrit par Claude à partir de ton CV. Relis-le avant de l'envoyer."))
 
 
 class ChiffreARevoir(RuntimeError):

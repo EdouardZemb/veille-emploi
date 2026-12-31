@@ -246,10 +246,20 @@ details.plus-tard > .liste{margin-top:6px}
 /* Ses écrans vivent dans la fenêtre, comme la fiche : un nom de pièce ou un avertissement sans
    espace s'y coupe, sans la faire défiler de côté. Le texte d'une annonce se colle en entier. */
 .etape{overflow-wrap:anywhere}
+.etape:focus{outline:none}
 .etape details.repli{border-block:1px solid var(--trait);margin-block:10px}
 .etape details.repli > summary{min-height:44px;padding-block:11px;cursor:pointer;color:var(--doux);font-weight:600}
 .lettre-lue{line-height:1.55;padding-bottom:10px}
 .lettre-lue p{margin:0 0 .9em}
+/* L'origine d'un paragraphe : discrète sous lui, et assez haute pour le doigt. */
+.lettre-lue .origine{margin:-.7em 0 .7em}
+.lettre-lue .origine > summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--doux);font-size:.82rem}
+.lettre-lue .origine > summary::before{content:"›";margin-right:6px}
+.lettre-lue .origine[open] > summary::before{transform:rotate(90deg)}
+.lettre-dossier{border-block:1px solid var(--trait);margin-block:14px;padding-block:6px 14px}
+.lettre-dossier .champ input{min-height:44px;font-size:1rem}
+.lettre-dossier form{border-bottom:1px solid var(--trait);margin-bottom:14px;padding-bottom:6px}
+.lettre-dossier form button,.lettre-dossier .actions button{min-height:44px}
 /* Comme dans le PDF : ce qui reste à compléter saute aux yeux. */
 .lettre-lue .acompleter{background:rgba(239,100,97,.16);color:var(--mauvais);font-weight:650;padding:0 3px;border-radius:3px}
 .etape textarea{min-height:150px;font-family:inherit}

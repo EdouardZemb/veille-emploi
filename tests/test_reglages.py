@@ -247,3 +247,21 @@ def test_letat_des_sources_reconnait_les_identifiants(monkeypatch):
     par_cle = {s["cle"]: s for s in reglages.etat_sources()}
     assert par_cle["france_travail"]["pret"] is True
     assert par_cle["france_travail"]["manque"] == ""
+
+
+def test_l_accord_pour_la_redaction_se_donne_une_fois_et_se_retire(client):
+    """Refusé par défaut (ADR-0007), et la page dit ce qui part avant qu'il le donne."""
+    from veille import redaction
+
+    lu = client.get("/api/reglages").json()["redaction"]
+    assert lu["accord"] == "" and lu["ce_qui_part"] == redaction.CE_QUI_PART
+    r = client.post("/api/reglages/redaction", json={"accord": True}).json()["redaction"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d", r["accord"])
+    # Redonné, il garde sa date.
+    db.ecrire_reglage("accord_redaction", "2026-01-02")
+    client.post("/api/reglages/redaction", json={"accord": True})
+    assert reglages.lire_accord_redaction() == "2026-01-02"
+    client.post("/api/reglages/redaction", json={"accord": False})
+    assert reglages.lire_accord_redaction() == ""
+    client.cookies.clear()
+    assert client.post("/api/reglages/redaction", json={"accord": True}).status_code == 401

@@ -501,7 +501,7 @@ def alertes_du_texte(repertoire: Path) -> list[str]:
     lue = L.lire(repertoire, ignorer_meta=True)
     retouchee = L.est_retouchee(repertoire)
     if not rendu.blocs_rendus(lue.texte, notes_comprises=retouchee):
-        return ["La lettre est vide : touche « Modifier la lettre » pour l'écrire."]
+        return ["La lettre est vide : touche « Modifier » pour l'écrire."]
     alertes = []
     affirmations = _affirmations_interdites(lue)
     if affirmations.etat == ECHEC:

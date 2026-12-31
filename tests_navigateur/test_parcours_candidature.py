@@ -1239,7 +1239,7 @@ _MEME = object()
 
 
 def _dossier(pieces: list[dict] = PIECES, archive: bool = True, lettre=_MEME,
-             en_rouge: bool = False, lisible: bool = False, incomplet: bool = False,
+             a_completer: int = 0, lisible: bool = False, incomplet: bool = False,
              langue: bool = False, choisie: str = "", **destinataire) -> dict:
     """Le `dossier` d'une étape `pret`, tel que `preparation.dossier_pret` le rend
     (`test_le_dossier_simule_a_les_cles_du_vrai`). `destinataire` est celui de la base ;
@@ -1251,8 +1251,8 @@ def _dossier(pieces: list[dict] = PIECES, archive: bool = True, lettre=_MEME,
     return {"nom": "dossier-invente", "pieces": list(pieces), "archive": archive,
             "destinataire": base,
             "destinataire_lettre": dict(base) if lettre is _MEME else lettre,
-            "destinataire_en_rouge": en_rouge, "lettre": lisible, "retouchee": False,
-            "incomplet": incomplet, "langue_a_choisir": langue, "langue_choisie": choisie,
+            "lettre": lisible, "retouchee": False,
+            "incomplet": incomplet, "a_completer": a_completer, "langue_a_choisir": langue, "langue_choisie": choisie,
             "avertissements": []}
 
 
@@ -1411,12 +1411,7 @@ def test_le_texte_colle_mene_au_dossier_pret_puis_a_l_envoi(telephone, parcours,
     zip_ = fenetre.get_by_role("link", name="Tout en un zip")
     expect(zip_).to_have_attribute("href", f"/api/offres/{offre_id}/dossier/archive")
     expect(zip_).to_have_attribute("download", "")
-    expect(fenetre).to_contain_text("Adressée à")
-    expect(fenetre).to_contain_text(DESTINATAIRE["contact_nom"])
-    expect(fenetre).to_contain_text(
-        f"Référence de l'annonce : {DESTINATAIRE['reference_annonce']}")
-    expect(fenetre.get_by_role("button", name="Modifier le destinataire")).to_be_visible()
-    # Sans `kit_provisoire`, pas de bloc du kit ; `test_dossier_pret_sans_destinataire…` l'a.
+    # Sans `kit_provisoire`, pas de bloc du kit ; `test_dossier_pret_se_touche…` l'a.
     expect(fenetre).not_to_contain_text("Ton kit de candidature n'est pas branché")
     expect(fenetre.get_by_role("link", name="Voir l'annonce ›")).to_have_attribute("href", ANNONCE)
 
@@ -1502,73 +1497,161 @@ def test_mince_propose_de_coller_le_texte_ou_de_generer(telephone, parcours, fic
     assert corps == [{}, {}, {"forcer": True}]
 
 
-def test_dossier_pret_suit_la_redaction_et_montre_d_ou_vient_chaque_paragraphe(
-        telephone, parcours, fiches):
-    """« Dossier prêt » suit la rédaction par Claude jusqu'au brouillon (ADR-0005), sans geste."""
-    acces = {"possible": True, "raison": "", "ce_qui_part": "Ce qui part, inventé."}
-    etats = [
-        {**acces, "etat": "en_cours"},
-        {**acces, "etat": "prete", "message": "Brouillon inventé prêt.",
-         "paragraphes": [{"texte": "J'écris des <b>tests</b> inventés.",
-                          "sources": [{"piece": "cv.fr.pdf", "extrait": "tests inventés du CV"}]}],
-         "avertissements": ["Neuf"], "destinataire_en_rouge": False,
-         "manques": ["Une exigence inventée"], "de_l_annonce": ["Outil inventé"]},
-    ]
+def _json(route, corps) -> None:
+    route.fulfill(status=200, content_type="application/json", body=json.dumps(corps, ensure_ascii=False))
+
+
+ACCES = {"possible": True, "raison": "", "ce_qui_part": "Ce qui part, inventé.", "accord": True}
+ORIGINE = {"rang": 0, "texte": "", "sources": [{"piece": "cv.fr.pdf", "extrait": "des <b>tests</b> du CV"}]}
+
+
+def _servir_la_lettre(page, offre_id: int, paragraphes) -> None:
+    """`/lettre/lecture` rend ces paragraphes : une liste, ou une fonction qui la rend."""
+    page.route(f"**/api/offres/{offre_id}/lettre/lecture", lambda route: _json(
+        route, {"paragraphes": paragraphes() if callable(paragraphes) else paragraphes}))
+
+
+def _montrer(page, adresse: str, offre_id: int, **champs) -> None:
+    _ouvrir(page, adresse)
+    page.evaluate("([id, r]) => afficherDossierPret(id, r)", [offre_id, _etape("pret", **champs)])
+
+
+def test_la_redaction_finie_refait_l_ecran_sans_geste(telephone, parcours, fiches, console_attendue):
+    """Le titre, les avertissements et la lettre changent d'eux-mêmes quand Claude a fini, même
+    après une coupure ; les avertissements de l'offre restent."""
+    console_attendue.append("503")
+    neuf = {**_dossier(lisible=True), "avertissements": ["Neuf"]}
+    etats = [{**ACCES, "etat": "en_cours"}, None,
+             {**ACCES, "etat": "prete", "message": "Brouillon inventé prêt.", "dossier": neuf,
+              "manques": ["Une exigence inventée"], "de_l_annonce": ["Outil inventé"]}]
     offre_id = fiches["mince"]
     _simuler_preparation(telephone, offre_id, [
-        _etape("pret", url=ANNONCE, genere=True, avertissements=["De l'offre", "3 passages à compléter"],
-               dossier={**_dossier(), "avertissements": ["3 passages à compléter"]})])
-    telephone.route(f"**/api/offres/{offre_id}/redaction", lambda route: route.fulfill(
-        status=200, content_type="application/json",
-        body=json.dumps(etats.pop(0) if len(etats) > 1 else etats[0], ensure_ascii=False)))
+        _etape("pret", url=ANNONCE, genere=True, avertissements=["De l'offre", "3 passages"],
+               dossier={**_dossier(lisible=True, a_completer=3), "avertissements": ["3 passages"]})])
+
+    def etat(route):
+        corps = etats.pop(0) if len(etats) > 1 else etats[0]
+        _json(route, corps) if corps else route.fulfill(status=503, body="")
+
+    telephone.route(f"**/api/offres/{offre_id}/redaction", etat)
+    _servir_la_lettre(telephone, offre_id, lambda: [
+        {"html": "<p>La lettre de Claude.</p>" if len(etats) == 1 else "<p>La lettre du modèle.</p>",
+         "origine": None}])
     _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
-    zone = telephone.locator("#zone-redaction")
+    fenetre, zone = telephone.locator("#fenetre"), telephone.locator("#zone-redaction")
     expect(zone).to_contain_text("Claude rédige ta lettre")
-    expect(zone).to_contain_text("Brouillon inventé prêt.")
-    # Les avertissements de l'ancienne lettre partent avec elle ; ceux de l'offre restent.
-    fenetre = telephone.locator("#fenetre")
-    expect(fenetre).to_contain_text("Neuf")
-    expect(fenetre).to_contain_text("De l'offre")
-    expect(fenetre).not_to_contain_text("3 passages à compléter")
-    expect(zone).to_contain_text("Une exigence inventée")
-    expect(zone).to_contain_text("Outil inventé")
-    zone.locator("summary").click()
-    # Le texte du modèle s'affiche tel quel, jamais en HTML.
-    expect(zone).to_contain_text("J'écris des <b>tests</b> inventés.")
-    expect(zone).to_contain_text("D'après cv.fr.pdf : « tests inventés du CV »")
-    expect(zone.get_by_role("button", name="Demander un autre brouillon")).to_be_visible()
+    expect(_titre(telephone)).to_have_text("Lettre à compléter (3)")
+    expect(fenetre.locator("#lettre-lue")).to_have_text("La lettre du modèle.")
+    expect(fenetre.locator("#destinataire-lettre")).to_be_disabled()
+    expect(fenetre.locator("#btn-rediger, #btn-completer").and_(fenetre.locator(":visible"))).to_have_count(0)
+
+    expect(_titre(telephone)).to_have_text("Dossier prêt", timeout=15000)
+    expect(fenetre.locator("#lettre-lue")).to_have_text("La lettre de Claude.")
+    expect(fenetre.locator("#destinataire-lettre")).to_be_enabled()
+    expect(fenetre.locator("#btn-rediger")).to_have_text("Réécrire")
+    for present in ("Neuf", "De l'offre", "Brouillon inventé prêt.", "Outil inventé"):
+        expect(fenetre).to_contain_text(present)
+    expect(fenetre).not_to_contain_text("3 passages")
 
 
-def test_une_variante_chiffree_se_prend_d_un_toucher(telephone, parcours, fiches):
-    """« Prendre avec mes chiffres » échange le paragraphe, et l'écran propose d'y revenir."""
-    paragraphe = {"texte": "J'automatise des vérifications.", "sources": [],
-                  "variante": "J'automatise 120 vérifications."}
+def test_l_origine_et_la_variante_sont_repliees_sous_leur_paragraphe(telephone, parcours, fiches):
     offre_id, choix = fiches["mince"], []
+
+    def lettre():
+        chiffree = bool(choix) and choix[-1]["chiffree"]
+        return [{"html": "<p>Madame, Monsieur,</p>", "origine": None},
+                {"html": f"<p>J'automatise {'120' if chiffree else 'des'} vérifications.</p>",
+                 "origine": {**ORIGINE, "variante": "J'automatise 120 vérifications.",
+                             "chiffree": chiffree, "a_revoir": chiffree}},
+                # Retouché, il ne s'échange plus : la variante ne se propose pas.
+                {"html": "<p>Autre.</p>", "origine": {**ORIGINE, "variante": "x", "chiffree": None}}]
+
+    def choisir(route):
+        choix.append(route.request.post_data_json)
+        _json(route, _etape("pret", url=ANNONCE, dossier=_dossier(lisible=True)))
+
+    telephone.route(f"**/api/offres/{offre_id}/redaction/variante", choisir)
+    _servir_la_lettre(telephone, offre_id, lettre)
+    _montrer(telephone, parcours["url"], offre_id, dossier=_dossier(lisible=True))
+    lue = telephone.locator("#lettre-lue")
+    origines = lue.locator("details.origine")
+    expect(origines).to_have_count(2)
+    expect(origines.first.locator("summary")).to_have_text("D'où ça vient, et une variante")
+    expect(origines.last.locator("summary")).to_have_text("D'où ça vient")
+    expect(origines.first.locator("p.menu")).to_be_hidden()
+    assert origines.first.locator("summary").bounding_box()["height"] >= DOIGT
+    origines.first.locator("summary").click()
+    # Le texte du modèle s'affiche tel quel, jamais en HTML.
+    expect(origines.first).to_contain_text("D'après cv.fr.pdf : « des <b>tests</b> du CV »")
+    origines.first.get_by_role("button", name="Prendre avec mes chiffres").click()
+    expect(lue).to_contain_text("J'automatise 120 vérifications.")
+    origines.first.locator("summary").click()
+    expect(origines.first).to_contain_text("Un chiffre de ce paragraphe n'est plus confirmé")
+    origines.first.get_by_role("button", name="Revenir sans chiffres").click()
+    expect(lue).to_contain_text("J'automatise des vérifications.")
+    assert choix == [{"paragraphe": 0, "chiffree": True}, {"paragraphe": 0, "chiffree": False}]
+
+
+@pytest.mark.parametrize("accord, retouchee, confirme", [
+    (True, False, None), (False, False, "Envoyer et rédiger"), (True, True, "Remplacer ma lettre")])
+def test_reecrire_ne_se_confirme_que_s_il_le_faut(
+        telephone, parcours, fiches, accord, retouchee, confirme):
+    """Sans accord donné, le geste dit ce qui part ; sur une lettre retouchée, ce qu'il remplace."""
+    offre_id, envois = fiches["mince"], []
 
     def repondre(route):
         if route.request.method == "POST":
-            choix.append(route.request.post_data_json)
-        corps = {"possible": True, "raison": "", "ce_qui_part": "", "etat": "prete",
-                 "message": "Brouillon inventé prêt.", "manques": [], "de_l_annonce": [],
-                 "paragraphes": [{**paragraphe, "chiffree": bool(choix) and choix[-1]["chiffree"],
-                                  "a_revoir": bool(choix) and choix[-1]["chiffree"]},
-                                 {**paragraphe, "chiffree": None}]}
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(corps, ensure_ascii=False))
+            envois.append(route.request.url)
+        _json(route, {**ACCES, "accord": accord, "etat": "en_cours" if envois else ""})
 
-    _simuler_preparation(telephone, offre_id, [
-        _etape("pret", url=ANNONCE, genere=True, dossier=_dossier())])
-    telephone.route(f"**/api/offres/{offre_id}/redaction**", repondre)
-    telephone.route(f"**/api/offres/{offre_id}/redaction/variante", repondre)
-    _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
+    telephone.route(f"**/api/offres/{offre_id}/redaction", repondre)
+    _servir_la_lettre(telephone, offre_id, [])
+    _montrer(telephone, parcours["url"], offre_id,
+             dossier={**_dossier(lisible=True), "retouchee": retouchee})
+    fenetre = telephone.locator("#fenetre")
+    fenetre.get_by_role("button", name="Rédiger avec Claude").click()
+    if confirme:
+        zone = fenetre.locator("#zone-reecrire")
+        expect(zone).to_contain_text("Tu as retouché cette lettre" if retouchee else ACCES["ce_qui_part"])
+        assert envois == []
+        zone.get_by_role("button", name=confirme).click()
+    expect(fenetre.locator("#zone-redaction")).to_contain_text("Claude rédige ta lettre")
+    assert len(envois) == 1
+    expect(fenetre.locator("#zone-reecrire")).to_be_empty()
+
+
+@pytest.mark.parametrize("etat, bouton", [("refusee", "Réessayer avec Claude"), ("a_part", "Réécrire")])
+def test_un_brouillon_qui_n_est_pas_la_lettre_le_dit(telephone, parcours, fiches, etat, bouton):
+    offre_id = fiches["mince"]
+    telephone.route(f"**/api/offres/{offre_id}/redaction", lambda route: _json(route, {
+        **ACCES, "etat": etat, "message": "Phrase inventée.", "refus": ["Raison inventée"],
+        "paragraphes": [{"texte": "Brouillon <i>inventé</i>.", "sources": []}]}))
+    _servir_la_lettre(telephone, offre_id, [{"html": "<p>La lettre en place.</p>", "origine": None}])
+    _montrer(telephone, parcours["url"], offre_id, dossier=_dossier(lisible=True))
     zone = telephone.locator("#zone-redaction")
-    zone.locator("summary", has_text="2 avec une variante chiffrée").click()
-    expect(zone).to_contain_text("il ne s'échange plus ici")
-    zone.get_by_role("button", name="Prendre avec mes chiffres").click()
-    expect(zone).to_contain_text("Un chiffre de ce paragraphe n'est plus confirmé")
-    # Le détail reste ouvert : le bouton du retour est là, sous le doigt.
-    zone.get_by_role("button", name="Revenir sans chiffres").click()
-    expect(zone.get_by_role("button", name="Prendre avec mes chiffres")).to_be_visible()
-    assert choix == [{"paragraphe": 0, "chiffree": True}, {"paragraphe": 0, "chiffree": False}]
+    expect(zone).to_contain_text("Phrase inventée.")
+    detail = zone.locator("details li, details p").first
+    expect(detail).to_be_hidden()
+    zone.locator("summary").first.click()
+    expect(detail).to_have_text("Raison inventée" if etat == "refusee" else "Brouillon <i>inventé</i>.")
+    expect(zone.get_by_role("button", name="Prendre le brouillon de Claude")).to_have_count(
+        int(etat == "a_part"))
+    expect(telephone.locator("#btn-rediger")).to_have_text(bouton)
+    expect(telephone.locator("#lettre-lue")).to_have_text("La lettre en place.")
+
+
+def test_la_notification_ouvre_le_dossier_sans_rien_preparer_d_autre(telephone, parcours, fiches):
+    """`/?dossier=<id>` : l'écran du dossier s'il existe, la fiche sinon ; jamais une génération."""
+    offre_id, sans = fiches["vers_pret"], fiches["texte_vide"]
+    corps = _simuler_preparation(telephone, offre_id, [_etape("pret", dossier=_dossier())])
+    _ouvrir(telephone, parcours["url"], f"/?dossier={offre_id}")
+    expect(_titre(telephone)).to_have_text("Dossier prêt")
+    assert corps == [{}]
+    demandes = _simuler_preparation(telephone, sans, [])
+    _ouvrir(telephone, parcours["url"], f"/?dossier={sans}")
+    expect(_fiche(telephone, sans)).to_be_visible()
+    telephone.wait_for_timeout(300)
+    assert demandes == []
 
 
 def test_un_echec_propose_de_reessayer(telephone, parcours, fiches):
@@ -1644,62 +1727,40 @@ def test_l_alerte_eliminatoire_se_voit(telephone, parcours, fiches):
     assert texte.lstrip().startswith(ALERTE), texte[:200]
 
 
-def test_ajouter_un_destinataire_enregistre_puis_regenere(telephone, parcours, fiches):
-    """Le seul nom changé : la formule d'appel, l'adresse et la référence restent (point
-    d'attention 2). Le destinataire s'enregistre, puis la lettre se régénère : `/preparer` ne
-    part qu'une fois l'enregistrement fini, jamais à son départ."""
-    from veille import db
+def test_le_destinataire_se_saisit_en_tete_de_la_lettre(telephone, parcours, fiches):
+    """Le nom part seul, sans régénérer ; pas touché, il ne se relit pas : le détail de l'offre a pu
+    en dire plus que cette ligne. L'écran garde sa place."""
+    offre_id, envois = fiches["destinataire"], []
+    dossier = _dossier(lisible=True, contact_civilite="Madame Durand", contact_nom="Marie Durand")
 
-    offre_id = fiches["destinataire"]
-    nom = "Camille Inventée"
-    corps = _simuler_preparation(telephone, offre_id, [
-        _etape("pret", url=ANNONCE, dossier=_dossier(**DESTINATAIRE)),
-        _etape("pret", url=ANNONCE, genere=True,
-               dossier=_dossier(**{**DESTINATAIRE, "contact_nom": nom})),
-    ])
-    chemins = {f"/api/offres/{offre_id}", f"/api/offres/{offre_id}/preparer"}
-    envois: list = []
-    telephone.on("request", lambda r: envois.append((urlsplit(r.url).path, r.post_data_json))
-                 if r.method == "POST" and urlsplit(r.url).path in chemins else None)
-    # L'enregistrement est retenu ; la lecture de la fiche passe.
-    retenus: list = []
-    telephone.route(f"**/api/offres/{offre_id}", lambda route: retenus.append(route)
-                    if route.request.method == "POST" else route.continue_())
-    _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
-    fenetre = telephone.locator("#fenetre")
-    expect(_titre(telephone)).to_have_text("Dossier prêt")
-    fenetre.get_by_role("button", name="Modifier le destinataire").click()
-    expect(fenetre.locator("#d-contact")).to_have_value(DESTINATAIRE["contact_nom"])
-    # Régénérer remplace la lettre, même affinée : le bloc le dit (mineure 2 de la revue finale).
-    expect(fenetre.locator("#zone-destinataire")).to_contain_text(
-        "Régénérer remplace la lettre, même affinée : l'ancienne reste dans l'historique du "
-        "dossier.")
-    fenetre.locator("#d-contact").fill(nom)
-    bouton = fenetre.get_by_role("button", name="Enregistrer et régénérer")
-    bouton.click()
-    expect(bouton).to_be_disabled()
-    for _ in range(100):
-        if retenus:
+    def adresser(route):
+        envois.append(route.request.post_data_json)
+        _json(route, _etape("pret", url=ANNONCE, dossier=_dossier(
+            lisible=True, contact_civilite="Monsieur", contact_nom="Petit")))
+
+    telephone.route(f"**/api/offres/{offre_id}/destinataire", adresser)
+    _servir_la_lettre(telephone, offre_id, [{"html": "<p>Ligne</p>" * 30, "origine": None}])
+    _montrer(telephone, parcours["url"], offre_id, url=ANNONCE, dossier=dossier)
+    fenetre, champ = telephone.locator("#fenetre"), telephone.locator("#destinataire-lettre")
+    expect(champ).to_have_value("Madame Marie Durand")
+    bouton = fenetre.get_by_role("button", name="Mettre dans la lettre")
+    # Tout est chargé d'abord ; et un clic sans défilement : Playwright amènerait le bouton à l'écran.
+    expect(telephone.locator("#lettre-lue p")).to_have_count(30)
+    expect(telephone.locator("#zone-redaction[data-etat]")).to_be_attached()
+    fenetre.evaluate("f => { f.scrollTop = 120; }")
+    bouton.evaluate("b => b.click()")
+    expect(champ).to_have_value("Monsieur Petit")
+    expect(telephone.locator("#zone-redaction[data-etat]")).to_be_attached()
+    expect(telephone.locator("#lettre-lue p")).to_have_count(30)
+    assert abs(fenetre.evaluate("f => f.scrollTop") - 120) < 10
+    champ.fill("Mme Rose")
+    champ.press("Enter")
+    expect(champ).to_have_value("Monsieur Petit")
+    for _ in range(40):
+        if len(envois) == 2:
             break
         telephone.wait_for_timeout(50)
-    assert len(retenus) == 1
-    # Tant que l'enregistrement n'a pas répondu, rien ne régénère.
-    telephone.wait_for_timeout(500)
-    expect(bouton).to_have_text("Enregistrer et régénérer")
-    assert corps == [{}]
-
-    retenus[0].continue_()
-    expect(fenetre).to_contain_text(nom)
-    expect(fenetre.get_by_role("button", name="Modifier le destinataire")).to_be_visible()
-
-    assert envois == [
-        (f"/api/offres/{offre_id}/preparer", {}),
-        (f"/api/offres/{offre_id}", {**DESTINATAIRE, "contact_nom": nom}),
-        (f"/api/offres/{offre_id}/preparer", {"regenerer": True}),
-    ]
-    assert corps == [{}, {"regenerer": True}]
-    offre = db.lire_offre(offre_id)
-    assert {cle: offre[cle] for cle in DESTINATAIRE} == {**DESTINATAIRE, "contact_nom": nom}
+    assert envois == [{"nom": None}, {"nom": "Mme Rose"}]
 
 
 def test_sans_paquet_dossier_pret_propose_de_regenerer(telephone, parcours, fiches):
@@ -1736,6 +1797,9 @@ def test_dossier_pret_propose_toujours_de_regenerer(telephone, parcours, fiches)
     fenetre = telephone.locator("#fenetre")
     expect(_titre(telephone)).to_have_text("Dossier prêt")
     expect(fenetre.get_by_role("link", name="Tout en un zip")).to_be_visible()
+    # Il est rangé : l'écran n'a qu'une action principale.
+    expect(fenetre.get_by_role("button", name="Régénérer le dossier")).to_be_hidden()
+    fenetre.locator("#autres-actions summary").click()
     fenetre.get_by_role("button", name="Régénérer le dossier").click()
     expect(fenetre).to_contain_text("l'ancienne reste dans l'historique du dossier")
     assert corps == [{}]
@@ -1744,43 +1808,39 @@ def test_dossier_pret_propose_toujours_de_regenerer(telephone, parcours, fiches)
     _tient_dans_l_ecran(telephone)
     fenetre.get_by_role("button", name="Régénérer maintenant").click()
     # L'écran regénéré : le bouton est revenu, la confirmation est partie.
-    expect(fenetre.get_by_role("button", name="Régénérer le dossier")).to_be_visible()
     expect(fenetre.get_by_role("button", name="Régénérer maintenant")).to_have_count(0)
+    fenetre.locator("#autres-actions summary").click()
+    expect(fenetre.get_by_role("button", name="Régénérer le dossier")).to_be_visible()
     assert corps == [{}, {"regenerer": True}]
 
 
-def _simuler_affinement(page, possible: bool) -> None:
-    page.route("**/api/affinement", lambda route: route.fulfill(
-        status=200, content_type="application/json", body=json.dumps(
-            {"possible": possible, "raison": "Raison inventée", "remede": "", "ce_qui_part": ""})))
-
-
-def test_sans_acces_a_claude_dossier_pret_ne_le_dit_qu_une_fois(telephone, parcours, fiches):
-    """La rédaction donne la raison ; « Affiner la lettre », qui en donnerait une autre, s'efface."""
+def test_sans_acces_a_claude_dossier_pret_le_dit_et_garde_la_lettre(telephone, parcours, fiches):
     offre_id = fiches["affiner"]
-    _simuler_affinement(telephone, False)
-    telephone.route(f"**/api/offres/{offre_id}/redaction", lambda route: route.fulfill(
-        status=200, content_type="application/json", body=json.dumps(
-            {"possible": False, "raison": "Il manque la clé inventée.", "ce_qui_part": "", "etat": ""})))
-    _simuler_preparation(telephone, offre_id, [_etape("pret", url=ANNONCE, dossier=_dossier())])
-    with telephone.expect_response("**/api/affinement"):
-        _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
+    telephone.route(f"**/api/offres/{offre_id}/redaction", lambda route: _json(
+        route, {**ACCES, "possible": False, "raison": "Il manque la clé inventée.", "etat": ""}))
+    _servir_la_lettre(telephone, offre_id, [{"html": "<p>La lettre en place.</p>", "origine": None}])
+    _montrer(telephone, parcours["url"], offre_id, dossier=_dossier(lisible=True))
     expect(telephone.locator("#zone-redaction")).to_have_text("Il manque la clé inventée.")
-    expect(telephone.get_by_role("button", name="Affiner la lettre")).to_have_count(0)
+    expect(telephone.locator("#btn-rediger")).to_be_hidden()
+    expect(telephone.locator("#btn-modifier-lettre")).to_have_text("Modifier")
 
 
-def test_affiner_la_lettre_ne_regenere_pas(telephone, parcours, fiches):
-    """« Affiner la lettre » montre l'affinement, sans rien régénérer (point reporté 4)."""
-    _simuler_affinement(telephone, True)
-    offre_id = fiches["affiner"]
-    corps = _simuler_preparation(telephone, offre_id, [
-        _etape("pret", url=ANNONCE, dossier=_dossier())])
-    _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
-    fenetre = telephone.locator("#fenetre")
-    expect(_titre(telephone)).to_have_text("Dossier prêt")
-    fenetre.get_by_role("button", name="Affiner la lettre").click()
-    expect(fenetre.get_by_role("button", name="Proposer une version affinée")).to_be_visible()
-    assert corps == [{}]
+@pytest.mark.parametrize("incomplet, a_completer, titre", [
+    (False, 0, "Dossier prêt"), (False, 2, "Lettre à compléter (2)"), (True, 2, "Dossier incomplet")])
+def test_une_seule_action_principale_et_un_titre_qui_dit_vrai(
+        telephone, parcours, fiches, incomplet, a_completer, titre):
+    _servir_la_lettre(telephone, fiches["doigt"], [])
+    _montrer(telephone, parcours["url"], fiches["doigt"], dossier=_dossier(
+        lisible=True, incomplet=incomplet, a_completer=a_completer))
+    expect(_titre(telephone)).to_have_text(titre)
+    principales = telephone.locator("#fenetre .etape button:not(.discret)")
+    expect(principales).to_have_text(
+        [f"Compléter la lettre ({a_completer})" if a_completer else "Je l'ai envoyée"])
+    # « À finir » et « Candidatures » disent la même chose.
+    offre = {"id": 1, "titre": "x", "raison": "a_completer", "dossier": True,
+             "dossier_incomplet": incomplet, "lettre_a_completer": a_completer}
+    assert telephone.evaluate("o => raisonLisible(o)", offre) == titre
+    assert titre.lower() in telephone.evaluate("o => ligneCandidature(o, 'je_postule')", offre)
 
 
 def test_la_fiche_je_postule_avec_dossier_mene_au_dossier_pret(telephone, parcours, fiches):
@@ -1806,19 +1866,21 @@ def test_la_fiche_je_postule_avec_dossier_mene_au_dossier_pret(telephone, parcou
 def test_dossier_pret_se_touche_du_doigt_et_tient_dans_l_ecran(telephone, parcours, fiches):
     """Une pièce au nom de 80 caractères sans espace, nommée aussi par un avertissement, et le
     kit provisoire : chaque lien et bouton fait 44 px, et rien ne défile de côté (ADR-0003,
-    § 7). Une mesure avant d'ouvrir le destinataire et l'affinement, dont les boutons
-    s'effacent ensuite, puis une autre, les deux blocs ouverts."""
-    _simuler_affinement(telephone, True)
+    § 7), la lettre à compléter et « Autres actions » ouvertes comprises."""
     offre_id = fiches["doigt"]
     nom = ("Piecejointeinventeeautreslongue" * 3)[:80]
     assert len(nom) == 80 and " " not in nom
     _simuler_preparation(telephone, offre_id, [_etape(
         "pret", url=ANNONCE, genere=True, kit_provisoire=True,
         avertissements=[f"Avertissement inventé : {nom} part sous un autre nom."],
-        dossier=_dossier(pieces=[{"nom": nom, "fichier": nom}, PIECES[0]], **DESTINATAIRE))])
+        dossier=_dossier(pieces=[{"nom": nom, "fichier": nom}, PIECES[0]], lisible=True,
+                         a_completer=1, **DESTINATAIRE))])
+    telephone.route(f"**/api/offres/{offre_id}/redaction", lambda route: _json(route, {**ACCES, "etat": ""}))
+    _servir_la_lettre(telephone, offre_id, [{"html": f"<p>{nom}</p>", "origine": {
+        **ORIGINE, "variante": nom, "chiffree": False}}])
     _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
     fenetre = telephone.locator("#fenetre")
-    expect(_titre(telephone)).to_have_text("Dossier prêt")
+    expect(_titre(telephone)).to_have_text("Lettre à compléter (1)")
     expect(fenetre).to_contain_text("Ton kit de candidature n'est pas branché")
     # Le bloc est seul à dire le kit provisoire : il reprend le remède (décision 16).
     for remede in ("VEILLE_KIT", "/donnees/kit", "gabarits/"):
@@ -1834,13 +1896,13 @@ def test_dossier_pret_se_touche_du_doigt_et_tient_dans_l_ecran(telephone, parcou
             assert hauteur >= DOIGT, (texte, hauteur)
         _tient_dans_l_ecran(telephone)
 
-    expect(fenetre.get_by_role("button", name="Affiner la lettre")).to_be_visible()
-    mesurer(("Modifier le destinataire", "Affiner la lettre", "Régénérer le dossier"))
-    fenetre.get_by_role("button", name="Modifier le destinataire").click()
-    expect(fenetre.get_by_role("button", name="Enregistrer et régénérer")).to_be_visible()
-    fenetre.get_by_role("button", name="Affiner la lettre").click()
-    expect(fenetre.get_by_role("button", name="Proposer une version affinée")).to_be_visible()
-    mesurer(("Enregistrer et régénérer",))
+    expect(fenetre.get_by_role("button", name="Rédiger avec Claude")).to_be_visible()
+    for repli in fenetre.locator("summary").all():
+        assert repli.bounding_box()["height"] >= DOIGT
+        repli.click()
+    mesurer(("Compléter la lettre (1)", "Mettre dans la lettre", "Modifier", "Rédiger avec Claude",
+             "Prendre avec mes chiffres", "Régénérer le dossier"))
+    assert fenetre.locator("#destinataire-lettre").bounding_box()["height"] >= DOIGT
 
 
 def test_les_ecrans_de_la_preparation_se_touchent_du_doigt(telephone, parcours, fiches):
@@ -1870,101 +1932,6 @@ def test_les_ecrans_de_la_preparation_se_touchent_du_doigt(telephone, parcours, 
         _tient_dans_l_ecran(telephone)
 
 
-def test_dossier_pret_sans_destinataire_le_dit_et_montre_la_reference(telephone, parcours, fiches):
-    """Sans destinataire : la phrase qui le dit, « Ajouter un destinataire », et la référence de
-    l'annonce, montrée quand même (arbitrage du tour de correction 1). Avec la note, la phrase
-    parle de la lettre ; sans elle (un dossier d'avant le lot 2), de ce qui est enregistré. Avec
-    le kit provisoire, son bloc ; sans adresse, pas de « Voir l'annonce › »."""
-    reference = DESTINATAIRE["reference_annonce"]
-    phrases = {
-        "rouge": "La lettre n'a pas de destinataire : elle le laisse en rouge dans le PDF, à "
-                 "compléter.",
-        "note": "La lettre ne nomme aucun destinataire.",
-        "sans_note": "Aucun destinataire n'est enregistré.",
-    }
-    _ouvrir(telephone, parcours["url"])
-    fenetre = telephone.locator("#fenetre")
-    for cas, lettre in (("rouge", _MEME), ("note", _MEME), ("sans_note", None)):
-        etape = _etape("pret", kit_provisoire=True, dossier=_dossier(
-            lettre=lettre, en_rouge=cas == "rouge", reference_annonce=reference))
-        telephone.evaluate("([id, r]) => afficherDossierPret(id, r)", [fiches["doigt"], etape])
-        expect(_titre(telephone)).to_have_text("Dossier prêt")
-        expect(fenetre).to_contain_text(phrases[cas])
-        # Sans note, la lettre peut porter un destinataire d'avant : rien n'en est affirmé.
-        for autre in set(phrases) - {cas}:
-            expect(fenetre).not_to_contain_text(phrases[autre])
-        expect(fenetre).not_to_contain_text("Adressée à")
-        expect(fenetre).not_to_contain_text("Destinataire enregistré")
-        expect(fenetre).to_contain_text(f"Référence de l'annonce : {reference}")
-        expect(fenetre.get_by_role("button", name="Ajouter un destinataire")).to_be_visible()
-        expect(fenetre.locator("button", has_text="Modifier le destinataire")).to_have_count(0)
-        expect(fenetre).to_contain_text("Ton kit de candidature n'est pas branché")
-        expect(fenetre.locator("a.lien-annonce")).to_have_count(0)
-
-
-def test_dossier_pret_sans_note_ne_dit_que_le_destinataire_enregistre(telephone, parcours, fiches):
-    """Un dossier d'avant le lot 2 n'a pas de note : rien ne dit ce que porte sa lettre, et
-    l'écran dit « Destinataire enregistré », jamais « Adressée à »."""
-    etape = _etape("pret", url=ANNONCE, dossier=_dossier(lettre=None, **DESTINATAIRE))
-    _ouvrir(telephone, parcours["url"])
-    telephone.evaluate("([id, r]) => afficherDossierPret(id, r)", [fiches["doigt"], etape])
-    fenetre = telephone.locator("#fenetre")
-    expect(_titre(telephone)).to_have_text("Dossier prêt")
-    expect(fenetre).to_contain_text(f"Destinataire enregistré : {DESTINATAIRE['contact_nom']}")
-    expect(fenetre).not_to_contain_text("Adressée à")
-    expect(fenetre).to_contain_text(
-        f"Référence de l'annonce : {DESTINATAIRE['reference_annonce']}")
-    expect(fenetre.get_by_role("button", name="Modifier le destinataire")).to_be_visible()
-
-
-def test_dossier_pret_montre_le_destinataire_de_la_lettre_et_dit_l_ecart(
-        telephone, parcours, fiches):
-    """La vue détaillée a enregistré un autre destinataire, sans régénérer : l'écran montre
-    celui que porte la lettre, d'après sa note, et l'avertissement de `dossier_pret` dit
-    l'écart et le geste qui le corrige. « Modifier le destinataire » préremplit celui de la
-    base, qu'« Enregistrer et régénérer » mettra dans la lettre."""
-    from veille.preparation import ECART_DESTINATAIRE
-
-    nom = "Camille Inventée"
-    reference = "REF-INVENTEE-2"
-    etape = _etape(
-        "pret", url=ANNONCE, avertissements=[ECART_DESTINATAIRE],
-        dossier=_dossier(lettre=DESTINATAIRE,
-                         **{**DESTINATAIRE, "contact_nom": nom, "reference_annonce": reference}))
-    _ouvrir(telephone, parcours["url"])
-    telephone.evaluate("([id, r]) => afficherDossierPret(id, r)", [fiches["doigt"], etape])
-    fenetre = telephone.locator("#fenetre")
-    expect(_titre(telephone)).to_have_text("Dossier prêt")
-    expect(fenetre.locator(".avert").first).to_have_text(ECART_DESTINATAIRE)
-    expect(fenetre).to_contain_text(f"Adressée à {DESTINATAIRE['contact_nom']}")
-    expect(fenetre).to_contain_text(
-        f"Référence de l'annonce : {DESTINATAIRE['reference_annonce']}")
-    expect(fenetre).not_to_contain_text(nom)
-    expect(fenetre).not_to_contain_text(reference)
-    fenetre.get_by_role("button", name="Modifier le destinataire").click()
-    expect(fenetre.locator("#d-contact")).to_have_value(nom)
-    expect(fenetre.locator("#d-reference")).to_have_value(reference)
-    expect(fenetre.get_by_role("button", name="Enregistrer et régénérer")).to_be_visible()
-
-
-def test_un_ecart_sur_la_seule_reference_propose_de_modifier(telephone, parcours, fiches):
-    """Ni la lettre ni la base n'ont de nom : l'écart ne porte que sur la référence, et le bouton
-    est celui que nomme l'avertissement, « Modifier le destinataire »."""
-    from veille.preparation import ECART_DESTINATAIRE
-
-    etape = _etape(
-        "pret", url=ANNONCE, avertissements=[ECART_DESTINATAIRE],
-        dossier=_dossier(lettre={**_dossier()["destinataire"], "reference_annonce": "REF-A"},
-                         reference_annonce="REF-B"))
-    _ouvrir(telephone, parcours["url"])
-    telephone.evaluate("([id, r]) => afficherDossierPret(id, r)", [fiches["doigt"], etape])
-    fenetre = telephone.locator("#fenetre")
-    expect(fenetre).to_contain_text("La lettre ne nomme aucun destinataire")
-    expect(fenetre).to_contain_text("Référence de l'annonce : REF-A")
-    expect(fenetre.get_by_role("button", name="Modifier le destinataire")).to_be_visible()
-    expect(fenetre.locator("button", has_text="Ajouter un destinataire")).to_have_count(0)
-
-
 def test_une_preparation_en_cours_rend_le_bouton(telephone, parcours, fiches, console_attendue):
     """Un 409 `preparation_en_cours` : la phrase d'`ERREURS_API`, puis le bouton rendu actif sous
     son libellé, et qui le garde (le minuteur est arrêté) : un bouton figé sur « Préparation… »
@@ -1990,28 +1957,26 @@ def test_une_preparation_en_cours_rend_le_bouton(telephone, parcours, fiches, co
 
 
 def test_un_ecran_regenere_s_ouvre_en_haut(telephone, parcours, fiches):
-    """« Enregistrer et régénérer », touché au bas d'un écran allongé par le destinataire :
+    """« Régénérer maintenant », touché au bas d'un écran allongé par ses pièces :
     l'écran régénéré s'ouvre en haut, sur ses avertissements (décision 6 : seul le passage qui
     génère les porte), pas défilé vers le bas."""
     offre_id = fiches["defiler"]
     pieces = [{"nom": f"Piece-inventee-{n}.pdf", "fichier": f"piece-{n}.pdf"} for n in range(12)]
-    nom = "Camille Inventée"
     _simuler_preparation(telephone, offre_id, [
         _etape("pret", url=ANNONCE, dossier=_dossier(pieces=pieces, **DESTINATAIRE)),
         _etape("pret", url=ANNONCE, genere=True, avertissements=[ALERTE],
-               dossier=_dossier(pieces=pieces, **{**DESTINATAIRE, "contact_nom": nom})),
+               dossier=_dossier(pieces=pieces, **DESTINATAIRE)),
     ])
     _preparer_depuis_la_fiche(telephone, parcours["url"], offre_id)
     fenetre = telephone.locator("#fenetre")
     expect(_titre(telephone)).to_have_text("Dossier prêt")
-    fenetre.get_by_role("button", name="Modifier le destinataire").click()
-    expect(fenetre.get_by_role("button", name="Enregistrer et régénérer")).to_be_visible()
+    fenetre.locator("#autres-actions summary").click()
+    fenetre.get_by_role("button", name="Régénérer le dossier").click()
     # C'est la fenêtre qui défile, pas la page.
     assert fenetre.evaluate("f => f.scrollHeight > f.clientHeight")
     fenetre.evaluate("f => { f.scrollTop = f.scrollHeight; }")
     assert fenetre.evaluate("f => f.scrollTop") > 0
-    fenetre.get_by_role("button", name="Enregistrer et régénérer").click()
-    expect(fenetre).to_contain_text(nom)
+    fenetre.get_by_role("button", name="Régénérer maintenant").click()
     expect(fenetre).to_contain_text(ALERTE)
     # L'écran régénéré défile encore : sans retour en haut, il resterait défilé.
     assert fenetre.evaluate("f => f.scrollHeight > f.clientHeight")
@@ -2080,32 +2045,22 @@ def test_un_passage_de_la_relance_se_touche_puis_se_remplace(telephone, parcours
     expect(passages).to_have_count(0)
 
 
-def test_la_lettre_se_lit_sur_dossier_pret(telephone, parcours, fiches):
-    """Le volet se charge à l'ouverture, et se relit à chaque fois : un affinement a pu changer la
-    lettre. Sans lettre, pas de volet."""
+def test_la_lettre_se_lit_sans_rien_deplier(telephone, parcours, fiches):
+    """Le texte est là dès l'ouverture, une seule fois. Sans lettre, ni lecture ni destinataire."""
     offre_id = fiches["doigt"]
-    versions = ["<p>Première version.</p>",
-                '<p>Seconde version, <span class="acompleter">[trou]</span>.</p>']
-    telephone.route(f"**/api/offres/{offre_id}/lettre/lecture", lambda route: route.fulfill(
-        status=200, content_type="application/json",
-        body=json.dumps({"html": versions.pop(0)}, ensure_ascii=False)))
-    _ouvrir(telephone, parcours["url"])
-    montrer = "([id, r]) => afficherDossierPret(id, r)"
-    telephone.evaluate(montrer, [offre_id, _etape("pret", dossier=_dossier())])
-    volet = telephone.locator("#volet-lettre")
-    expect(volet).to_have_count(0)
-
-    telephone.evaluate(montrer, [offre_id, _etape("pret", dossier=_dossier(lisible=True))])
-    resume = volet.locator("summary")
-    expect(resume).to_have_text("Lire la lettre")
-    assert resume.bounding_box()["height"] >= 44
-    assert len(versions) == 2, "rien ne se charge avant l'ouverture"
-    resume.click()
-    expect(volet.locator(".lettre-lue")).to_have_text("Première version.")
-    resume.click()
-    resume.click()
-    expect(volet.locator(".lettre-lue")).to_have_text("Seconde version, [trou].")
-    expect(volet.locator(".acompleter")).to_have_count(1)
+    _servir_la_lettre(telephone, offre_id, [
+        {"html": '<p>Une phrase, <span class="acompleter">[trou]</span>.</p>', "origine": None}])
+    _montrer(telephone, parcours["url"], offre_id, dossier=_dossier())
+    expect(telephone.locator("#lettre-lue, #destinataire-lettre")).to_have_count(0)
+    _montrer(telephone, parcours["url"], offre_id, dossier=_dossier(lisible=True))
+    expect(telephone.locator("#lettre-lue")).to_have_text("Une phrase, [trou].")
+    expect(telephone.locator("#lettre-lue .acompleter")).to_be_visible()
+    # Ouverte par « Je postule », la fenêtre n'ouvre pas le clavier sur le champ du destinataire.
+    _fermer(telephone)
+    telephone.evaluate("([id, r]) => afficherDossierPret(id, r)",
+                       [offre_id, _etape("pret", dossier=_dossier(lisible=True))])
+    assert telephone.evaluate("document.activeElement.className") == "etape"
+    expect(telephone.get_by_role("button", name="Affiner la lettre")).to_have_count(0)
     _tient_dans_l_ecran(telephone)
 
 

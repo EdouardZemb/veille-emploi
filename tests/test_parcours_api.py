@@ -541,6 +541,8 @@ def test_la_liste_compte_au_dessus_du_seuil_au_dela_de_sa_limite(connecte):
 
 @pytest.mark.parametrize("demande, suite", [
     ("?offre=12", "?offre=12"),
+    ("?dossier=12", "?dossier=12"),
+    ("?dossier=//ailleurs.invalid", ""),
     ("", ""),
     ("?offre=", ""),
     ("?offre=0", ""),

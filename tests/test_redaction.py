@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from tests.aide_session import connecter
 from tests.test_preparation_api import _offre, _preparer
-from veille import chiffres, db, dossier, lettre, preparation, redaction
+from veille import chiffres, db, dossier, lettre, preparation, redaction, reglages
 from veille.app import app
 from veille.redaction import Brouillon, Ecoute, Paragraphe, Piece, Relecture, Reproche, Source, Tournure
 
@@ -428,7 +428,7 @@ def test_une_lettre_modifiee_entre_temps_n_est_pas_remplacee(client, pret, monke
     assert "J'automatise des tests avec Appium." in _texte(base)
 
 
-def test_un_dossier_regenere_entre_temps_ne_recoit_rien(client, pret, monkeypatch):
+def test_un_dossier_regenere_entre_temps_ne_recoit_rien(client, pret, pushs, monkeypatch):
     offre_id, base = pret
 
     class Regenere(_Modele):
@@ -438,7 +438,7 @@ def test_un_dossier_regenere_entre_temps_ne_recoit_rien(client, pret, monkeypatc
 
     monkeypatch.setattr(redaction, "appeler", Regenere(_brouillon(), Relecture(reproches=[])))
     client.post(f"/api/offres/{offre_id}/redaction")
-    assert _texte(base) == LETTRE and redaction.lire_etat(base) is None
+    assert _texte(base) == LETTRE and redaction.lire_etat(base) is None and pushs == []
 
 
 def test_le_brouillon_attend_que_le_dossier_se_libere(client, pret, monkeypatch):
@@ -498,7 +498,9 @@ def test_un_appel_en_echec_se_dit(client, pret, monkeypatch):
 def test_sans_cle_rien_ne_part_et_l_ecran_le_dit(client, pret, monkeypatch):
     offre_id, base = pret
     monkeypatch.delenv(redaction.VARIABLE_CLE)
-    assert "ANTHROPIC_API_KEY" in client.post(f"/api/offres/{offre_id}/redaction").json()["message"]
+    dit = client.post(f"/api/offres/{offre_id}/redaction").json()["message"]
+    # Lu au téléphone : la variable à poser est dans la documentation.
+    assert "clé d'accès" in dit and redaction.VARIABLE_CLE not in dit
     r = client.get(f"/api/offres/{offre_id}/redaction").json()
     assert r["possible"] is False and r["etat"] == "" and not (base / lettre.NOM_REDACTION).exists()
 
@@ -533,10 +535,29 @@ def test_une_redaction_interrompue_se_relance(client, pret, monkeypatch):
 def test_preparer_lance_la_redaction_au_seul_passage_qui_genere(client, monkeypatch):
     lances = []
     monkeypatch.setattr(redaction, "lancer", lambda offre_id, _: lances.append(offre_id))
+    reglages.ecrire_accord_redaction(True)
     offre_id = _offre()
     for _ in range(2):
         assert _preparer(client, offre_id, forcer=True).json()["etape"] == "pret"
     assert lances == [offre_id]
+
+
+def test_sans_accord_rien_ne_part_seul_et_le_geste_marche(client, pret, monkeypatch):
+    """L'accord est refusé par défaut, et se retire (ADR-0007)."""
+    for geste in (lambda: None, lambda: reglages.ecrire_accord_redaction(True),
+                  lambda: reglages.ecrire_accord_redaction(False)):
+        geste()
+        redaction.appeler.demandes.clear()
+        autre = _offre()
+        _preparer(client, autre, forcer=True)
+        assert bool(redaction.appeler.demandes) is bool(reglages.lire_accord_redaction())
+        with db.connexion() as cx:
+            cx.execute("DELETE FROM offres WHERE id = ?", (autre,))
+    offre_id, base = pret
+    monkeypatch.setattr(redaction, "appeler", _Modele(_brouillon(), Relecture(reproches=[])))
+    assert client.get(f"/api/offres/{offre_id}/redaction").json()["accord"] is False
+    client.post(f"/api/offres/{offre_id}/redaction")
+    assert redaction.lire_etat(base)["etat"] == "prete"
 
 
 def test_regenerer_oublie_l_etat_de_la_redaction(client, monkeypatch):
@@ -745,10 +766,95 @@ def test_l_etat_dit_les_avertissements_de_la_nouvelle_lettre(client, pret, monke
     client.post(f"/api/offres/{offre_id}/redaction")
     r = client.get(f"/api/offres/{offre_id}/redaction").json()
     vrai = preparation.dossier_pret(db.lire_offre(offre_id))
-    assert r["avertissements"] == vrai["avertissements"]
-    assert r["destinataire_en_rouge"] is vrai["destinataire_en_rouge"]
+    assert r["dossier"] == vrai
 
 
 def test_un_paragraphe_sans_variante_ne_s_echange_pas(a_choisir):
     choisir, _, _ = a_choisir
     assert choisir(True, 1).status_code == 409 and choisir(True, -1).status_code == 409
+
+
+# --- La fin se dit au téléphone, et l'écran montre l'origine (#114) ---------------------------
+
+
+@pytest.fixture
+def pushs(monkeypatch):
+    envois = []
+    monkeypatch.setattr(redaction.notifications, "envoyer_push",
+                        lambda titre, corps, url="/": envois.append((titre, corps, url)))
+    return envois
+
+
+def test_la_lettre_prete_se_notifie_et_ouvre_le_dossier(client, pret, pushs):
+    offre_id, _ = pret
+    client.post(f"/api/offres/{offre_id}/redaction")
+    [(titre, corps, url)] = pushs
+    assert titre == "Ta lettre est prête" and url == f"/?dossier={offre_id}"
+    assert db.lire_offre(offre_id)["titre"] in corps
+
+
+@pytest.mark.parametrize("panne", [False, True])
+def test_une_lettre_pas_redigee_se_notifie_aussi(client, pret, pushs, monkeypatch, panne):
+    offre_id, _ = pret
+    faux = _brouillon(texte="Je pratique Selenium. ")
+
+    def casse(*_):
+        raise redaction.RedactionImpossible("Panne inventée.")
+
+    monkeypatch.setattr(redaction, "appeler", casse if panne else _Modele(faux, faux))
+    client.post(f"/api/offres/{offre_id}/redaction")
+    assert [(t, u) for t, _, u in pushs] == [
+        ("Ta lettre n'a pas été rédigée", f"/?dossier={offre_id}")]
+
+
+def test_une_notification_en_panne_ne_perd_pas_la_lettre(client, pret, monkeypatch):
+    offre_id, base = pret
+
+    def casse(*_, **__):
+        raise OSError("panne inventée")
+
+    monkeypatch.setattr(redaction.notifications, "envoyer_push", casse)
+    client.post(f"/api/offres/{offre_id}/redaction")
+    assert redaction.lire_etat(base)["etat"] == "prete"
+
+
+def test_la_lettre_se_lit_avec_l_origine_de_chaque_paragraphe(client, pret):
+    offre_id, base = pret
+    client.post(f"/api/offres/{offre_id}/redaction")
+
+    def origines():
+        lus = client.get(f"/api/offres/{offre_id}/lettre/lecture").json()["paragraphes"]
+        return [p["origine"] for p in lus if p["origine"]]
+
+    [origine] = origines()
+    assert origine["rang"] == 0 and origine["sources"][0]["piece"] == "cv.fr.pdf"
+    # Un paragraphe retouché n'est plus celui de Claude : rien n'affirme d'où il vient.
+    (base / lettre.NOM_LETTRE).write_text(_texte(base).replace("J'automatise", "Je teste"), encoding="utf-8")
+    assert origines() == []
+
+
+def test_le_brouillon_pris_a_cote_garde_ses_origines(client, pret):
+    offre_id, base = pret
+    client.post(f"/api/offres/{offre_id}/redaction")
+    etat = redaction.lire_etat(base)
+    (base / lettre.NOM_PROPOSITION).write_text(_texte(base), encoding="utf-8")
+    redaction._ecrire_etat(base, redaction.A_PART, paragraphes=etat["paragraphes"], message="à côté")
+    client.post(f"/api/offres/{offre_id}/affiner/appliquer")
+    assert redaction.lire_etat(base)["etat"] == "prete"
+
+
+def test_le_contact_de_l_annonce_s_enregistre_sans_ecraser_le_sien(client, pret, monkeypatch):
+    offre_id, base = pret
+    brouillon = _brouillon()
+    brouillon.contact = "Dominique Inventé"
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET description = 'Écrire à Dominique Inventé. ' || description")
+    monkeypatch.setattr(redaction, "appeler", _Modele(brouillon, Relecture(reproches=[])))
+    client.post(f"/api/offres/{offre_id}/redaction")
+    assert db.lire_offre(offre_id)["contact_nom"] == "Dominique Inventé"
+    assert "Dominique Inventé" in _texte(base)
+    # Le sien passe devant, à la rédaction suivante.
+    db.maj_champs(offre_id, contact_nom="Autre Personne")
+    monkeypatch.setattr(redaction, "appeler", _Modele(brouillon, Relecture(reproches=[])))
+    client.post(f"/api/offres/{offre_id}/redaction")
+    assert db.lire_offre(offre_id)["contact_nom"] == "Autre Personne"

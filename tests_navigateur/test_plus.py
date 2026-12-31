@@ -1791,3 +1791,18 @@ def test_reglages_se_touche_du_doigt_et_tient_dans_l_ecran(telephone, serveur, c
                 "getComputedStyle(document.querySelector('#contenu-reglages')).fontFamily")
         _cibles_du_doigt(telephone, "#vue-reglages")
         _tient_dans_l_ecran(telephone)
+
+
+def test_l_accord_pour_la_redaction_se_donne_et_se_retire(telephone, serveur, cles_push):
+    simuler_push(telephone, "granted", cles_push.publique)
+    _ouvrir_reglages(telephone, serveur)
+    bloc = telephone.locator("#bloc-redaction")
+    expect(bloc).to_contain_text("Pas d'accord")
+    # Ce qui part se lit avant de l'accepter.
+    expect(bloc).to_contain_text("Ils quittent ton serveur")
+    bloc.get_by_role("button", name="Donner mon accord").click()
+    expect(bloc).to_contain_text("Accord donné le")
+    telephone.reload()
+    expect(bloc).to_contain_text("Accord donné le")
+    bloc.get_by_role("button", name="Retirer mon accord").click()
+    expect(bloc).to_contain_text("Pas d'accord")
