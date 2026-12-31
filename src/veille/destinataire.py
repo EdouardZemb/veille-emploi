@@ -66,6 +66,17 @@ _SANS_CIVILITE = re.compile(rf"{_marqueur('contact_civilite')}(?:[ \t]*{_marqueu
 Blocs = list[tuple[str, str]]
 
 
+def _sans_moitie(bloc: str, civilite: str, nom: str) -> str:
+    """Un contact dont une seule moitié est connue redevient vide, pour se remplir d'un coup :
+    « [[civilité…]] Petit » et « Madame [[nom…]] » viennent d'un destinataire changé à moitié."""
+    vide = accord.a_completer("contact_civilite")
+    if nom and not civilite:
+        bloc = re.sub(rf"{_marqueur('contact_civilite')}[ \t]*{re.escape(nom)}(?!\w)", lambda _: vide, bloc)
+    if civilite and not nom:
+        bloc = re.sub(rf"(?<!\w){re.escape(civilite)}[ \t]*{_marqueur('contact')}", lambda _: vide, bloc)
+    return bloc
+
+
 def _entete(bloc: str, contact: str, adresse: str) -> str:
     """Un bloc d'avant la formule d'appel, ses marqueurs restants remplis ou retirés. Les tiens,
     ceux de tes coordonnées, restent : le PDF les montre."""
@@ -89,11 +100,17 @@ def mettre(blocs: Blocs, valeurs: Mapping[str, str], employeur: str, anglais: bo
     """Les blocs, avec ce destinataire à ses places, et sans marqueur là où il manque. `valeurs`
     porte `contact`, `contact_civilite` et `adresse_entreprise`. Sans formule d'appel reconnue,
     rien ne change : on ne devine pas où commence la lettre."""
-    appel = rang_de_l_appel(blocs)
-    if appel is None:
-        return blocs
     civilite, nom, adresse = (
         (valeurs.get(c) or "").strip() for c in ("contact_civilite", "contact", "adresse_entreprise"))
+    vides = [(_sans_moitie(b, civilite, nom), s) for b, s in blocs]
+    appel = rang_de_l_appel(vides)
+    if appel is None:
+        return blocs
+    # Dans le corps, un nom sans civilité se lit tel quel, et ce qui manque reste à compléter.
+    seul = re.compile(rf"{_marqueur('contact_civilite')}[ \t]*(?={re.escape(nom)}(?!\w))") if nom else None
+    blocs = vides[:appel + 1] + [
+        v if POLITESSE.match(b) else (seul.sub("", b) if seul else b, s)
+        for v, (b, s) in zip(vides[appel + 1:], blocs[appel + 1:])]
     # Une « formule d'appel » saisie dans le détail peut déjà porter le nom : « Madame Durand ».
     entier = civilite if " " in civilite else " ".join(filter(None, (civilite, nom)))
     adresse_a_un_marqueur = any(_ADRESSE.search(b) for b, _ in blocs[:appel])

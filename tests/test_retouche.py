@@ -594,6 +594,19 @@ def test_un_destinataire_vide_rend_la_formule_generique(pdf):
     assert "Employeur inventé\n\nMadame, Monsieur,\n" in texte and "agréer, Madame, Monsieur," in texte
 
 
+@pytest.mark.parametrize("saisie, entete, appel, corps, politesse", [
+    ("Dominique Martin", "Dominique Martin", "Madame, Monsieur,", "que Dominique Martin lira", "agréer, Madame, Monsieur,"),
+    ("Mme", "Madame", "Madame,", "que Madame [[", "agréer, Madame,"),
+])
+def test_un_destinataire_a_moitie_dit_remplace_l_ancien_sans_marqueur(
+        pdf, saisie, entete, appel, corps, politesse):
+    offre_id, repertoire = _adressee()
+    etape = retouche.adresser(offre_id, saisie)
+    texte = _sur_le_disque(repertoire)
+    assert f"Employeur inventé  ·  {entete}\n\n{appel}\n" in texte and corps in texte and politesse in texte
+    assert retouche.SANS_PLACE not in etape.avertissements
+
+
 def test_le_destinataire_garde_les_retouches(pdf):
     offre_id, repertoire = _adressee()
     retouche.enregistrer(offre_id, "Employeur inventé\n\nMadame, Monsieur,\n\nUne phrase à moi.")
