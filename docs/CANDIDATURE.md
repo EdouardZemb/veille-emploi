@@ -534,6 +534,10 @@ confirmation, pour ce dossier seulement.
   prouvée le font refuser. Il est repris une fois ; refusé encore, la lettre
   assemblée reste, avec les raisons. Un brouillon trop long est repris de même,
   puis accepté jusqu'à 450 mots.
+- **La langue est relue à part.** Un second lecteur, qui n'a que la lettre, relève
+  ce qui sonne faux : une tournure de CV, une phrase qui récite l'annonce. Le
+  brouillon est repris une fois de plus ; si cette reprise est refusée, celui
+  d'avant reste.
 - **Ce qui change avec le corps** : la date, qui devient celle du jour ; l'objet, qui prend l'intitulé de l'annonce ;
   le nom et l'adresse que l'annonce donne, là où tu n'en as pas saisi ; la liste
   des pièces jointes du gabarit, qui part. Le nom et l'adresse trouvés s'enregistrent
