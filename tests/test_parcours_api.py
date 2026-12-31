@@ -727,6 +727,17 @@ def test_une_archivee_de_sa_main_ne_revient_pas_apres_une_verification(connecte,
     assert _raisons(connecte) == {}
 
 
+def test_une_archivee_revue_vivante_ne_redevient_pas_retiree_sans_preuve(connecte):
+    offre_id, quand = _offre("interessante"), datetime.now()
+    db.enregistrer_verification(offre_id, "retiree", "", quand, avance=True, reinitialise=False)
+    db.archiver(offre_id, "absente à deux vérifications")
+    assert _raisons(connecte) == {offre_id: "annonce_retiree"}
+    db.enregistrer_verification(offre_id, "vivante", "", quand, avance=False, reinitialise=True)
+    db.enregistrer_verification(offre_id, "injoignable", "", quand, avance=False,
+                                reinitialise=False)
+    assert _raisons(connecte) == {offre_id: "a_preparer"}
+
+
 def test_un_rejet_leve_par_le_texte_complet_donne_trente_jours(connecte):
     offre_id = _offre("nouveau")
     _vieillir(offre_id)

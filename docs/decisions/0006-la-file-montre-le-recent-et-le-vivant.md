@@ -37,6 +37,8 @@ la collecte ne rapproche pas, y tenait deux lignes.
 3. **« Annonce retirée » remplace le dossier.** Seulement quand la vérification l'a établi, ou que la
    personne l'a constaté. Un site qui interdit la lecture ou ne répond pas ne prouve rien. « Elle est
    encore en ligne » efface la marque ; une nouvelle preuve d'absence la remet.
+   Archivée de la main de la personne, une offre « Je postule » n'attend plus de geste : elle ne
+   paraît que dans « Candidatures ».
 4. **Un poste, une ligne.** Une offre « À voir » ou « Je postule » se range sous la candidature du
    même poste : même employeur, sans sa forme juridique ; même intitulé, sans sa mention de genre ;
    même lieu. Un lieu absent d'un seul côté laisse deux lignes : un poste caché à tort coûte plus

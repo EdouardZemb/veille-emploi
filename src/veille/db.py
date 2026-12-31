@@ -765,7 +765,7 @@ def offres_a_rapprocher() -> list[dict[str, Any]]:
     with connexion() as cx:
         return [dict(r) for r in cx.execute(
             """SELECT id, titre, employeur, lieu, source, statut, score, dossier_chemin,
-                      archivee_le, probablement_retiree, verdict_verification
+                      archivee_le, probablement_retiree, disparue_le
                FROM offres
                WHERE statut IN ('interessante','candidature_envoyee','relance_envoyee',
                                 'reponse_recue','entretien')

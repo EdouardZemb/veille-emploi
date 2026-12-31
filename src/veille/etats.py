@@ -92,10 +92,11 @@ def ancienne(offre: Mapping[str, Any], aujourd_hui: date) -> bool:
 def annonce_retiree(offre: Mapping[str, Any]) -> bool:
     """Une offre « Je postule » dont l'annonce a quitté son site : la vérification l'a établi, ou
     Edouard l'a constaté. Un site illisible ou injoignable ne pose aucune de ces deux marques ;
-    une archivée revue vivante depuis n'est plus dite retirée."""
+    `disparue_le`, qu'une page vue vivante efface et qu'une sonde sans conclusion garde, dit si
+    l'archivée est encore tenue pour absente."""
     return offre.get("statut") == "interessante" and bool(
         offre.get("probablement_retiree")
-        or (offre.get("archivee_le") and offre.get("verdict_verification") != "vivante"))
+        or (offre.get("archivee_le") and offre.get("disparue_le")))
 
 
 def _archivee_de_sa_main(offre: Mapping[str, Any]) -> bool:
