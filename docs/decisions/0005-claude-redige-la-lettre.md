@@ -42,6 +42,8 @@ dans l'image.
    la survente, et les `affirmations_refusees` de la configuration. Une seconde lecture par le modèle
    cherche ce que le CV ne prouve pas. Un brouillon refusé est repris une fois ; refusé encore, la
    lettre assemblée reste, et l'écran dit pourquoi.
+   La langue se relit à part, après les gardes : un lecteur qui n'a que la lettre relève ce qui sonne
+   faux, et le brouillon est repris une fois. Cette relecture ne refuse jamais une lettre juste.
 3. **La rédaction suit la génération, en arrière-plan.** Le dossier est rendu tout de suite, avec la
    lettre assemblée. Le brouillon la remplace s'il passe, et elle reste dans l'historique
    (invariant 4). Une lettre modifiée entre-temps n'est jamais remplacée : le brouillon attend à côté.

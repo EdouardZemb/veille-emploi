@@ -21,7 +21,7 @@ from tests.aide_session import connecter
 from tests.test_preparation_api import _offre, _preparer
 from veille import chiffres, db, dossier, lettre, preparation, redaction
 from veille.app import app
-from veille.redaction import Brouillon, Paragraphe, Piece, Relecture, Reproche, Source
+from veille.redaction import Brouillon, Ecoute, Paragraphe, Piece, Relecture, Reproche, Source, Tournure
 
 CV = ("Testeuse logiciel, Entreprise Exemple SA, depuis 2023. Automatisation des tests d'un "
       "logiciel de gestion d'entrepôt avec pytest et Appium. 640 vérifications auto-\nmatisées "
@@ -144,14 +144,20 @@ def test_une_longueur_hors_bornes_refuse():
 
 
 class _Modele:
-    """Rend les réponses dans l'ordre, et garde ce qu'on lui a demandé."""
+    """Rend les réponses dans l'ordre, et garde ce qu'on lui a demandé. La relecture de la langue ne
+    trouve rien, sauf si la réponse suivante est la sienne."""
 
     def __init__(self, *reponses):
         self.reponses, self.demandes = list(reponses), []
 
     def __call__(self, consigne, demande, forme, effort):
+        if forme is Ecoute and not (self.reponses and isinstance(self.reponses[0], Ecoute | Exception)):
+            return Ecoute(tournures=[])
         self.demandes.append((demande, forme))
-        return self.reponses.pop(0)
+        reponse = self.reponses.pop(0)
+        if isinstance(reponse, Exception):
+            raise reponse
+        return reponse
 
 
 def test_un_refus_est_repris_une_fois_avec_ses_raisons():
@@ -202,6 +208,36 @@ def test_la_relecture_refuse_ce_que_les_mots_ne_trahissent_pas():
     m = _Modele(_brouillon(), reproche, _brouillon(), reproche)
     r = redaction.rediger(OFFRE, FAITS, "fr", VOIX, appel=m)
     assert not r.ok and m.reponses == [] and "le CV ne le dit pas" in r.refus[0]
+
+
+RIEN = Relecture(reproches=[])
+BANCALE = Ecoute(tournures=[Tournure(phrase="J'automatise des tests avec Appium.", conseil="tournure de CV")])
+
+
+def _redigee(*reponses):
+    m = _Modele(*reponses)
+    r = redaction.rediger(OFFRE, FAITS, "fr", VOIX, appel=m)
+    assert r.ok and m.reponses == []
+    return r.brouillon.paragraphes[0].texte, m.demandes
+
+
+def test_une_langue_qui_sonne_faux_se_reprend_une_fois():
+    texte, demandes = _redigee(_brouillon(), RIEN, BANCALE, _brouillon(texte="Je teste avec Appium. "), RIEN)
+    assert texte.startswith("Je teste avec Appium.") and "tournure de CV" in demandes[3][0]
+    # Ce lecteur n'a que la lettre : ni le CV, ni l'annonce, ni les lettres types.
+    assert "Kubernetes" not in demandes[2][0] and "640" not in demandes[2][0]
+
+
+@pytest.mark.parametrize("suite", [
+    [BANCALE, _brouillon(texte="Je pratique Selenium. ")],
+    [BANCALE, _brouillon(), Relecture(reproches=[Reproche(phrase="J'automatise.", raison="non prouvé")])],
+    [BANCALE, redaction.RedactionImpossible("délai")],
+    [redaction.RedactionImpossible("délai")],
+    [Ecoute(tournures=[Tournure(phrase="phrase que la lettre n'a pas", conseil="?")])],
+])
+def test_la_langue_ne_fait_jamais_perdre_une_lettre_juste(suite):
+    texte, _ = _redigee(_brouillon(), RIEN, *suite)
+    assert texte.startswith("J'automatise des tests avec Appium.")
 
 
 # --- La composition --------------------------------------------------------------------------
