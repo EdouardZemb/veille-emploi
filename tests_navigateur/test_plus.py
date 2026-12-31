@@ -785,7 +785,7 @@ def test_le_bilan_montre_l_entonnoir_puis_trois_listes_repliees(telephone, serve
     entetes = telephone.locator("#contenu-bilan th").all_text_contents()
     assert {"Envoyées", "Réponses", "Collectées"} <= set(entetes)
 
-    # Puis les trois listes, sous l'entonnoir, repliées.
+    # Puis les quatre listes, sous l'entonnoir, repliées.
     assert telephone.evaluate("""() => {
         const blocs = document.querySelectorAll('#contenu-bilan .bloc');
         const liste = document.querySelector('#contenu-bilan details[data-liste]');
@@ -793,11 +793,12 @@ def test_le_bilan_montre_l_entonnoir_puis_trois_listes_repliees(telephone, serve
                        & Node.DOCUMENT_POSITION_FOLLOWING);
     }""")
     assert telephone.locator("#contenu-bilan details[data-liste]").evaluate_all(
-        "ds => ds.map(d => d.dataset.liste)") == ["archivees", "closes", "mises-de-cote"]
-    assert _ouvertes(telephone) == [False, False, False]
+        "ds => ds.map(d => d.dataset.liste)") == [
+            "anciennes", "archivees", "closes", "mises-de-cote"]
+    assert _ouvertes(telephone) == [False, False, False, False]
     resumes = telephone.locator("#contenu-bilan details[data-liste] > summary").all_text_contents()
-    assert [" ".join(r.split()) for r in resumes] == ["Archivées (1)", "Closes (2)",
-                                                      "Mises de côté (1)"]
+    assert [" ".join(r.split()) for r in resumes] == ["Anciennes (0)", "Archivées (1)",
+                                                      "Closes (2)", "Mises de côté (1)"]
 
 
 def test_le_conseil_des_trente_motifs_renvoie_a_la_configuration(telephone, serveur):
@@ -866,7 +867,7 @@ def test_une_liste_depliee_reste_ouverte_quand_le_bilan_se_recharge(telephone, s
 
     expect(_ligne(telephone, "mises-de-cote", offre_id)).to_have_count(0)
     expect(_liste(telephone, "mises-de-cote")).to_have_attribute("open", "")
-    assert _ouvertes(telephone) == [False, False, True]
+    assert _ouvertes(telephone) == [False, False, False, True]
     assert db.lire_offre(offre_id)["statut"] == "a_traiter"
 
 
@@ -979,7 +980,7 @@ def test_un_bilan_ouvert_sans_deplier_les_archivees_garde_la_pastille(telephone,
     _laisser_passer(telephone)
 
     assert telephone.evaluate(f"() => localStorage.getItem('{CLE_VISITE}')") is None
-    assert _ouvertes(telephone)[0] is False
+    assert _ouvertes(telephone)[1] is False
     expect(telephone.locator("#pastille-bilan")).to_have_text("2")
 
 

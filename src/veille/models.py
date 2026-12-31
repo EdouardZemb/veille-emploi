@@ -179,6 +179,31 @@ def meme_lieu(un: str, autre: str) -> bool:
     return not dit or not autre_dit or bool(dit & _A_DISTANCE) == bool(autre_dit & _A_DISTANCE)
 
 
+# « Testeur (H/F) », « Testeur (m/w/d) » : la mention ne dit rien du poste.
+_MENTION_DE_GENRE = re.compile(
+    r"(?<![\w/])[hfmwdx](?:\s*[/|,-]\s*[hfmwdx]){1,2}(?![\w/])", re.IGNORECASE)
+_FORMES_JURIDIQUES = frozenset({"sa", "sas", "sasu", "sarl", "ag", "gmbh", "ltd", "inc"})
+
+
+# Le motif d'archive de son constat : la trace qu'une sonde lancée ensuite n'efface pas.
+CONSTAT_RETIREE = "constatée retirée par Edouard"
+# La même, écrite sans accents avant `veille-emploi#86` : la base en garde.
+CONSTATS_RETIREE = frozenset({CONSTAT_RETIREE, "constate retiree par Edouard"})
+
+
+def cle_poste(titre: str | None, employeur: str | None) -> str:
+    """Ce qui nomme un poste, d'une source à l'autre : l'employeur sans sa forme juridique, et
+    l'intitulé sans sa mention de genre. Vide si l'un des deux manque : rien ne dit alors que deux
+    offres sont le même poste. Le lieu se compare à part (`meme_lieu`)."""
+    from .config import normaliser
+
+    intitule = normaliser(_MENTION_DE_GENRE.sub(" ", titre or "")).strip()
+    mots = normaliser(employeur).split()
+    while len(mots) > 1 and mots[-1] in _FORMES_JURIDIQUES:
+        mots.pop()
+    return f"{intitule}|{' '.join(mots)}" if intitule and mots else ""
+
+
 def empreinte_titre(titre: str, employeur: str) -> str:
     """Cle de deduplication secondaire, fondee sur l'intitule et l'employeur.
 

@@ -733,8 +733,39 @@ def api_offre(offre_id: int):
     # au-dela de 400 caracteres, la collecte ne le marque pas partiel.
     o["extrait"] = preparation.est_un_extrait(o) or (
         (o["source"] or "").startswith("mail:") and not o["enrichi_le"])
+    o["annonce_retiree"] = etats.annonce_retiree(o)
+    o["meme_poste"] = _les_memes_postes(offre_id)
+    o["republiee"] = _republications(o["evenements"])
     preparation.dire_les_incomplets([o])
     return o
+
+
+_RE_REPUBLIEE = re.compile(r"republiee via (.+?) : (.*)", re.DOTALL)
+
+
+def _republications(evenements: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Où la collecte a revu ce poste, sous une autre adresse : la dernière fois par source
+    (`db.enregistrer_offre` l'écrit dans l'historique au lieu d'ouvrir une seconde offre)."""
+    vues = {}
+    for e in evenements:
+        if e["type"] == "revue" and (lu := _RE_REPUBLIEE.fullmatch(e["detail"] or "")):
+            vues[lu[1]] = {"source": lu[1], "url": lu[2], "le": e["horodatage"]}
+    return list(vues.values())
+
+
+def _les_memes_postes(offre_id: int) -> dict[str, Any] | None:
+    """Le même poste vu ailleurs : la candidature sous laquelle cette offre se range (`rangee`), ou
+    celles qui se rangent sous elle. Aucun : None."""
+    offres = {o["id"]: o for o in db.offres_a_rapprocher()}
+    rangees = etats.ranger_les_memes_postes(offres.values())
+    if offre_id in rangees:
+        numeros = [rangees[offre_id]]
+    else:
+        numeros = [i for i, premiere in rangees.items() if premiere == offre_id]
+    if not numeros:
+        return None
+    return {"rangee": offre_id in rangees,
+            "offres": [{**offres[i], "etat": etats.etat_de(offres[i])} for i in numeros]}
 
 
 class DatesDuSuivi(BaseModel):
@@ -1547,12 +1578,34 @@ def api_entonnoir():
 
 
 @app.get("/api/a-faire", dependencies=[Depends(auth.exiger_session)])
-def api_a_faire():
+def api_a_faire(depuis: int | None = None):
+    """La file. `depuis` est le `derniere` rendu à la visite d'avant (app.js, `visiteDeLaFile`)."""
+    # Lue avant la file : une offre qui arrive entre les deux sera nouvelle à la visite suivante.
+    derniere = db.derniere_offre()
     seuil = reglages.lire_seuil()
     offres, sous_le_seuil = db.offres_pour_a_faire(seuil)
     preparation.dire_les_incomplets(offres)
-    composition = etats.composer_a_faire(offres, seuil, date.today())
-    return {**composition, "sous_le_seuil": sous_le_seuil, "seuil": seuil}
+    composition = etats.composer_a_faire(offres, seuil, date.today(), depuis=depuis)
+    return {**composition, "anciennes": len(composition["anciennes"]),
+            "sous_le_seuil": sous_le_seuil, "seuil": seuil, "derniere": derniere}
+
+
+@app.get("/api/anciennes", dependencies=[Depends(auth.exiger_session)])
+def api_anciennes(limite: int = 200):
+    """Les offres « À voir » que la file ne montre plus, au-dessus du seuil : même règle qu'elle."""
+    seuil = reglages.lire_seuil()
+    offres, _ = db.offres_pour_a_faire(seuil)
+    anciennes = etats.composer_a_faire(offres, seuil, date.today())["anciennes"]
+    return {"offres": anciennes[:max(0, limite)], "total": len(anciennes)}
+
+
+@app.post("/api/offres/{offre_id}/remettre-dans-la-file",
+          dependencies=[Depends(auth.exiger_session)])
+def api_remettre_dans_la_file(offre_id: int):
+    if not db.lire_offre(offre_id):
+        raise HTTPException(404, "offre inconnue")
+    db.remettre_dans_la_file(offre_id)
+    return {"ok": True}
 
 
 @app.get("/api/candidatures", dependencies=[Depends(auth.exiger_session)])

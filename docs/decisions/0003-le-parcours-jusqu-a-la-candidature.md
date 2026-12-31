@@ -6,7 +6,8 @@
   réponses par défaut retenues) ; `docs/CANDIDATURE.md` ; `docs/FONCTIONNEMENT.md` ; ADR-0002 (la
   console en conteneur, dont l'invariant « on ajoute avant d'enlever » vaut ici pour la base)
 - **Complété par** : l'[ADR-0004](0004-les-dates-du-suivi.md), sur `reponse_recue`, qui s'écrit de
-  nouveau, et sur les dates du suivi
+  nouveau, et sur les dates du suivi ; l'[ADR-0006](0006-la-file-montre-le-recent-et-le-vivant.md),
+  sur l'ordre d'« À voir », ce qui en sort et ce que dit « À finir » (§ 3)
 
 ## Contexte
 

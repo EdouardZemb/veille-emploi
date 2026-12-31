@@ -20,7 +20,7 @@ from typing import Any, Iterator, Mapping, Sequence
 
 from . import suivi
 from .config import CHEMIN_DB, plier
-from .models import Contribution, Offre, meme_lieu, precise_le_lieu
+from .models import CONSTAT_RETIREE, Contribution, Offre, meme_lieu, precise_le_lieu
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS offres (
@@ -255,7 +255,8 @@ def _migrer(cx: sqlite3.Connection) -> None:
                             ("reference_annonce", "TEXT"),
                             ("date_entretien", "TEXT"),
                             ("date_reprise", "TEXT"),
-                            ("langue_choisie", "TEXT")):
+                            ("langue_choisie", "TEXT"),
+                            ("remise_en_file_le", "TEXT")):
         if nom not in colonnes:
             cx.execute(f"ALTER TABLE offres ADD COLUMN {nom} {definition}")
     cx.execute("CREATE INDEX IF NOT EXISTS idx_offres_titre ON offres(empreinte_titre)")
@@ -401,6 +402,9 @@ def changer_statut(
         champs["motif_ecartement"] = motif
     if statut == "candidature_envoyee" and canal:
         champs["canal_candidature"] = canal
+    if statut == "nouveau":
+        # Il vient de la remettre « À voir » : son délai dans la file repart (`etats.ancienne`).
+        champs["remise_en_file_le"] = datetime.now().isoformat(timespec="seconds")
 
     sets = ", ".join(f"{k} = ?" for k in champs)
     with connexion() as cx:
@@ -512,8 +516,9 @@ def enregistrer_texte_complet(offre_id: int, texte: str, offre, origine: str) ->
             cx.execute("UPDATE offres SET statut='differee', motif_ecartement=? WHERE id=?",
                        (PREFIXE_AUTOMATIQUE + offre.motif_differe, offre_id))
         elif statut != "nouveau":
-            cx.execute("UPDATE offres SET statut='nouveau', motif_ecartement=NULL WHERE id=?",
-                       (offre_id,))
+            cx.execute("UPDATE offres SET statut='nouveau', motif_ecartement=NULL, "
+                       "remise_en_file_le=? WHERE id=?",
+                       (datetime.now().isoformat(timespec="seconds"), offre_id))
 
 
 def annuler_texte_complet(offre_id: int) -> bool:
@@ -738,6 +743,33 @@ def offres_pour_a_faire(seuil: float) -> tuple[list[dict[str, Any]], int]:
             (seuil,),
         ).fetchone()["n"]
     return [_ligne_en_dict(r) for r in rows], sous
+
+
+def derniere_offre() -> int:
+    """Le numero de la derniere offre arrivee, 0 dans une base vide."""
+    with connexion() as cx:
+        return cx.execute("SELECT COALESCE(MAX(id), 0) FROM offres").fetchone()[0]
+
+
+def remettre_dans_la_file(offre_id: int) -> None:
+    """Une offre ancienne revient dans « A voir » : son delai repart, son statut ne change pas."""
+    with connexion() as cx:
+        cx.execute("UPDATE offres SET remise_en_file_le = ? WHERE id = ?",
+                   (datetime.now().isoformat(timespec="seconds"), offre_id))
+    journaliser(offre_id, "remise_en_file")
+
+
+def offres_a_rapprocher() -> list[dict[str, Any]]:
+    """De quoi reconnaitre un meme poste (`etats.ranger_les_memes_postes`) et le montrer en une
+    ligne : les offres en cours, sans leur texte. Une archivee n'y est que si on y postule."""
+    with connexion() as cx:
+        return [dict(r) for r in cx.execute(
+            """SELECT id, titre, employeur, lieu, source, statut, score, dossier_chemin,
+                      archivee_le, probablement_retiree, disparue_le
+               FROM offres
+               WHERE statut IN ('interessante','candidature_envoyee','relance_envoyee',
+                                'reponse_recue','entretien')
+                  OR (statut IN ('nouveau','a_traiter') AND archivee_le IS NULL)""")]
 
 
 def offres_candidatures() -> list[dict[str, Any]]:
@@ -1397,7 +1429,9 @@ def signaler_probablement_retiree(offre_id: int, motif: str) -> None:
             "SELECT probablement_retiree FROM offres WHERE id = ?", (offre_id,)
         ).fetchone()
         cx.execute(
-            "UPDATE offres SET probablement_retiree = 1, archive_motif = ? WHERE id = ?",
+            """UPDATE offres SET probablement_retiree = 1,
+                      archive_motif = CASE WHEN archivee_le IS NULL THEN ? ELSE archive_motif END
+               WHERE id = ?""",
             (motif, offre_id),
         )
     if not (deja and deja["probablement_retiree"]):
@@ -1414,9 +1448,10 @@ def desarchiver(offre_id: int, motif: str = "") -> None:
         cx.execute(
             """UPDATE offres
                SET archivee_le = NULL, archive_motif = NULL, archive_protegee = 1,
-                   echecs_verification = 0, probablement_retiree = 0
+                   echecs_verification = 0, probablement_retiree = 0,
+                   remise_en_file_le = ?
                WHERE id = ?""",
-            (offre_id,),
+            (datetime.now().isoformat(timespec="seconds"), offre_id),
         )
     journaliser(offre_id, "desarchivee", motif or "remise dans le flux à la main")
 
@@ -1465,10 +1500,10 @@ def marquer_verifiee_par_edouard(offre_id: int, encore_en_ligne: bool) -> None:
                WHERE id = ?""",
             (quand, verdict,
              "constatée en ligne par Edouard" if encore_en_ligne
-             else "constatée retirée par Edouard",
+             else CONSTAT_RETIREE,
              encore_en_ligne, quand,
              encore_en_ligne, quand,
-             encore_en_ligne, "constatée retirée par Edouard",
+             encore_en_ligne, CONSTAT_RETIREE,
              encore_en_ligne,
              offre_id),
         )

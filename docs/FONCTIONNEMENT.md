@@ -12,10 +12,10 @@ tes **documents** et ajuster tes **réglages**. Elle a trois onglets.
 
 « À faire » montre d'abord « À finir » : un entretien à venir, une relance due
 ou un contact à reprendre, un entretien sans nouvelles, un dossier prêt à
-envoyer, un dossier incomplet, un dossier à préparer. Puis « À voir » : au plus 50 offres au-dessus
+envoyer, un dossier incomplet, un dossier à préparer, une annonce retirée. Puis « À voir » : au plus 50 offres au-dessus
 du seuil, dix d'abord, puis dix de plus à chaque « Voir la suite », avec des liens vers les autres et vers celles sous le seuil. Puis
 « Plus tard », replié. Une offre remise à plus tard revient sept jours après,
-en tête d'« À voir » et quel que soit son score ; « Changer la date » choisit un
+dans « À voir », devant les offres déjà vues et quel que soit son score ; « Changer la date » choisit un
 autre jour. Chaque carte d'« À voir » dit le salaire, le contrat, la
 source et l'âge de l'annonce : « publiée il y a 3 jours », « reçue par mail »
 quand la date est celle de l'alerte, « collectée » quand la source n'en donne
@@ -24,6 +24,34 @@ pas ; passé 30 jours, l'âge se remarque. La carte a trois boutons :
 toucher, ou « N'est plus en ligne »). Toucher une notification ouvre
 « À faire » ; celle d'une seule offre y ouvre aussi sa fiche, après la
 connexion s'il le faut.
+
+La file ne montre que le récent et le vivant
+([ADR-0006](decisions/0006-la-file-montre-le-recent-et-le-vivant.md)) :
+
+- **Les nouvelles d'abord.** Les offres arrivées depuis ta dernière visite
+  passent en tête d'« À voir », marquées « Nouvelle » ; les autres suivent par
+  score. Une visite dure tant que tu rouvres la file à moins de deux heures
+  d'intervalle. Elle se garde sur l'appareil : la première, sur un nouvel
+  appareil, ne marque rien.
+- **Les anciennes à part.** Une offre « À voir » restée trente jours sans
+  décision passe dans « Anciennes », la première liste du Bilan, et le pied de
+  la file dit combien y sont, avec un lien. Son état ne change pas et rien ne
+  s'efface. « Remettre dans la file » l'y ramène pour trente jours ; revenir à
+  « À voir » depuis un autre état, ou sortir de l'archive, aussi. Une offre
+  « Plus tard » suit sa date de reprise, pas ce délai.
+- **Une annonce retirée le dit.** Quand la vérification a établi que l'annonce
+  d'une offre « Je postule » a quitté son site, « À finir » montre « Annonce
+  retirée » à la place du dossier, avec « Archiver » et « Elle est encore en
+  ligne ». Un site qui interdit la lecture, ou qui ne répond pas, ne fait rien
+  dire de tel.
+- **Un poste, une ligne.** Une offre « À voir » ou « Je postule » qui reprend un
+  poste déjà en candidature (même employeur, même intitulé, même lieu) se range
+  sous lui : la file ne la montre pas, et la fiche de la candidature la cite
+  sous « Le même poste, vu aussi ailleurs ». Une candidature envoyée ne se
+  range jamais, et rien ne se range sous une annonce retirée ; une retirée
+  se range sous une vivante, sauf si elle porte le seul dossier. Le même poste
+  dans deux villes reste deux offres. « Candidatures » et « Toutes les offres »
+  montrent toujours les deux.
 
 Après un changement d'état (« Plus tard », « Non », « Je l'ai envoyée », une
 réponse), le message propose « Annuler » pendant huit secondes : l'offre retrouve
@@ -47,7 +75,7 @@ les critères se changent dans la configuration de l'instance ; la pastille de
 « Plus » compte les offres à classer. Le *Bilan* porte l'entonnoir (une
 candidature y compte par son état : revenue « À voir », elle ne compte plus), les
 tableaux par canal, par famille et par source, tes motifs d'écartement
-et, à part, les rejets du score, puis trois listes repliées : les archivées, les closes et les mises de côté. Une
+et, à part, les rejets du score, puis quatre listes repliées : les anciennes, les archivées, les closes et les mises de côté. Une
 pastille sur sa ligne compte les archivées nouvelles, et s'éteint quand on
 déplie leur liste. *Réglages* porte les notifications en tête et « Quitter »
 au pied. Le retour d'Android ferme la fenêtre ouverte, sauf depuis
