@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import inspect
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -612,3 +612,163 @@ def test_la_liste_est_triee_par_score_puis_par_collecte_recente(connecte):
             cx.execute("UPDATE offres SET date_collecte = ? WHERE id = ?", (jour, offre_id))
     ids = [o["id"] for o in connecte.get("/api/offres").json()["offres"]]
     assert ids == [recente, ancienne, faible]
+
+
+# --- La file ne montre que le récent et le vivant (ADR-0006) ------------------------------
+
+
+def _vieillir(offre_id: int, jours: int = 40) -> None:
+    quand = (datetime.now() - timedelta(days=jours)).isoformat(timespec="seconds")
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET date_collecte = ?, remise_en_file_le = NULL WHERE id = ?",
+                   (quand, offre_id))
+
+
+def test_les_offres_arrivees_depuis_la_visite_d_avant_sont_en_tete(connecte):
+    s = reglages.lire_seuil()
+    connue = _offre(score=s + 50)
+    visite = connecte.get("/api/a-faire").json()["derniere"]
+    assert visite == connue
+    neuve = _offre(score=s + 1)
+    d = connecte.get(f"/api/a-faire?depuis={visite}").json()
+    assert [(o["id"], o["nouvelle"]) for o in d["a_voir"]] == [(neuve, True), (connue, False)]
+    assert d["derniere"] == neuve
+
+
+def test_une_base_vide_n_a_pas_de_derniere_offre(connecte):
+    assert connecte.get("/api/a-faire").json()["derniere"] == 0
+
+
+def test_une_ancienne_quitte_la_file_et_se_reprend_sans_changer_de_statut(connecte):
+    s = reglages.lire_seuil()
+    vieille, basse = _offre(score=s + 5), _offre(score=s - 5)
+    _vieillir(vieille)
+    _vieillir(basse)
+    d = connecte.get("/api/a-faire").json()
+    assert vieille not in _ids(d["a_voir"])
+    assert d["anciennes"] == 1
+    anciennes = connecte.get("/api/anciennes").json()
+    assert (_ids(anciennes["offres"]), anciennes["total"]) == ({vieille}, 1)
+    assert connecte.get("/api/anciennes?limite=0").json() == {"offres": [], "total": 1}
+    assert db.lire_offre(vieille)["statut"] == "nouveau"
+
+    assert connecte.post(f"/api/offres/{vieille}/remettre-dans-la-file").status_code == 200
+    d = connecte.get("/api/a-faire").json()
+    assert vieille in _ids(d["a_voir"])
+    assert d["anciennes"] == 0
+    offre = db.lire_offre(vieille)
+    assert offre["statut"] == "nouveau"
+    assert offre["evenements"][-1]["type"] == "remise_en_file"
+
+
+def test_remettre_une_offre_inconnue_repond_404(connecte):
+    assert connecte.post("/api/offres/999999/remettre-dans-la-file").status_code == 404
+
+
+def test_les_routes_des_anciennes_exigent_la_session(client):
+    client.cookies.clear()
+    assert client.get("/api/anciennes").status_code == 401
+    assert client.post("/api/offres/1/remettre-dans-la-file",
+                       headers={"Origin": "http://testserver"}).status_code == 401
+
+
+@pytest.mark.parametrize("geste", ["statut", "desarchiver"])
+def test_une_vieille_offre_remise_a_voir_y_parait(connecte, geste):
+    """La fiche annonce « De retour dans « À voir » » : elle ne part pas droit dans Anciennes."""
+    offre_id = _offre("interessante" if geste == "statut" else "nouveau",
+                      score=reglages.lire_seuil() + 5)
+    _vieillir(offre_id)
+    if geste == "statut":
+        _poser(connecte, offre_id, statut="nouveau")
+    else:
+        db.archiver(offre_id, "retirée du site")
+        connecte.post(f"/api/offres/{offre_id}/desarchiver")
+    assert offre_id in _ids(connecte.get("/api/a-faire").json()["a_voir"])
+
+
+def _raisons(client) -> dict[int, str]:
+    return {o["id"]: o["raison"] for o in client.get("/api/a-faire").json()["a_finir"]}
+
+
+def test_une_annonce_retiree_se_dit_puis_s_archive_ou_se_garde(connecte):
+    archivee, gardee = _offre("interessante"), _offre("interessante")
+    for offre_id in (archivee, gardee):
+        db.signaler_probablement_retiree(offre_id, "absente à deux vérifications")
+    assert _raisons(connecte) == {archivee: "annonce_retiree", gardee: "annonce_retiree"}
+    assert connecte.get(f"/api/offres/{gardee}").json()["annonce_retiree"] is True
+
+    connecte.post(f"/api/offres/{archivee}/constat?en_ligne=false")
+    connecte.post(f"/api/offres/{gardee}/constat?en_ligne=true")
+    assert _raisons(connecte) == {gardee: "a_preparer"}
+    assert db.lire_offre(archivee)["statut"] == "interessante"
+    # Archivée, elle reste suivie dans « Candidatures », et se remet dans le flux.
+    assert archivee in _ids(connecte.get("/api/candidatures").json()["je_postule"])
+    connecte.post(f"/api/offres/{archivee}/desarchiver")
+    assert _raisons(connecte)[archivee] == "a_preparer"
+
+
+@pytest.mark.parametrize("verdict", ["interdite", "injoignable"])
+def test_une_annonce_non_verifiable_n_est_pas_dite_retiree(connecte, verdict):
+    offre_id = _offre("interessante")
+    db.enregistrer_verification(offre_id, verdict, "raison inventée", datetime.now(),
+                                avance=False, reinitialise=False)
+    assert _raisons(connecte) == {offre_id: "a_preparer"}
+    assert connecte.get(f"/api/offres/{offre_id}").json()["annonce_retiree"] is False
+
+
+def _poste(titre="Testeur inventé", employeur="Exemple SA", lieu="Bourg-Exemple",
+           source="test") -> int:
+    offre = scorer(Offre(titre=titre, employeur=employeur, lieu=lieu, description="Inventée.",
+                         url=f"https://offres.exemple.invalid/{uuid.uuid4().hex}", source=source))
+    offre_id, _ = db.enregistrer_offre(offre)
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET score = ?, statut = 'nouveau' WHERE id = ?",
+                   (reglages.lire_seuil() + 5, offre_id))
+    return offre_id
+
+
+def test_un_poste_deja_en_je_postule_se_range_sous_sa_candidature(connecte):
+    premiere = _poste()
+    db.changer_statut(premiere, "interessante")
+    seconde = _poste("Testeur inventé (H/F)", "Exemple", source="rss:autre")
+    ailleurs = _poste("Testeur inventé (H/F)", "Exemple", "Ville-Exemple")
+    d = connecte.get("/api/a-faire").json()
+    assert _ids(d["a_finir"]) == {premiere}
+    assert _ids(d["a_voir"]) == {ailleurs}
+
+    mention = connecte.get(f"/api/offres/{premiere}").json()["meme_poste"]
+    assert (mention["rangee"], _ids(mention["offres"])) == (False, {seconde})
+    assert mention["offres"][0]["etat"] == "a_voir"
+    mention = connecte.get(f"/api/offres/{seconde}").json()["meme_poste"]
+    assert (mention["rangee"], _ids(mention["offres"])) == (True, {premiere})
+    assert connecte.get(f"/api/offres/{ailleurs}").json()["meme_poste"] is None
+
+    # La candidature écartée, l'autre annonce revient à décider.
+    db.changer_statut(premiere, "ecartee", motif="inventé")
+    assert seconde in _ids(connecte.get("/api/a-faire").json()["a_voir"])
+
+
+def test_la_fiche_dit_ou_le_poste_a_ete_republie(connecte):
+    """Le même intitulé, mot pour mot, n'ouvre pas de seconde offre à la collecte."""
+    premiere = _poste()
+    db.changer_statut(premiere, "interessante")
+    for _ in range(2):
+        revue = _poste(source="rss:autre")
+        assert revue == premiere
+        db.changer_statut(premiere, "interessante")
+    republiee = connecte.get(f"/api/offres/{premiere}").json()["republiee"]
+    assert [r["source"] for r in republiee] == ["rss:autre"]
+    assert republiee[0]["url"].startswith("https://offres.exemple.invalid/")
+
+
+def test_la_colonne_neuve_s_ajoute_a_une_base_d_avant(connecte):
+    """L'image précédente lit et écrit toujours la base : la colonne est facultative."""
+    offre_id = _offre()
+    with db.connexion() as cx:
+        cx.execute("ALTER TABLE offres DROP COLUMN remise_en_file_le")
+    db.initialiser()
+    with db.connexion() as cx:
+        colonne = next(r for r in cx.execute("PRAGMA table_info(offres)")
+                       if r["name"] == "remise_en_file_le")
+    assert (colonne["notnull"], colonne["dflt_value"]) == (0, None)
+    assert db.lire_offre(offre_id)["remise_en_file_le"] is None

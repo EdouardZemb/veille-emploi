@@ -3,6 +3,8 @@
 - **Statut** : accepté le 2026-12-28 (`veille-emploi#73`)
 - **Contexte amont** : l'ADR-0003, § 1, que celui-ci complète sur deux points : `reponse_recue`
   s'écrit de nouveau, et la base reçoit deux colonnes
+- **Complété par** : l'[ADR-0006](0006-la-file-montre-le-recent-et-le-vivant.md) : les offres nouvelles
+  passent devant une offre « Plus tard » échue
 
 ## Contexte
 

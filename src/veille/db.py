@@ -255,7 +255,8 @@ def _migrer(cx: sqlite3.Connection) -> None:
                             ("reference_annonce", "TEXT"),
                             ("date_entretien", "TEXT"),
                             ("date_reprise", "TEXT"),
-                            ("langue_choisie", "TEXT")):
+                            ("langue_choisie", "TEXT"),
+                            ("remise_en_file_le", "TEXT")):
         if nom not in colonnes:
             cx.execute(f"ALTER TABLE offres ADD COLUMN {nom} {definition}")
     cx.execute("CREATE INDEX IF NOT EXISTS idx_offres_titre ON offres(empreinte_titre)")
@@ -401,6 +402,9 @@ def changer_statut(
         champs["motif_ecartement"] = motif
     if statut == "candidature_envoyee" and canal:
         champs["canal_candidature"] = canal
+    if statut == "nouveau":
+        # Il vient de la remettre « À voir » : son délai dans la file repart (`etats.ancienne`).
+        champs["remise_en_file_le"] = datetime.now().isoformat(timespec="seconds")
 
     sets = ", ".join(f"{k} = ?" for k in champs)
     with connexion() as cx:
@@ -738,6 +742,33 @@ def offres_pour_a_faire(seuil: float) -> tuple[list[dict[str, Any]], int]:
             (seuil,),
         ).fetchone()["n"]
     return [_ligne_en_dict(r) for r in rows], sous
+
+
+def derniere_offre() -> int:
+    """Le numero de la derniere offre arrivee, 0 dans une base vide."""
+    with connexion() as cx:
+        return cx.execute("SELECT COALESCE(MAX(id), 0) FROM offres").fetchone()[0]
+
+
+def remettre_dans_la_file(offre_id: int) -> None:
+    """Une offre ancienne revient dans « A voir » : son delai repart, son statut ne change pas."""
+    with connexion() as cx:
+        cx.execute("UPDATE offres SET remise_en_file_le = ? WHERE id = ?",
+                   (datetime.now().isoformat(timespec="seconds"), offre_id))
+    journaliser(offre_id, "remise_en_file")
+
+
+def offres_a_rapprocher() -> list[dict[str, Any]]:
+    """De quoi reconnaitre un meme poste (`etats.ranger_les_memes_postes`) et le montrer en une
+    ligne : les offres en cours, sans leur texte. Une archivee n'y est que si on y postule."""
+    with connexion() as cx:
+        return [dict(r) for r in cx.execute(
+            """SELECT id, titre, employeur, lieu, source, statut, score, dossier_chemin,
+                      archivee_le, probablement_retiree
+               FROM offres
+               WHERE statut IN ('interessante','candidature_envoyee','relance_envoyee',
+                                'reponse_recue','entretien')
+                  OR (statut IN ('nouveau','a_traiter') AND archivee_le IS NULL)""")]
 
 
 def offres_candidatures() -> list[dict[str, Any]]:
@@ -1414,9 +1445,10 @@ def desarchiver(offre_id: int, motif: str = "") -> None:
         cx.execute(
             """UPDATE offres
                SET archivee_le = NULL, archive_motif = NULL, archive_protegee = 1,
-                   echecs_verification = 0, probablement_retiree = 0
+                   echecs_verification = 0, probablement_retiree = 0,
+                   remise_en_file_le = ?
                WHERE id = ?""",
-            (offre_id,),
+            (datetime.now().isoformat(timespec="seconds"), offre_id),
         )
     journaliser(offre_id, "desarchivee", motif or "remise dans le flux à la main")
 

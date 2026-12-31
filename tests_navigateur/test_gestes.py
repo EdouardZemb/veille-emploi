@@ -396,7 +396,9 @@ def test_se_deconnecter_efface_les_brouillons(telephone, parcours):  # noqa: F81
     telephone.click('.lien-plus[data-vue="reglages"]')
     telephone.get_by_role("button", name="Quitter").click()
     telephone.wait_for_url("**/connexion")
-    assert telephone.evaluate("Object.keys(localStorage).filter(c => c.startsWith('veille'))") == []
+    # Reste la visite de la file : des numéros d'offre et une heure, rien de ce qui a été saisi.
+    assert telephone.evaluate("""Object.keys(localStorage)
+        .filter(c => c.startsWith('veille') && c !== 'veille:file-vue')""") == []
 
 
 # --------------------------------------------------------------------------

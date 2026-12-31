@@ -225,7 +225,7 @@ function etiquetteAge(o) {
 // l'âge. Ce que la source n'a pas dit ne se montre pas, sauf le salaire, dont l'absence compte.
 function etiquettesOffre(o) {
   const contrat = [o.type_contrat, o.duree_mois ? `${Number(o.duree_mois)} mois` : ''].filter(Boolean).join(', ');
-  return `<div class="etiquettes">${etiquetteSalaire(o)}${[contrat, nomSource(o.source)].filter(Boolean)
+  return `<div class="etiquettes">${o.nouvelle ? '<span class="etiquette bon">Nouvelle</span>' : ''}${etiquetteSalaire(o)}${[contrat, nomSource(o.source)].filter(Boolean)
     .map(t => `<span class="etiquette">${echapper(t)}</span>`).join('')}${etiquetteAge(o)}</div>`;
 }
 
@@ -1095,6 +1095,7 @@ const RAISONS = {
   a_envoyer: 'Dossier prêt à envoyer',
   a_completer: 'Dossier incomplet',
   a_preparer: 'Dossier à préparer',
+  annonce_retiree: 'Annonce retirée',
 };
 
 // Les cinq états, et la mise de côté, tels que l'écran les nomme (`etats.py` produit ces clés).
@@ -1141,6 +1142,7 @@ const LIBELLES_EVENEMENT = {
   relance_envoyee: 'Relance envoyée',
   archivee: 'Archivée',
   desarchivee: 'Remise dans le flux',
+  remise_en_file: 'Remise dans la file',
   probablement_retiree: 'Probablement retirée',
   verifiee_par_edouard: 'Vérifiée par toi',
 };
@@ -1202,7 +1204,21 @@ function raisonLisible(o) {
   return `Entretien ${proche || `le ${jourLisible(jour)}`}${heure ? ` à ${heure}` : ''}`;
 }
 
+// Le verdict de la vérification peut se tromper : les deux réponses tiennent en un toucher.
+const GESTES_RETIREE = `<div class="actions ligne-retiree-actions">
+    <button class="discret" data-action="archiver">Archiver</button>
+    <button class="discret" data-action="en-ligne">Elle est encore en ligne</button>
+  </div>`;
+
 function ligneAFinir(o) {
+  if (o.raison === 'annonce_retiree') {
+    return `<article class="offre ligne-retiree" data-id="${Number(o.id)}">
+      <span class="raison annonce_retiree">${RAISONS.annonce_retiree}</span>
+      <button class="offre-titre" data-action="fiche">${echapper(o.titre)}</button>
+      ${employeurEtLieu(o)}
+      ${GESTES_RETIREE}
+    </article>`;
+  }
   return `<button class="offre ligne-a-finir" data-action="fiche" data-id="${Number(o.id)}">
     <span class="raison ${echapper(o.raison)}">${echapper(raisonLisible(o))}</span>
     <span class="offre-titre">${echapper(o.titre)}</span>
@@ -1257,6 +1273,36 @@ function liensVersToutes(d) {
     `<button data-vers-toutes>${echapper(t)}</button>`).join('')}</div>`;
 }
 
+// Les offres sorties de la file après 30 jours sans décision (`etats.ancienne`) : le Bilan les liste.
+function lienVersAnciennes(d) {
+  const n = Number(d.anciennes) || 0;
+  if (!n) return '';
+  return `<div class="vers-toutes"><button data-vers-anciennes>${n === 1
+    ? '1 offre de plus de 30 jours est passée' : `${n} offres de plus de 30 jours sont passées`} dans « Anciennes » ›</button></div>`;
+}
+
+// La visite de la file, pour marquer « Nouvelle » ce qui est arrivé depuis celle d'avant. `depuis`
+// et `jusque` sont des numéros d'offre, que la base donne dans l'ordre d'arrivée ; `le` ne se compare
+// qu'à l'horloge de cet appareil. Tant qu'on revient en moins de deux heures, la visite continue :
+// un geste, ou Android qui recharge la page, n'efface pas les marques.
+const CLE_VISITE_FILE = 'veille:file-vue';
+const DUREE_VISITE_MS = 2 * 3600 * 1000;
+
+function visiteDeLaFile() {
+  let v;
+  try { v = JSON.parse(localStorage.getItem(CLE_VISITE_FILE)); } catch { v = null; }
+  if (!v || !Number.isInteger(v.jusque)) return { depuis: null, finie: false };
+  const finie = !(Math.abs(Date.now() - v.le) < DUREE_VISITE_MS);
+  return { depuis: finie ? v.jusque : v.depuis, finie };
+}
+
+function noterVisiteDeLaFile(depuis, derniere) {
+  if (!Number.isInteger(derniere)) return;
+  try {
+    localStorage.setItem(CLE_VISITE_FILE, JSON.stringify({ depuis, jusque: derniere, le: Date.now() }));
+  } catch { /* navigation privée : rien ne se marque, ce n'est pas grave */ }
+}
+
 // Dix cartes tiennent en quelques écrans ; « Voir la suite » en montre dix de plus. Le nombre
 // montré vaut jusqu'au rechargement de la page : un geste sur une carte ne referme pas la suite.
 const PAS_DE_LA_FILE = 10;
@@ -1265,9 +1311,11 @@ let cartesMontrees = PAS_DE_LA_FILE;
 async function chargerAFaire() {
   const cible = $('#contenu-a-faire');
   try {
-    const d = await api('/api/a-faire');
+    const { depuis } = visiteDeLaFile();
+    const d = await api('/api/a-faire' + (Number.isInteger(depuis) ? `?depuis=${depuis}` : ''));
     SEUIL = d.seuil;
     dessinerAFaire(cible, d);
+    noterVisiteDeLaFile(depuis, d.derniere);
   } catch (e) {
     echecDuChargement(e, cible, "La file n'a pas pu se charger");
   }
@@ -1275,12 +1323,13 @@ async function chargerAFaire() {
 
 function dessinerAFaire(cible, d) {
   const seuil = echapper(d.seuil);
+  const aucune = `aucune offre ${d.anciennes ? 'récente ' : ''}au-dessus du seuil de ${seuil}.`;
   // Un rechargement après un geste ne referme pas « Plus tard ».
   const plusTardOuvert = Boolean($('details.plus-tard', cible)?.open);
   let html;
   if (!d.a_finir.length && !d.a_voir.length && !d.plus_tard.length) {
-    html = `<p class="resume">Rien à faire pour l'instant : aucune offre au-dessus du seuil de ${seuil}.</p>`
-      + liensVersToutes(d);
+    html = `<p class="resume">Rien à faire pour l'instant : ${aucune}</p>`
+      + liensVersToutes(d) + lienVersAnciennes(d);
   } else {
     html = '';
     if (d.a_finir.length) {
@@ -1290,8 +1339,8 @@ function dessinerAFaire(cible, d) {
     html += '<h2 class="titre-groupe">À voir</h2>';
     html += d.a_voir.length
       ? `<div class="liste">${d.a_voir.slice(0, cartesMontrees).map(carteAVoir).join('')}</div>`
-      : `<p class="resume">Aucune offre au-dessus du seuil de ${seuil}.</p>`;
-    html += `<div class="pied-de-la-file">${piedDeLaFile(d)}</div>`;
+      : `<p class="resume">A${aucune.slice(1)}</p>`;
+    html += `<div class="pied-de-la-file">${piedDeLaFile(d)}</div>${lienVersAnciennes(d)}`;
     if (d.plus_tard.length) {
       html += `<details class="plus-tard"${plusTardOuvert ? ' open' : ''}>
         <summary>Plus tard (${d.plus_tard.length})</summary>
@@ -1300,6 +1349,11 @@ function dessinerAFaire(cible, d) {
   }
   cible.innerHTML = html;
   brancherPiedDeLaFile(cible, d);
+  const anciennes = $('[data-vers-anciennes]', cible);
+  if (anciennes) anciennes.onclick = () => {
+    listeDemandee = 'anciennes';
+    afficherVue('bilan');
+  };
 }
 
 // « Voir la suite », ou, une fois la file entière à l'écran, les offres qu'elle ne porte pas.
@@ -1486,6 +1540,30 @@ function blocArchivee(o) {
     </div>`;
 }
 
+// La vérification a établi que l'annonce n'est plus en ligne (`etats.annonce_retiree`), mais l'offre
+// porte une candidature : la console le dit, et le laisse décider.
+function blocRetiree(o) {
+  if (!o.annonce_retiree || o.archivee_le) return '';
+  return `<div class="avert bloc-archivee">
+      <p><b>Annonce retirée</b><br>${echapper(o.archive_motif || '')}</p>
+      ${GESTES_RETIREE}
+    </div>`;
+}
+
+// Le même poste, collecté ailleurs : la file n'en garde qu'une ligne (`etats.ranger_les_memes_postes`),
+// et la fiche mène à l'autre offre, ou à l'adresse où la collecte a revu celle-ci.
+function blocMemePoste(o) {
+  const republiee = ['je_postule', 'envoyee', 'entretien'].includes(o.etat) ? o.republiee || [] : [];
+  if (!o.meme_poste && !republiee.length) return '';
+  const titre = o.meme_poste?.rangee ? 'Tu as déjà une candidature pour ce poste' : 'Le même poste, vu aussi ailleurs';
+  return `<section class="meme-poste">
+      <h3>${titre}</h3>
+      ${(o.meme_poste?.offres || []).map(x => ligneOffre(x, nomSource(x.source))).join('')}
+      ${republiee.length ? `<ul>${republiee.map(r => `<li>${echapper(nomSource(r.source))}, le ${
+        echapper(instantLisible(r.le))} ${lienAnnonce(r.url, "Voir l'annonce ›")}</li>`).join('')}</ul>` : ''}
+    </section>`;
+}
+
 // Le texte de l'annonce, sous les actions : c'est lui qu'on lit pour décider. Il se replie après
 // quelques lignes (style.css), et « Lire la suite » ne paraît que s'il dépasse
 // (`brancherAnnonce`). Un extrait se dit : ce qui élimine l'offre peut être dans le reste.
@@ -1549,7 +1627,9 @@ function contenuFiche(o) {
       ${annonce}
     </div>
     ${blocArchivee(o)}
+    ${blocRetiree(o)}
     <div class="actions ligne-actions">${actionsDeFiche(o)}</div>
+    ${blocMemePoste(o)}
     ${blocAnnonce(o)}
     <details class="repli" data-repli="score">
       <summary>Pourquoi ce score</summary>
@@ -2351,7 +2431,8 @@ const GROUPES_CANDIDATURES = ['je_postule', 'envoyee', 'entretien'];
 function ligneCandidature(o, groupe) {
   let repere = '';
   if (groupe === 'je_postule') {
-    if (!o.dossier) repere = 'à préparer';
+    if (o.annonce_retiree) repere = 'annonce retirée';
+    else if (!o.dossier) repere = 'à préparer';
     else repere = o.dossier_incomplet ? 'dossier incomplet' : 'dossier prêt';
   } else if (relanceAttendue(o)) repere = `relance le ${jourLisible(o.date_relance_due)}`;
   else if (o.statut === 'reponse_recue') {
@@ -2761,6 +2842,11 @@ document.addEventListener('click', ev => {
   else if (a === 'revenir') gesteNeuf(bouton, () => changerStatutPuisFiche(id, 'nouveau'));
   else if (a === 'notes') gesteNeuf(bouton, () => enregistrerNotes(id, bouton));
   else if (a === 'fiche') ouvrirFiche(id).catch(e => message(e.message, true));
+  else if (a === 'archiver' || a === 'en-ligne') gesteNeuf(bouton, async () => {
+    await constater(id, a === 'en-ligne');
+    if (dansFiche) await rouvrirFiche(id);
+  });
+  else if (a === 'remettre-file') gesteNeuf(bouton, () => remettreDansLaFile(id));
   else if (a === 'desarchiver') gesteNeuf(bouton, () => remettreDansLeFlux(id, dansFiche));
 });
 
@@ -2774,8 +2860,8 @@ let vueCourante = 'a-faire';
 // ---------------------------------------------------------------------------
 // Le Bilan (ADR-0003, § 6 ; décisions 7 et 8 du plan du lot 3)
 //
-// L'entonnoir et ses tableaux, puis trois listes repliées : les archivées, les
-// closes et les mises de côté. Chacune dit son vrai nombre dans son titre, et son
+// L'entonnoir et ses tableaux, puis quatre listes repliées : les anciennes, les archivées,
+// les closes et les mises de côté. Chacune dit son vrai nombre dans son titre, et son
 // plafond quand elle l'atteint. Une liste dépliée le reste quand le Bilan se
 // recharge : un geste fait dans une fiche ouverte depuis lui passe par `rafraichir()`.
 //
@@ -2827,6 +2913,23 @@ function carteArchivee(o) {
   </article>`;
 }
 
+// Une ancienne : ce qu'il faut pour la reconnaître, et le seul geste qui la ramène.
+function carteAncienne(o) {
+  return `
+  <article class="offre ancienne" data-id="${Number(o.id)}">
+    <div class="offre-haut">
+      <button class="offre-titre" data-action="fiche">${echapper(o.titre)}</button>
+      <span class="score">${echapper(o.score)}</span>
+    </div>
+    ${employeurEtLieu(o)}
+    ${etiquettesOffre(o)}
+    <div class="actions"><button data-action="remettre-file">Remettre dans la file</button></div>
+  </article>`;
+}
+
+// La liste que le lien d'un autre écran demande : le Bilan l'ouvre et y descend, une fois.
+let listeDemandee = '';
+
 // Ce qui situe une close : le motif d'une écartée, ou la réponse. Un refus ou une
 // acceptation peut garder en base le motif d'un ancien écartement, qui ne dit plus rien.
 function motifClose(o) {
@@ -2835,9 +2938,11 @@ function motifClose(o) {
   return o.motif_ecartement || '';
 }
 
-// Les trois listes. Les archivées viennent par date d'archivage, les autres par score : le
+// Les quatre listes. Les archivées viennent par date d'archivage, les autres par score : le
 // plafond (200 lignes, `app.py`) se dit selon l'ordre.
 const LISTES_BILAN = {
+  anciennes: { libelle: 'Anciennes', plafond: n => `les ${n} premières, par score`,
+               vide: 'Aucune offre ancienne.' },
   archivees: { libelle: 'Archivées', plafond: n => `les ${n} dernières archivées`,
                vide: 'Aucune annonce archivée pour l\'instant.' },
   closes: { libelle: 'Closes', plafond: n => `les ${n} premières, par score`,
@@ -2862,15 +2967,23 @@ function listeBilan(nom, total, lignes, ouvertes, intro = '') {
 async function chargerBilan() {
   const cible = $('#contenu-bilan');
   try {
-    const [e, archive, closes, deCote] = await Promise.all([
+    const [e, anciennes, archive, closes, deCote] = await Promise.all([
       api('/api/entonnoir'),
+      api('/api/anciennes'),
       api('/api/archive'),
       api('/api/offres?etat=close'),
       api('/api/offres?etat=mise_de_cote'),
     ]);
     // Lues après l'attente : une liste dépliée pendant le chargement le reste aussi.
     const ouvertes = $$('details[data-liste][open]', cible).map(d => d.dataset.liste);
+    const demandee = listeDemandee;
+    listeDemandee = '';
+    if (demandee) ouvertes.push(demandee);
     cible.innerHTML = blocsEntonnoir(e) + `<div class="listes-bilan">
+      ${listeBilan('anciennes', anciennes.total, anciennes.offres.map(carteAncienne), ouvertes,
+        `<p class="resume">Offres au-dessus du seuil restées 30 jours « À voir » sans décision. Elles
+          ont quitté la file, rien d'autre n'a changé : <b>Remettre dans la file</b> les y ramène
+          pour 30 jours.</p>`)}
       ${listeBilan('archivees', archive.nouvelles, archive.offres.map(carteArchivee), ouvertes,
         `<p class="resume">Annonces retirées de leur site. Rien n'est supprimé : le score,
           l'explication et tes notes sont conservés. Si une offre est là à tort,
@@ -2888,9 +3001,20 @@ async function chargerBilan() {
       marquerArchiveVue(archive.offres);
       compterPastilles();
     });
+    if (demandee) {
+      const resume = $(`details[data-liste="${demandee}"] > summary`, cible);
+      resume.scrollIntoView();
+      resume.focus({ preventScroll: true });
+    }
   } catch (err) {
     echecDuChargement(err, cible, "Le Bilan n'a pas pu se charger");
   }
+}
+
+async function remettreDansLaFile(id) {
+  await api(`/api/offres/${id}/remettre-dans-la-file`, { method: 'POST' });
+  message('De retour dans « À voir ».');
+  rafraichir();
 }
 
 // Le Bilan se recharge, la liste des archivées gardée ouverte. Le geste s'y fait, ou depuis la
@@ -3447,6 +3571,13 @@ function reprendreApresPanne() {
 }
 window.addEventListener('online', reprendreApresPanne);
 document.addEventListener('visibilitychange', reprendreApresPanne);
+
+// Rouverte après des heures en arrière-plan, l'application montrerait la file d'hier : elle se
+// recharge, sauf sous une fenêtre ouverte, où un geste est peut-être en cours.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && vueCourante === 'a-faire' && !$('#fenetre').open
+      && visiteDeLaFile().finie) rafraichir();
+});
 
 // Les écrans de « Plus » gardent son onglet allumé.
 const ONGLET_DE_VUE = {

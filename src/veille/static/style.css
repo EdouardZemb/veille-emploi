@@ -120,7 +120,7 @@ details.explication summary{cursor:pointer;color:var(--doux);font-size:.85rem;
 .titre-groupe{font-size:.95rem;margin:4px 0 10px;color:var(--doux);font-weight:600;
   text-transform:uppercase;letter-spacing:.04em}
 .liste + .titre-groupe{margin-top:22px}
-.carte-a-voir,.carte-plus-tard,.ligne-a-finir,.ligne-candidature{overflow-wrap:anywhere}
+.carte-a-voir,.carte-plus-tard,.ligne-a-finir,.ligne-retiree,.ligne-candidature{overflow-wrap:anywhere}
 .carte-a-voir .offre-haut,.carte-plus-tard .offre-haut{align-items:center}
 .carte-a-voir .actions button,.carte-plus-tard .actions button{min-height:44px}
 /* L'intitulé d'une carte ouvre sa fiche : un bouton qui se lit comme un titre. */
@@ -138,6 +138,13 @@ button.offre-titre:hover{text-decoration:underline}
 .repere{font-size:.78rem;font-weight:600;color:var(--accent)}
 .raison{font-size:.74rem;font-weight:650;color:var(--accent);text-transform:uppercase;letter-spacing:.04em}
 .raison.relance_due{color:var(--moyen)}
+.raison.annonce_retiree{color:var(--mauvais)}
+.ligne-retiree{border-left-color:var(--mauvais)}
+.ligne-retiree > .offre-titre{display:block;width:100%;margin:0}
+.ligne-retiree-actions button,.ancienne .actions button{min-height:44px}
+.meme-poste{margin:14px 0}
+.meme-poste .ligne-offre + .ligne-offre{margin-top:8px}
+.meme-poste ul{margin:8px 0 0;padding-left:18px;color:var(--doux);font-size:.88rem;overflow-wrap:anywhere}
 .voir-suite{width:100%;min-height:44px;margin-top:10px}
 .vers-toutes{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:8px}
 .vers-toutes button{min-height:44px;padding:0 4px;background:none;color:var(--accent);font-weight:500}
@@ -172,7 +179,7 @@ details.plus-tard > .liste{margin-top:6px}
 .vue details.repli > summary{min-height:44px;padding-block:11px;cursor:pointer;color:var(--doux);font-weight:600}
 .vue details.repli > .liste{margin:4px 0 14px}
 .listes-bilan details.repli:last-child{border-bottom:1px solid var(--trait)}
-.listes-bilan .archivee{overflow-wrap:anywhere}
+.listes-bilan .archivee,.listes-bilan .ancienne{overflow-wrap:anywhere}
 #contenu-bilan td{overflow-wrap:anywhere}
 /* Une proposition à classer : sa case et son intitulé se touchent ensemble. */
 #contenu-criteres{overflow-wrap:anywhere}

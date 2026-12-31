@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from veille import etats
-from veille.models import STATUTS
+from veille.models import STATUTS, cle_poste
 
 AUJ = date(2026, 11, 20)
 
@@ -353,3 +353,187 @@ def test_un_lien_d_entree_se_traduit_en_etat(filtre, etat):
 @pytest.mark.parametrize("filtre", [None, "", "nouveau", "inconnu", "close"])
 def test_un_lien_vers_la_file_ne_demande_aucun_etat(filtre):
     assert etats.etat_du_lien(filtre) is None
+
+
+# --- La file ne montre que le récent et le vivant (ADR-0006) ------------------------------
+
+
+def test_les_nouvelles_passent_devant_puis_les_revenues_puis_le_score():
+    offres = [
+        _o(10, "nouveau", 90), _o(11, "nouveau", 50), _o(12, "nouveau", 60),
+        _o(3, "a_traiter", 10, date_reprise="2026-11-20"), _o(4, "nouveau", 70),
+    ]
+    file = etats.composer_a_faire(offres, 45, AUJ, depuis=10)
+    assert _ids(file["a_voir"]) == [12, 11, 3, 10, 4]
+    assert [o.get("nouvelle") for o in file["a_voir"]] == [True, True, None, False, False]
+
+
+def test_sans_visite_d_avant_aucune_n_est_nouvelle():
+    file = etats.composer_a_faire([_o(1, "nouveau", 50), _o(2, "nouveau", 60)], 45, AUJ)
+    assert _ids(file["a_voir"]) == [2, 1]
+    assert [o["nouvelle"] for o in file["a_voir"]] == [False, False]
+
+
+@pytest.mark.parametrize("champs, attendu", [
+    ({"date_collecte": "2026-10-21T08:00:00"}, True),
+    ({"date_collecte": "2026-10-22T08:00:00"}, False),
+    ({"date_collecte": "2026-08-01T08:00:00", "remise_en_file_le": "2026-10-22T23:00:00"}, False),
+    ({"date_collecte": "2026-08-01T08:00:00", "remise_en_file_le": "2026-10-21T01:00:00"}, True),
+    ({"date_collecte": "2026-08-01T08:00:00", "remise_en_file_le": None}, True),
+    ({"date_collecte": "illisible"}, False),
+    ({"date_collecte": None}, False),
+])
+def test_trente_jours_sans_decision_font_une_ancienne(champs, attendu):
+    assert etats.ancienne({"statut": "nouveau", **champs}, AUJ) is attendu
+
+
+@pytest.mark.parametrize("statut", [s for s in STATUTS if s != "nouveau"])
+def test_seule_une_offre_sans_decision_vieillit(statut):
+    assert etats.ancienne({"statut": statut, "date_collecte": "2026-01-01"}, AUJ) is False
+
+
+def test_les_anciennes_quittent_la_file_par_score():
+    vieille = {"date_collecte": "2026-08-01T08:00:00"}
+    offres = [
+        _o(1, "nouveau", 50, **vieille), _o(2, "nouveau", 80, **vieille), _o(3, "nouveau", 60),
+        _o(4, "nouveau", 44, **vieille), _o(5, "nouveau", 90, archivee_le="2026-11-01", **vieille),
+        _o(6, "a_traiter", 90, **vieille),
+    ]
+    file = etats.composer_a_faire(offres, 45, AUJ, limite_a_voir=1)
+    assert _ids(file["a_voir"]) == [3]
+    assert file["a_voir_restantes"] == 0
+    assert _ids(file["anciennes"]) == [2, 1]
+    assert _ids(file["plus_tard"]) == [6]
+
+
+@pytest.mark.parametrize("champs, raison", [
+    ({"probablement_retiree": 1}, "annonce_retiree"),
+    ({"probablement_retiree": 1, "dossier_chemin": "", }, "annonce_retiree"),
+    ({"probablement_retiree": 1, "dossier_incomplet": True}, "annonce_retiree"),
+    # Archivée par la vérification avant « Je postule » : il n'a encore rien décidé.
+    ({"archivee_le": "2026-11-10", "verifiee_par": "auto"}, "annonce_retiree"),
+    # Archivée de sa main : plus rien à finir.
+    ({"archivee_le": "2026-11-10", "verifiee_par": "edouard"}, None),
+    # Signalée retirée, après son dernier constat « encore en ligne ».
+    ({"probablement_retiree": 1, "verifiee_par": "edouard"}, "annonce_retiree"),
+    # Ce que la console n'a pas pu vérifier n'est jamais dit retiré.
+    ({"probablement_retiree": 0, "verdict_verification": "interdite"}, "a_envoyer"),
+    ({"probablement_retiree": 0, "verdict_verification": "injoignable"}, "a_envoyer"),
+    # Une première absence n'est pas encore une preuve.
+    ({"probablement_retiree": 0, "verdict_verification": "retiree", "echecs_verification": 1},
+     "a_envoyer"),
+])
+def test_un_dossier_dont_l_annonce_est_retiree_le_dit(champs, raison):
+    offre = {"statut": "interessante", "dossier_chemin": "d", **champs}
+    assert etats.raison_a_finir(offre, AUJ) == raison
+
+
+def test_une_candidature_envoyee_ne_se_dit_pas_retiree():
+    offre = {"statut": "candidature_envoyee", "probablement_retiree": 1,
+             "date_relance_due": "2026-11-20"}
+    assert etats.annonce_retiree(offre) is False
+    assert etats.raison_a_finir(offre, AUJ) == "relance_due"
+
+
+def test_les_annonces_retirees_ferment_a_finir():
+    file = etats.composer_a_faire([
+        _o(1, "interessante", 50, probablement_retiree=1, dossier_chemin="d"),
+        _o(2, "interessante", 90, probablement_retiree=1), _o(3, "interessante", 10),
+    ], 45, AUJ)
+    assert _ids(file["a_finir"]) == [3, 2, 1]
+
+
+def test_candidatures_dit_l_annonce_retiree():
+    groupes = etats.grouper_candidatures([
+        _o(1, "interessante", 90, probablement_retiree=1), _o(2, "interessante", 10)])
+    assert [o["annonce_retiree"] for o in groupes["je_postule"]] == [True, False]
+
+
+def _p(id, statut, lieu="Bourg-Exemple", titre="Testeur", employeur="Exemple SA", **champs):
+    return _o(id, statut, 60, titre=titre, employeur=employeur, lieu=lieu, **champs)
+
+
+def test_un_poste_une_ligne_dans_a_finir():
+    """Le dossier prêt l'emporte sur celui à préparer, puis la première vue."""
+    offres = [_p(1, "interessante"), _p(2, "interessante", dossier_chemin="d"),
+              _p(3, "interessante"), _p(4, "nouveau"), _p(5, "a_traiter")]
+    assert etats.ranger_les_memes_postes(offres) == {1: 2, 3: 2, 4: 2, 5: 2}
+    file = etats.composer_a_faire(offres, 45, AUJ)
+    assert _ids(file["a_finir"]) == [2]
+    assert file["a_voir"] == file["plus_tard"] == file["anciennes"] == []
+
+
+def test_une_offre_rangee_n_arrete_pas_la_composition():
+    offres = [_p(1, "interessante"), _p(2, "nouveau"), _p(3, "nouveau", titre="Autre")]
+    assert _ids(etats.composer_a_faire(offres, 45, AUJ)["a_voir"]) == [3]
+
+
+@pytest.mark.parametrize("statut", ["candidature_envoyee", "relance_envoyee", "reponse_recue",
+                                    "entretien"])
+def test_un_poste_deja_envoye_range_les_autres(statut):
+    offres = [_p(1, "interessante", dossier_chemin="d"), _p(2, statut), _p(3, "nouveau")]
+    assert etats.ranger_les_memes_postes(offres) == {1: 2, 3: 2}
+
+
+def test_une_candidature_envoyee_ne_se_range_jamais():
+    offres = [_p(1, "candidature_envoyee"), _p(2, "candidature_envoyee"), _p(3, "entretien"),
+              _p(4, "nouveau")]
+    assert etats.ranger_les_memes_postes(offres) == {4: 3}
+
+
+@pytest.mark.parametrize("autre", [
+    {"lieu": "Ville-Exemple"}, {"lieu": ""}, {"lieu": None}, {"titre": "Testeur senior"},
+    {"employeur": "Autre Exemple"}, {"employeur": ""}, {"titre": None},
+])
+def test_dans_le_doute_deux_lignes(autre):
+    offres = [_p(1, "interessante"), _p(2, "interessante", **autre)]
+    assert etats.ranger_les_memes_postes(offres) == {}
+
+
+def test_le_meme_poste_dans_deux_villes_garde_ses_deux_lignes():
+    offres = [_p(1, "interessante"), _p(2, "interessante", lieu="Ville-Exemple"),
+              _p(3, "nouveau", lieu="Ville-Exemple")]
+    assert etats.ranger_les_memes_postes(offres) == {3: 2}
+    assert _ids(etats.composer_a_faire(offres, 45, AUJ)["a_finir"]) == [1, 2]
+
+
+def test_une_offre_sans_employeur_n_empeche_pas_de_ranger_les_autres():
+    offres = [_p(1, "entretien", employeur=""), _p(2, "interessante"), _p(3, "nouveau"),
+              _p(4, "nouveau", employeur="")]
+    assert etats.ranger_les_memes_postes(offres) == {3: 2}
+
+
+def test_deux_lieux_absents_sont_le_meme():
+    offres = [_p(1, "interessante", lieu=None), _p(2, "nouveau", lieu="")]
+    assert etats.ranger_les_memes_postes(offres) == {2: 1}
+
+
+def test_rien_ne_se_range_sous_une_annonce_retiree():
+    """La nouvelle est peut-être la seule encore en ligne ; la retirée garde sa ligne."""
+    offres = [_p(1, "interessante", dossier_chemin="d", probablement_retiree=1), _p(2, "nouveau"),
+              _p(3, "interessante", archivee_le="2026-11-01", verifiee_par="edouard")]
+    assert etats.ranger_les_memes_postes(offres) == {}
+
+
+def test_deux_offres_a_voir_restent_deux_et_une_close_ne_range_rien():
+    offres = [_p(1, "nouveau"), _p(2, "nouveau"), _p(3, "refus"), _p(4, "differee"),
+              _p(5, "ecartee")]
+    assert etats.ranger_les_memes_postes(offres) == {}
+
+
+@pytest.mark.parametrize("un, autre", [
+    (("Testeur (H/F)", "Exemple SA"), ("Testeur", "Exemple")),
+    (("Testeur (m/w/d)", "EXEMPLE GmbH"), ("Testeur H-F", "Exemple Sàrl")),
+    (("Ingénieur qualité", "Éxemple"), ("ingenieur qualite", "Exemple")),
+])
+def test_un_poste_se_reconnait_d_une_source_a_l_autre(un, autre):
+    assert cle_poste(*un) == cle_poste(*autre) != ""
+
+
+@pytest.mark.parametrize("un, autre", [
+    (("Testeur 50 %", "Exemple"), ("Testeur 100 %", "Exemple")),
+    (("Développeur C", "Exemple"), ("Développeur D", "Exemple")),
+    (("Testeur", "SA"), ("Testeur", "AG")),
+])
+def test_deux_postes_restent_distincts(un, autre):
+    assert cle_poste(*un) != cle_poste(*autre)
