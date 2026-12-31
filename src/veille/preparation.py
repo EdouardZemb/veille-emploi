@@ -339,8 +339,8 @@ def dossier_pret(offre: Mapping[str, Any]) -> dict[str, Any] | None:
 def dire_les_incomplets(offres: Iterable[dict[str, Any]]) -> None:
     """Pose `dossier_incomplet`, et `lettre_a_completer`, sur chaque offre « Je postule » qui a
     un dossier : les listes et la fiche disent alors la même chose que l'écran du dossier. Un
-    dossier qui a quitté le disque n'est pas dit prêt. Un dossier qui ne se lit pas (une génération l'écrit peut-être en ce
-    moment, ou un fichier est abîmé) non plus, et n'empêche pas la file de s'afficher."""
+    dossier qui a quitté le disque n'est pas dit prêt. Un dossier qui ne se lit pas (une génération
+    l'écrit peut-être en ce moment, ou un fichier est abîmé) non plus, et n'empêche pas la file de s'afficher."""
     for offre in offres:
         if offre["statut"] != "interessante" or not offre["dossier_chemin"]:
             continue
