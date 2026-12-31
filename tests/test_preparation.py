@@ -59,13 +59,13 @@ DESTINATAIRE_VIDE = {
 # L'avertissement de « Dossier prêt » quand la base porte un autre destinataire que la lettre.
 ECART = (
     "Un autre destinataire est enregistré, que la lettre n'a pas encore. Pour l'y mettre, touche "
-    "« Modifier le destinataire »."
+    "« Mettre dans la lettre »."
 )
 
 # Écrite en entier, comme les autres phrases de l'écran : un mot changé se voit ici.
 PDF_A_REFAIRE = (
     "Le PDF et le zip n'ont pas encore ta dernière lettre : le PDF n'a pas pu être refait. Ton texte "
-    "est gardé. Touche « Modifier la lettre », puis « Enregistrer », avant d'envoyer."
+    "est gardé. Touche « Modifier », puis « Enregistrer », avant d'envoyer."
 )
 
 DEFAUTS = {
@@ -259,7 +259,7 @@ def _dossier_attendu(
         "archive": True,
         "destinataire": DESTINATAIRE_VIDE,
         "destinataire_lettre": note,
-        "destinataire_en_rouge": False,
+        "a_completer": 0,
         "lettre": a_lire,
         "retouchee": False,
         "incomplet": False,
@@ -684,7 +684,7 @@ def test_le_dossier_pret_liste_les_pieces_du_paquet_d_envoi():
         "archive": True,
         "destinataire": DESTINATAIRE_VIDE,
         "destinataire_lettre": None,
-        "destinataire_en_rouge": False,
+        "a_completer": 0,
         "lettre": False,
         "retouchee": False,
         "incomplet": False,
@@ -700,7 +700,7 @@ def test_sans_paquet_d_envoi_le_dossier_pret_n_a_aucune_piece():
     offre_id, _ = _dossier_sur_disque(["cv.fr.pdf", "lettre-de-motivation.md"])
     assert preparation.dossier_pret(db.lire_offre(offre_id)) == {
         "nom": NOM_DOSSIER, "pieces": [], "archive": False, "destinataire": DESTINATAIRE_VIDE,
-        "destinataire_lettre": None, "destinataire_en_rouge": False, "lettre": True,
+        "destinataire_lettre": None, "a_completer": 0, "lettre": True,
         "retouchee": False,
         "incomplet": True, "langue_a_choisir": False, "langue_choisie": "",
         "avertissements": [],
@@ -712,7 +712,7 @@ def test_un_paquet_tronque_vaut_un_paquet_absent():
     _paquet(repertoire).write_bytes(b"PK\x03\x04 tronque")
     assert preparation.dossier_pret(db.lire_offre(offre_id)) == {
         "nom": NOM_DOSSIER, "pieces": [], "archive": False, "destinataire": DESTINATAIRE_VIDE,
-        "destinataire_lettre": None, "destinataire_en_rouge": False, "lettre": False,
+        "destinataire_lettre": None, "a_completer": 0, "lettre": False,
         "retouchee": False,
         "incomplet": True, "langue_a_choisir": False, "langue_choisie": "",
         "avertissements": [],
@@ -1314,24 +1314,19 @@ def _dossier_a_la_lettre(texte, squelette=""):
     return offre_id, repertoire
 
 
-@pytest.mark.parametrize(("texte", "en_rouge"), [
-    ("Madame, Monsieur,", False),
-    ("Bonjour [[contact - À COMPLÉTER]],", True),
-    ("Bonjour [[nom du contact - À COMPLÉTER]],", True),
-    ("Bonjour [[civilité du contact - À COMPLÉTER]],", True),
-    ("[[adresse de l'entreprise - À COMPLÉTER]]", True),
-    ("Bonjour [[contact_civilite - À COMPLÉTER]],", True),
-    ("[[adresse_entreprise - À COMPLÉTER]]", True),
-    # Un autre trou de la lettre ne parle pas du destinataire.
-    ("[[ton téléphone]] et [[contrat - À COMPLÉTER]]", False),
+@pytest.mark.parametrize(("texte", "nombre"), [
+    ("Madame, Monsieur,", 0),
+    ("Bonjour [[nom du contact - À COMPLÉTER]],\n\n[[ton téléphone]]", 2),
     # Une note du gabarit n'est pas dans le PDF.
-    ("Madame, Monsieur,\n\n<!-- [[contact - À COMPLÉTER]] -->", False),
+    ("Madame, Monsieur,\n\n<!-- [[contact - À COMPLÉTER]] -->", 0),
 ])
-def test_le_destinataire_n_est_en_rouge_que_si_la_lettre_le_montre(texte, en_rouge):
+def test_les_passages_a_completer_se_comptent_sur_l_ecran_et_dans_la_file(texte, nombre):
     offre_id, _ = _dossier_a_la_lettre(texte)
-    d = preparation.dossier_pret(db.lire_offre(offre_id))
-    assert d["destinataire_en_rouge"] is en_rouge
-    assert d["lettre"] is True
+    offre = db.lire_offre(offre_id)
+    d = preparation.dossier_pret(offre)
+    assert (d["a_completer"], d["lettre"], d["incomplet"]) == (nombre, True, False)
+    preparation.dire_les_incomplets([offre])
+    assert (offre["lettre_a_completer"], offre["dossier_incomplet"]) == (nombre, False)
 
 
 def test_le_squelette_se_redit_a_chaque_ouverture_tant_que_la_lettre_l_est():
@@ -1408,6 +1403,7 @@ def test_les_listes_ne_jugent_que_les_dossiers_a_envoyer():
     offres = [db.lire_offre(i) for i in (envoyee, _offre("interessante"), disparu, dernier)]
     preparation.dire_les_incomplets(offres)
     assert [o.get("dossier_incomplet") for o in offres] == [None, None, True, False]
+    assert [o.get("lettre_a_completer") for o in offres] == [None, None, 0, 0]
 
 
 def test_un_dossier_illisible_n_est_pas_dit_pret():

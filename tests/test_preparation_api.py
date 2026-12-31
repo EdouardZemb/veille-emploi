@@ -512,8 +512,8 @@ def test_le_squelette_se_dit_a_la_generation_et_a_la_reouverture(
     assert [d["genere"] for d in ouvertures] == [True, False]
     for d in ouvertures:
         assert sum("squelette" in a for a in d["avertissements"]) == 1, d["avertissements"]
-        # L'exemple dit « Madame, Monsieur, » : rien n'est en rouge.
-        assert d["dossier"]["destinataire_en_rouge"] is False
+        # L'exemple dit « Madame, Monsieur, » : rien n'est en rouge pour le destinataire.
+        assert "contact" not in dossier.lire_lettre(_repertoire(offre_id))
 
 
 def test_les_passages_a_completer_se_disent_une_seule_fois(
@@ -543,8 +543,9 @@ def test_la_lettre_se_lit_telle_que_le_pdf_la_montre(connecte):
     source.write_text("**Objet** <script>x</script>\n\n[[trou]]\n\n<!-- note -->\n\n"
                       "Notes de gabarit\n\nAprès", encoding="utf-8")
     r = connecte.get(f"/api/offres/{offre_id}/lettre/lecture")
-    assert r.json() == {"html": "<p><strong>Objet</strong> &lt;script&gt;x&lt;/script&gt;</p>\n"
-                                '<p><span class="acompleter">[trou]</span></p>'}
+    assert r.json() == {"paragraphes": [
+        {"html": "<p><strong>Objet</strong> &lt;script&gt;x&lt;/script&gt;</p>", "origine": None},
+        {"html": '<p><span class="acompleter">[trou]</span></p>', "origine": None}]}
     source.unlink()
     assert connecte.get(f"/api/offres/{offre_id}/lettre/lecture").status_code == 404
     assert connecte.get("/api/offres/999999/lettre/lecture").status_code == 404

@@ -228,14 +228,16 @@ def empreinte_statique(nom: str) -> str:
 
 
 def _avec_l_offre(chemin: str, request: Request) -> str:
-    """`chemin`, avec l'offre qu'une notification demande (`?offre=<id>`).
+    """`chemin`, avec l'offre, ou le dossier, qu'une notification demande (`?offre=<id>`,
+    `?dossier=<id>`).
 
     Seul un entier positif passe : la page de connexion est ouverte a tous, et cette
     valeur finit dans une adresse.
     """
-    demandee = request.query_params.get("offre", "")
-    if re.fullmatch(r"[1-9][0-9]{0,17}", demandee):
-        return f"{chemin}?offre={demandee}"
+    for cle in ("offre", "dossier"):
+        demandee = request.query_params.get(cle, "")
+        if re.fullmatch(r"[1-9][0-9]{0,17}", demandee):
+            return f"{chemin}?{cle}={demandee}"
     return chemin
 
 
@@ -616,6 +618,8 @@ def api_appliquer_affinement(offre_id: int):
         proposition.read_text(encoding="utf-8"), encoding="utf-8")
     _lettre.historiser(base, "affinee")
     resultat = _dossier.regenerer_pdf(base)
+    # Le brouillon de Claude qui attendait à côté est maintenant la lettre.
+    redaction.dire_pris(base)
     db.journaliser(offre_id, "lettre_affinee_appliquee", "")
     return {"ok": True, "pdf": resultat}
 
@@ -960,8 +964,9 @@ def api_preparer(offre_id: int, demande: DemandePreparation):
     reponse = _ecrire_le_dossier(offre_id, lambda: preparation.preparer(
         offre_id, texte=demande.texte, forcer=demande.forcer, regenerer=demande.regenerer,
     ))
-    if isinstance(reponse, dict) and reponse["genere"]:
+    if isinstance(reponse, dict) and reponse["genere"] and reglages.lire_accord_redaction():
         # Le dossier est rendu avec la lettre assemblée ; le brouillon de Claude la remplace ensuite.
+        # Sans l'accord donné dans Réglages, rien ne part seul (ADR-0007).
         _lancer_la_redaction(offre_id)
     return reponse
 
@@ -1003,13 +1008,32 @@ def api_ouvrir_lettre(offre_id: int):
 class DemandeDestinataire(BaseModel):
     paragraphes: list[str]
     anciens: list[dict[str, str]]
+    nom: str | None = None
 
 
 @app.post("/api/offres/{offre_id}/lettre/destinataire", dependencies=[Depends(auth.exiger_session)])
 def api_poser_destinataire(offre_id: int, demande: DemandeDestinataire):
     """Le texte de l'éditeur avec le destinataire enregistré (`retouche.poser_destinataire`)."""
-    return _lire_la_lettre(
-        lambda: retouche.poser_destinataire(offre_id, demande.paragraphes, demande.anciens))
+    return _lire_la_lettre(lambda: retouche.poser_destinataire(
+        offre_id, demande.paragraphes, demande.anciens, demande.nom))
+
+
+class NomDuDestinataire(BaseModel):
+    nom: str | None = None
+
+
+@app.post("/api/offres/{offre_id}/destinataire", dependencies=[Depends(auth.exiger_session)])
+def api_adresser(offre_id: int, demande: NomDuDestinataire):
+    """Le champ en tête de la lettre : le nom s'y met, et le PDF se refait (`retouche.adresser`)."""
+    refus = _refus_sans_configuration_hors_conteneur()
+    if refus is not None:
+        return refus
+    offre = db.lire_offre(offre_id)
+    base = dossier.chemin_du_dossier(offre) if offre else None
+    if base is not None and (redaction.lire_etat(base) or {}).get("etat") == redaction.EN_COURS:
+        # La lettre changée sous elle, la rédaction en cours finirait à côté.
+        return _erreur(409, "redaction_en_cours")
+    return _ecrire_le_dossier(offre_id, lambda: retouche.adresser(offre_id, demande.nom))
 
 
 @app.get("/api/offres/{offre_id}/lettre/versions", dependencies=[Depends(auth.exiger_session)])
@@ -1046,11 +1070,11 @@ def api_redaction(offre_id: int):
     acces = redaction.disponible()
     corps = {"possible": acces.possible, "raison": acces.raison,
              "ce_qui_part": redaction.CE_QUI_PART,
+             "accord": bool(reglages.lire_accord_redaction()),
              **(redaction.avec_les_choix(base, etat) if etat else {"etat": ""})}
-    if corps["etat"] == redaction.PRETE:
-        # L'écran, ouvert avant la rédaction, montre encore ce qui manquait à l'ancienne lettre.
-        pret = preparation.dossier_pret(offre) or {}
-        corps |= {c: pret[c] for c in ("avertissements", "destinataire_en_rouge") if c in pret}
+    if corps["etat"] not in ("", redaction.EN_COURS):
+        # L'écran, ouvert avant la rédaction, montre encore l'ancienne lettre et ce qui y manquait.
+        corps["dossier"] = preparation.dossier_pret(offre)
     return corps
 
 
@@ -1080,13 +1104,16 @@ def api_choisir_variante(offre_id: int, choix: ChoixDeVariante):
 
 @app.get("/api/offres/{offre_id}/lettre/lecture", dependencies=[Depends(auth.exiger_session)])
 def api_lire_lettre(offre_id: int):
-    """La lettre du dossier à lire dans la console : le HTML que le PDF met en page, échappé."""
+    """La lettre du dossier à lire dans la console, paragraphe par paragraphe : le HTML que le PDF
+    met en page, échappé, et d'où vient chacun quand Claude l'a écrit (`redaction.origines`)."""
     offre = db.lire_offre(offre_id)
     repertoire = dossier.chemin_du_dossier(offre) if offre else None
     texte = dossier.lire_lettre(repertoire) if repertoire is not None else None
     if texte is None:
         raise HTTPException(404, "aucune lettre dans ce dossier")
-    return {"html": rendu.lettre_en_html(texte)}
+    return {"paragraphes": [
+        {"html": rendu.lettre_en_html(bloc), "origine": origine}
+        for bloc, origine in redaction.origines(repertoire, rendu.blocs_rendus(texte))]}
 
 
 @app.get("/api/offres/{offre_id}/dossier/archive", dependencies=[Depends(auth.exiger_session)])
@@ -1460,6 +1487,7 @@ def api_reglages():
         "seuil": reglages.lire_seuil(),
         "frequence": reglages.lire_frequence(),
         "sources": reglages.etat_sources(),
+        "redaction": _reglage_redaction(),
         "emplacement_kit": str(CHEMIN_KIT),
         "emplacement_base": str(db.CHEMIN_DB),
     }
@@ -1476,6 +1504,23 @@ def api_changer_seuil(corps: NouveauSeuil):
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"ok": True, "seuil": reglages.lire_seuil()}
+
+
+def _reglage_redaction() -> dict[str, Any]:
+    acces = redaction.disponible()
+    return {"accord": reglages.lire_accord_redaction(), "ce_qui_part": redaction.CE_QUI_PART,
+            "possible": acces.possible}
+
+
+class AccordRedaction(BaseModel):
+    accord: bool
+
+
+@app.post("/api/reglages/redaction", dependencies=[Depends(auth.exiger_session)])
+def api_accord_redaction(corps: AccordRedaction):
+    """Donne ou retire l'accord : « Je postule » lance alors, ou non, la rédaction (ADR-0007)."""
+    reglages.ecrire_accord_redaction(corps.accord)
+    return {"ok": True, "redaction": _reglage_redaction()}
 
 
 class NouvelleFrequence(BaseModel):

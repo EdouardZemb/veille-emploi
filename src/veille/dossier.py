@@ -32,7 +32,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from . import accord, lettre
+from . import accord, destinataire, lettre
 from .config import CHEMIN_DOSSIERS, CHEMIN_GABARITS, CHEMIN_KIT, normaliser
 
 log = logging.getLogger(__name__)
@@ -599,7 +599,7 @@ def _choisir_lettre(offre: dict[str, Any]) -> tuple[Path | None, str]:
             return chemin, (
                 f"Ton kit n'a pas de lettre en {langue_lisible(langue)} pour cette "
                 f"offre : celle-ci n'est qu'un squelette, sans aucune de tes phrases. "
-                f"Touche « Modifier la lettre » pour l'écrire, ou dépose une lettre "
+                f"Touche « Modifier » pour l'écrire, ou dépose une lettre "
                 f"dans ton kit, puis régénère le dossier."
             )
         return chemin, ""
@@ -683,6 +683,16 @@ def _inserer_paragraphe(gabarit: str, paragraphe: str) -> str:
     return saut.join(sortie)
 
 
+def _adresser(contenu: str, offre: Mapping[str, Any]) -> str:
+    """La lettre remplie, son destinataire à ses places, ou sans passage en rouge pour lui
+    (`destinataire.mettre`). Les notes internes, après la lettre, restent telles quelles."""
+    blocs = lettre.decouper(contenu)
+    n = destinataire.avant_les_notes(blocs)
+    return lettre.recoller([*destinataire.mettre(
+        blocs[:n], _valeurs(offre), str(offre.get("employeur") or ""),
+        _langue_du_gabarit(contenu) == "en"), *blocs[n:]])
+
+
 def regenerer_pdf(repertoire) -> dict[str, Any]:
     """Refait le PDF et les deux paquets apres un changement de lettre.
 
@@ -741,25 +751,10 @@ def marqueurs_restants(repertoire: Path) -> int:
     return rendu.compter_marqueurs(lire_lettre(repertoire) or "")
 
 
-# Les marqueurs que `_valeurs` remplit avec le destinataire. La reference n'y est pas : vide,
-# elle disparait de la lettre au lieu de s'y montrer.
-_MARQUEURS_DESTINATAIRE = ("contact", "contact_civilite", "adresse_entreprise")
-
-
 def lire_lettre(repertoire: Path) -> str | None:
     """Le texte source de la lettre du dossier ; None sans lettre."""
     source = Path(repertoire) / lettre.NOM_LETTRE
     return source.read_text(encoding="utf-8") if source.is_file() else None
-
-
-def destinataire_en_rouge(repertoire: Path) -> bool:
-    """Le PDF de la lettre montre-t-il en rouge un marqueur de destinataire ? Un gabarit qui
-    n'en porte aucun (« Madame, Monsieur, ») ne laisse rien à compléter."""
-    from . import rendu
-
-    noms = {m.split(" - ")[0].strip() for m in rendu.marqueurs(lire_lettre(repertoire) or "")}
-    # La clé elle-même se lit dans les lettres d'avant les libellés.
-    return any(cle in noms or accord.LIBELLES[cle] in noms for cle in _MARQUEURS_DESTINATAIRE)
 
 
 def chemin_du_dossier(offre: Mapping[str, Any]) -> Path | None:
@@ -888,7 +883,7 @@ def generer(offre: dict[str, Any]) -> ResultatDossier:
             offre, langue=_langue_du_gabarit(texte_gabarit)
         )
         brut = _inserer_paragraphe(texte_gabarit, assemble.paragraphe)
-        contenu, _ = _remplir(brut, valeurs)
+        contenu = _adresser(_remplir(brut, valeurs)[0], offre)
         (cible / "lettre-de-motivation.md").write_text(contenu, encoding="utf-8")
         # La méta d'une lettre retouchée ne décrit plus celle-ci, que personne n'a encore reprise.
         (cible / lettre.NOM_META).unlink(missing_ok=True)

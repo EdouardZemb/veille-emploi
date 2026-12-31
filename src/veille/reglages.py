@@ -77,6 +77,23 @@ def ecrire_seuil(valeur: float) -> None:
 
 
 # --------------------------------------------------------------------------
+# Accord pour la redaction par Claude (ADR-0007)
+# --------------------------------------------------------------------------
+
+
+def lire_accord_redaction() -> str:
+    """Le jour ou l'accord a ete donne (AAAA-MM-JJ) ; vide sans accord, l'etat par defaut."""
+    return db.lire_reglage("accord_redaction") or ""
+
+
+def ecrire_accord_redaction(accord: bool) -> None:
+    """Donne l'accord, ou le retire. Le redonner garde sa date."""
+    if accord and lire_accord_redaction():
+        return
+    db.ecrire_reglage("accord_redaction", datetime.now(PARIS).date().isoformat() if accord else "")
+
+
+# --------------------------------------------------------------------------
 # Frequence de collecte
 # --------------------------------------------------------------------------
 

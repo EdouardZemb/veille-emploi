@@ -509,8 +509,11 @@ def test_un_mot_de_la_lettre_n_est_pas_pris_pour_le_destinataire(avant, apres):
     offre_id, _ = _offre()
     db.maj_champs(offre_id, **COURT_APRES)
     r = retouche.poser_destinataire(offre_id, [avant], [COURT])
-    assert r["paragraphes"] == [apres or avant]
-    assert bool(r["remplacements"]) == bool(apres)
+    # Une formule d'appel qui ne le nomme pas reçoit une ligne au-dessus d'elle ; elle ne bouge pas.
+    ajoute = r["paragraphes"][:-1]
+    assert ajoute in ([], ["À l'attention de Monsieur Bruno Petit"])
+    assert r["paragraphes"][-1] == (apres or avant)
+    assert bool(r["remplacements"]) == bool(apres or ajoute)
 
 
 def test_chaque_remplacement_se_montre_avec_ses_mots_voisins():
@@ -543,3 +546,102 @@ def test_la_route_du_destinataire(client):
     assert client.post("/api/offres/999/lettre/destinataire", json=corps).status_code == 404
     client.cookies.clear()
     assert client.post(route, json=corps).status_code == 401
+
+
+# --- Le destinataire, en tête de la lettre (#114) --------------------------------------------
+
+GENEREE = """Camille Exemple
+
+Employeur inventé  ·  Madame Durand
+
+Madame Durand,
+
+Le corps, que Madame Durand lira.
+
+Je vous prie d'agréer, Madame, mes salutations.
+
+Notes de gabarit : Madame Durand
+"""
+
+
+def _adressee(texte=GENEREE):
+    offre_id, repertoire = _offre()
+    with db.connexion() as cx:
+        cx.execute("UPDATE offres SET employeur = 'Employeur inventé' WHERE id = ?", (offre_id,))
+    db.maj_champs(offre_id, contact_nom="Durand", contact_civilite="Madame")
+    (repertoire / lettre.NOM_LETTRE).write_text(texte, encoding="utf-8")
+    dossier.ecrire_note_destinataire(repertoire, db.lire_offre(offre_id))
+    return offre_id, repertoire
+
+
+def test_changer_le_destinataire_change_ses_places_et_garde_l_ancienne_lettre(pdf):
+    offre_id, repertoire = _adressee()
+    etape = retouche.adresser(offre_id, "M. Petit")
+    assert _sur_le_disque(repertoire) == GENEREE.replace("Madame Durand", "Monsieur Petit", 3).replace(
+        "agréer, Madame,", "agréer, Monsieur,")
+    assert GENEREE in [lettre.texte_de_version(repertoire, v.numero) for v in lettre.versions(repertoire)]
+    assert (etape.etape, etape.dossier["retouchee"]) == ("pret", False)
+    assert not {retouche.SANS_PLACE, preparation.ECART_DESTINATAIRE} & set(etape.avertissements)
+    offre = db.lire_offre(offre_id)
+    assert (offre["contact_civilite"], offre["contact_nom"]) == ("Monsieur", "Petit")
+    assert dossier.lire_note_destinataire(repertoire)["contact_nom"] == "Petit"
+
+
+def test_un_destinataire_vide_rend_la_formule_generique(pdf):
+    offre_id, repertoire = _adressee()
+    retouche.adresser(offre_id, "  ")
+    texte = _sur_le_disque(repertoire)
+    assert "Employeur inventé\n\nMadame, Monsieur,\n" in texte and "agréer, Madame, Monsieur," in texte
+
+
+def test_le_destinataire_garde_les_retouches(pdf):
+    offre_id, repertoire = _adressee()
+    retouche.enregistrer(offre_id, "Employeur inventé\n\nMadame, Monsieur,\n\nUne phrase à moi.")
+    etape = retouche.adresser(offre_id, "Mme Petit")
+    assert _sur_le_disque(repertoire) == (
+        "Employeur inventé  ·  Madame Petit\n\nMadame Petit,\n\nUne phrase à moi.")
+    assert etape.dossier["retouchee"] is True
+
+
+def test_un_destinataire_sans_place_se_dit(pdf):
+    offre_id, repertoire = _adressee("Bonjour à tous,\n\nLe corps.")
+    assert retouche.adresser(offre_id, "Mme Petit").avertissements[0] == retouche.SANS_PLACE
+    assert _sur_le_disque(repertoire) == "Bonjour à tous,\n\nLe corps."
+
+
+def test_un_squelette_adresse_reste_un_squelette(pdf):
+    offre_id, repertoire = _adressee()
+    dossier.ecrire_note_destinataire(repertoire, db.lire_offre(offre_id), squelette="Un squelette.")
+    retouche.adresser(offre_id, "Mme Petit")
+    assert dossier.avertissement_squelette(repertoire) == "Un squelette."
+
+
+def test_le_brouillon_a_cote_prend_le_meme_destinataire(pdf):
+    offre_id, repertoire = _adressee()
+    (repertoire / lettre.NOM_PROPOSITION).write_text("Madame Durand,\n\nBrouillon.", encoding="utf-8")
+    retouche.adresser(offre_id, "Mme Petit")
+    assert (repertoire / lettre.NOM_PROPOSITION).read_text(encoding="utf-8").endswith(
+        "Madame Petit,\n\nBrouillon.")
+
+
+def test_la_route_du_champ_attend_la_fin_d_une_redaction(pdf, client):
+    from veille import redaction
+    offre_id, repertoire = _adressee()
+    route = f"/api/offres/{offre_id}/destinataire"
+    redaction._ecrire_etat(repertoire, redaction.EN_COURS, jeton="x")
+    r = client.post(route, json={"nom": "Mme Petit"})
+    assert (r.status_code, r.json()["erreur"]) == (409, "redaction_en_cours")
+    assert db.lire_offre(offre_id)["contact_nom"] == "Durand"
+    (repertoire / lettre.NOM_REDACTION).unlink()
+    assert client.post(route, json={"nom": "Mme Petit"}).json()["etape"] == "pret"
+    assert client.post("/api/offres/999/destinataire", json={"nom": "x"}).status_code == 404
+    client.cookies.clear()
+    assert client.post(route, json={"nom": "x"}).status_code == 401
+
+
+def test_le_nom_saisi_avec_une_retouche_en_attente_ne_touche_pas_la_lettre(client):
+    offre_id, repertoire = _adressee()
+    r = client.post(f"/api/offres/{offre_id}/lettre/destinataire", json={
+        "paragraphes": ["Madame, Monsieur,", "Ma phrase."], "anciens": [], "nom": "Mme Petit"})
+    assert r.json()["paragraphes"] == ["À l'attention de Madame Petit", "Madame Petit,", "Ma phrase."]
+    assert _sur_le_disque(repertoire) == GENEREE and db.lire_offre(offre_id)["contact_nom"] == "Petit"

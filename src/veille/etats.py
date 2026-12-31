@@ -106,7 +106,8 @@ def _archivee_de_sa_main(offre: Mapping[str, Any]) -> bool:
 
 
 def raison_a_finir(offre: Mapping[str, Any], aujourd_hui: date) -> str | None:
-    """`dossier_incomplet` ne se lit pas en base : `preparation.dire_les_incomplets` le pose."""
+    """`dossier_incomplet` et `lettre_a_completer` ne se lisent pas en base :
+    `preparation.dire_les_incomplets` les pose."""
     statut = offre.get("statut")
     if statut == "entretien":
         # Le jour seul compte : un entretien de ce matin reste affiché jusqu'à ce soir.
@@ -130,7 +131,8 @@ def raison_a_finir(offre: Mapping[str, Any], aujourd_hui: date) -> str | None:
             return "annonce_retiree"
         if not offre.get("dossier_chemin"):
             return "a_preparer"
-        return "a_completer" if offre.get("dossier_incomplet") else "a_envoyer"
+        reste = offre.get("dossier_incomplet") or offre.get("lettre_a_completer")
+        return "a_completer" if reste else "a_envoyer"
     return None
 
 

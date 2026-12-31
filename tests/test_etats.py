@@ -45,6 +45,8 @@ def test_un_statut_inconnu_leve(offre):
     ({"statut": "interessante", "dossier_chemin": "2026-11-20_x_y"}, "a_envoyer"),
     ({"statut": "interessante", "dossier_chemin": "d", "dossier_incomplet": False}, "a_envoyer"),
     ({"statut": "interessante", "dossier_chemin": "d", "dossier_incomplet": True}, "a_completer"),
+    ({"statut": "interessante", "dossier_chemin": "d", "lettre_a_completer": 1}, "a_completer"),
+    ({"statut": "interessante", "dossier_chemin": "d", "lettre_a_completer": 0}, "a_envoyer"),
     ({"statut": "interessante", "dossier_chemin": "", "dossier_incomplet": True}, "a_preparer"),
     ({"statut": "interessante", "dossier_chemin": ""}, "a_preparer"),
     ({"statut": "interessante", "dossier_chemin": None}, "a_preparer"),

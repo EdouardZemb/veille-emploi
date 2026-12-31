@@ -60,6 +60,7 @@ const ERREURS_API = {
   connexion_impossible: "La passkey n'a pas été reconnue.",
   etat_incompatible: "Cette offre n'a plus de candidature à préparer : elle est envoyée, en entretien ou close.",
   lettre_changee: "La lettre du dossier a changé depuis que tu l'as ouverte. Rien n'est enregistré.",
+  redaction_en_cours: "Claude rédige cette lettre. Change le destinataire quand il a fini.",
   preparation_en_cours: "La préparation de cette offre tourne déjà : attends qu'elle finisse.",
 };
 
@@ -544,6 +545,8 @@ async function chargerReglages() {
         </div>
       </div>
 
+      <div class="bloc" id="bloc-redaction"></div>
+
       <div class="bloc">
         <h2>Mes chiffres</h2>
         <p class="resume">Claude écrit ta lettre sans chiffres sur toi. Ceux que tu confirmes ici te sont
@@ -631,10 +634,32 @@ async function chargerReglages() {
       finally { ev.target.disabled = false; }
     };
 
+    afficherAccordRedaction(r.redaction);
     chargerChiffres();
     chargerAppareils();
     $('#btn-ajouter-appareil').onclick = ajouterAppareil;
   } catch (e) { echecDuChargement(e, cible, "Les réglages n'ont pas pu se charger"); }
+}
+
+// L'accord se donne une fois, et se retire (ADR-0007). Ce qui part se lit avant de le donner.
+function afficherAccordRedaction(r) {
+  const bloc = $('#bloc-redaction');
+  bloc.innerHTML = `<h2>Rédaction par Claude</h2>
+    <p class="resume">${r.accord
+      ? `Accord donné le ${jourLisible(r.accord)}. « Je postule » fait rédiger la lettre, et une notification te dit quand elle est prête.`
+      : 'Pas d\'accord : rien ne part tant que tu ne touches pas « Rédiger avec Claude », sur un dossier.'}</p>
+    <p class="resume menu">${echapper(r.ce_qui_part)}</p>
+    ${r.possible ? '' : '<p class="avert">La console n\'a pas de clé d\'accès à Claude : même avec ton accord, la lettre reste celle de ton modèle.</p>'}
+    <div class="actions"><button id="btn-accord"${r.accord ? ' class="discret"' : ''}>${
+      r.accord ? 'Retirer mon accord' : 'Donner mon accord'}</button></div>`;
+  const bouton = $('#btn-accord');
+  bouton.onclick = () => gesteNeuf(bouton, async () => {
+    const d = await api('/api/reglages/redaction', {
+      method: 'POST', body: JSON.stringify({ accord: !r.accord }),
+    });
+    afficherAccordRedaction(d.redaction);
+    message(d.redaction.accord ? 'Accord donné.' : 'Accord retiré.');
+  });
 }
 
 // Mes chiffres : ceux qu'une lettre peut donner, avec la date où ils ont été confirmés
@@ -1093,7 +1118,6 @@ const RAISONS = {
   apres_entretien: "Sans nouvelles depuis l'entretien",
   entretien_a_dater: "Date d'entretien à noter",
   a_envoyer: 'Dossier prêt à envoyer',
-  a_completer: 'Dossier incomplet',
   a_preparer: 'Dossier à préparer',
   annonce_retiree: 'Annonce retirée',
 };
@@ -1131,6 +1155,8 @@ const LIBELLES_EVENEMENT = {
   dossier_genere: 'Dossier généré',
   dossier_regenere: 'Dossier régénéré',
   lettre_affinee: 'Affinement de la lettre',
+  lettre_redigee: 'Lettre écrite par Claude',
+  destinataire_change: 'Destinataire mis dans la lettre',
   lettre_retouchee: 'Lettre modifiée',
   dates: 'Dates notées',
   lettre_affinee_appliquee: 'Lettre affinée gardée',
@@ -1196,8 +1222,15 @@ function gesteNeuf(bouton, geste, refuser = texte => message(texte, true)) {
   geste().catch(e => { bouton.disabled = false; refuser(e.message); });
 }
 
+// Le même titre partout : l'écran du dossier, « À finir », « Candidatures » et la fiche.
+function intituleDossier(incomplet, aCompleter) {
+  if (incomplet) return 'Dossier incomplet';
+  return aCompleter ? `Lettre à compléter (${Number(aCompleter)})` : 'Dossier prêt';
+}
+
 // L'entretien à venir se dit avec son jour : c'est ce qu'on vient y lire.
 function raisonLisible(o) {
+  if (o.raison === 'a_completer') return intituleDossier(o.dossier_incomplet, o.lettre_a_completer);
   if (o.raison !== 'entretien') return RAISONS[o.raison] || o.raison;
   const [jour, heure] = o.date_entretien.split('T');
   const proche = { [dansNJours(0)]: "aujourd'hui", [dansNJours(1)]: 'demain' }[jour];
@@ -1503,7 +1536,7 @@ function actionsDeFiche(o) {
         ${o.archivee_le ? '' : lignesDates(o)}`;
     case 'je_postule':
       // Sans dossier, la préparation ; avec, l'envoi, et « Dossier prêt », qui porte les pièces,
-      // le destinataire et l'affinement (décision 12 du plan du lot 2). Les deux passent par
+      // le destinataire et la lettre (décision 12 du plan du lot 2). Les deux passent par
       // la même route : un dossier existant est rendu, jamais refait. Une candidature faite
       // sans dossier (un formulaire en ligne) se dit envoyée d'ici (décision 20 du plan du lot 3).
       if (!o.dossier_chemin) {
@@ -1511,7 +1544,7 @@ function actionsDeFiche(o) {
           <button class="discret" data-action="envoyee">Je l'ai envoyée</button>`;
       }
       return `<button data-action="envoyee">Je l'ai envoyée</button>
-        <button class="discret" data-action="preparer">${o.dossier_incomplet ? 'Dossier incomplet' : 'Dossier prêt'} ›</button>`;
+        <button class="discret" data-action="preparer">${intituleDossier(o.dossier_incomplet, o.lettre_a_completer)} ›</button>`;
     case 'envoyee':
       return `<button data-action="relance">Mot de relance</button>
         ${boutonsReponse([...(o.statut === 'reponse_recue' ? [] : [['reponse_recue', "Réponse d'attente"]]),
@@ -1716,7 +1749,7 @@ async function preparerCandidature(id, bouton, options = {}) {
   const libelle = bouton.textContent;
   bouton.disabled = true;
   const champ = options.texte ? $('#texte-etape') : null;
-  // Le minuteur de l'affinement (`brancherAffinement`) : un bouton muet passe pour cassé.
+  // Un bouton muet passe pour cassé : il dit le temps écoulé.
   const depart = Date.now();
   const rendreTemps = () => {
     bouton.textContent = `Préparation… ${Math.round((Date.now() - depart) / 1000)} s`;
@@ -1753,9 +1786,10 @@ function afficherEtape(id, r, options) {
 
 // L'écran d'une étape, à la place de ce que montrait la fenêtre, ouverte s'il le faut. Il
 // s'ouvre en haut, sur ses avertissements : la fenêtre (le `<dialog>`, qui défile) garderait
-// sinon la position de l'écran d'avant, comme après « Enregistrer et régénérer » touché en bas.
+// sinon la position de l'écran d'avant, comme après « Régénérer maintenant » touché en bas. L'écran
+// prend le focus : la fenêtre le donnerait à son premier champ, et le clavier couvrirait la lettre.
 function montrerEtape(html) {
-  $('#fenetre-contenu').innerHTML = `<div class="etape">${html}</div>`;
+  $('#fenetre-contenu').innerHTML = `<div class="etape" tabindex="-1" autofocus>${html}</div>`;
   ouvrirFenetre();
   $('#fenetre').scrollTop = 0;
 }
@@ -1843,77 +1877,78 @@ function afficherEtapeEchec(id, r, options = {}) {
 }
 
 // La lettre, telle que le PDF la met en page : la route rend le même HTML, déjà échappé, à ne pas
-// échapper une seconde fois. Relue à chaque ouverture du volet : un affinement a pu la changer.
-function brancherLecture(id) {
-  const volet = $('#volet-lettre');
-  if (!volet) return;
-  volet.ontoggle = async () => {
-    if (!volet.open) return;
-    const zone = $('.lettre-lue', volet);
-    try {
-      const r = await api(`/api/offres/${Number(id)}/lettre/lecture`);
-      zone.innerHTML = r.html;
-    } catch (e) {
-      zone.textContent = `La lettre ne s'est pas chargée : ${e.message}`;
-    }
-  };
+// échapper une seconde fois. Sous chaque paragraphe écrit par Claude, replié, d'où il vient.
+async function chargerLecture(id) {
+  const zone = $('#lettre-lue');
+  if (!zone) return;
+  try {
+    const r = await api(`/api/offres/${Number(id)}/lettre/lecture`);
+    if (!zone.isConnected) return;
+    zone.innerHTML = r.paragraphes.map(p => p.html + origineParagraphe(p.origine)).join('');
+  } catch (e) {
+    if (zone.isConnected) zone.textContent = `La lettre ne s'est pas chargée : ${e.message}`;
+    return;
+  }
+  $$('button[data-variante]', zone).forEach(b => {
+    b.onclick = () => gesteNeuf(b, async () => {
+      const chiffree = b.dataset.chiffree === '1';
+      const etape = await api(`/api/offres/${Number(id)}/redaction/variante`, {
+        method: 'POST', body: JSON.stringify({ paragraphe: Number(b.dataset.variante), chiffree }),
+      });
+      remplacerDossierPret(id, etape);
+      message(chiffree ? 'Ce paragraphe donne maintenant tes chiffres.' : 'Ce paragraphe est de nouveau sans chiffres.');
+    });
+  });
 }
 
-// Ceux du dossier dans leur propre zone : une rédaction qui finit les remplace (`suivreRedaction`).
+function origineParagraphe(p) {
+  if (!p) return '';
+  const sources = p.sources.length
+    ? `<p class="menu">D'après ${p.sources.map(s => `${echapper(s.piece)} : « ${echapper(s.extrait)} »`).join(' ; ')}</p>`
+    : '<p class="menu">Claude ne cite aucun passage de ton CV pour ce paragraphe.</p>';
+  // Une variante qui ne s'échange pas ne se propose pas.
+  const echange = p.variante && (p.chiffree === true || p.chiffree === false);
+  const variante = !echange ? '' : `
+    ${p.chiffree ? '' : `<p class="resume"><b>Avec tes chiffres :</b> ${echapper(p.variante)}</p>`}
+    ${p.a_revoir ? `<p class="avert">Un chiffre de ce paragraphe n'est plus confirmé :
+      reviens sans chiffres, ou confirme-le dans Réglages, « Mes chiffres ».</p>` : ''}
+    <div class="actions"><button class="discret" data-variante="${Number(p.rang)}" data-chiffree="${p.chiffree ? '' : '1'}">${
+      p.chiffree ? 'Revenir sans chiffres' : 'Prendre avec mes chiffres'}</button></div>`;
+  return `<details class="origine"><summary>D'où ça vient${echange ? ', et une variante' : ''}</summary>${sources}${variante}</details>`;
+}
+
 function avertissementsDossier(r, d) {
   const duDossier = d.avertissements || [];
   const autres = (r.avertissements || []).filter(a => !duDossier.includes(a));
-  return `${avertissementsEtape({ avertissements: autres })}<div id="avertissements-dossier">${
-    avertissementsEtape(d)}</div>`;
+  return avertissementsEtape({ avertissements: [...autres, ...duDossier] });
 }
 
 const REGENERER_REMPLACE =
-  "Régénérer remplace la lettre, même affinée : l'ancienne reste dans l'historique du dossier.";
+  "Régénérer remplace la lettre, même écrite par Claude : l'ancienne reste dans l'historique du dossier.";
 // Sur une lettre retouchée, le mot générique ne suffit pas : c'est son travail qui part.
 const REGENERER_EFFACE = "Tu as retouché cette lettre : régénérer la refait sans tes retouches. "
-  + "L'ancienne reste dans l'historique du dossier. Pour changer un nom ou une adresse, "
-  + "« Modifier le destinataire » garde tout le reste.";
+  + "L'ancienne reste dans l'historique du dossier.";
 
-// « Dossier prêt » : à qui la lettre est adressée, chaque pièce sous son nom d'envoi (un
-// formulaire en ligne, au téléphone, les demande une à une), le paquet en zip, l'annonce,
-// puis l'envoi. Le destinataire n'est jamais demandé avant : l'ajouter l'enregistre, puis
-// régénère la lettre. Affiner la lettre ne régénère rien. « Régénérer le dossier » est toujours
-// là : discret quand le paquet existe (un texte d'annonce collé depuis, par exemple), il dit
-// alors ce qu'il remplace, et se confirme ; sans paquet d'envoi lisible (un dossier ancien, un
-// paquet tronqué), ni pièce ni zip, et il prend la place du zip et régénère aussitôt, sauf sur
-// une lettre retouchée, où il prévient et se confirme.
+// Le nom d'une ligne, comme on le saisit : « Madame Durand ». La formule d'appel du détail peut
+// déjà porter le nom.
+function nomDuDestinataire(dest) {
+  const nom = (dest.contact_nom || '').trim();
+  const civilite = (dest.contact_civilite || '').trim();
+  if (!nom) return civilite;
+  return `${civilite.split(' ')[0]} ${nom}`.trim();
+}
+
+// L'écran du dossier (ADR-0007). Une seule lecture : la lettre, son destinataire en tête, l'origine
+// de chaque paragraphe repliée sous lui. Une seule action principale : compléter la lettre tant
+// qu'il y reste un passage en rouge, sinon « Je l'ai envoyée ». « Régénérer le dossier » est dans
+// « Autres actions », et se confirme ; sans paquet d'envoi lisible (un dossier ancien, un paquet
+// tronqué), il prend la place du zip et régénère aussitôt, sauf sur une lettre retouchée.
 //
-// Le destinataire montré est celui de la lettre, d'après la note que chaque génération laisse
-// (`destinataire_lettre`) : la base peut en porter un autre, enregistré depuis sans régénérer,
-// et l'avertissement de la route le dit. Sans note (un dossier d'avant le lot 2), l'écran ne
-// dit que le destinataire enregistré, sans affirmer que la lettre le porte. « Modifier le
-// destinataire » préremplit toujours celui de la base (`destinataire`).
+// Le champ du destinataire montre celui de la base ; quand la lettre en porte un autre, un
+// avertissement de la route le dit, et « Mettre dans la lettre » le règle.
 function afficherDossierPret(id, r) {
   const d = r.dossier || { pieces: [], archive: false, destinataire: {} };
   const dest = d.destinataire || {};
-  const lettre = d.destinataire_lettre || null;
-  const montre = lettre || dest;
-  // À qui : le nom, sinon la formule d'appel, puis l'adresse, ligne à ligne.
-  const qui = [montre.contact_nom || montre.contact_civilite,
-               ...String(montre.adresse_entreprise || '').split('\n')]
-    .map(l => String(l || '').trim()).filter(Boolean);
-  const ecart = Boolean(lettre)
-    && Object.keys(dest).some(cle => (lettre[cle] || '') !== (dest[cle] || ''));
-  let adressee;
-  if (qui.length) {
-    adressee = `<p class="resume">${lettre ? 'Adressée à' : 'Destinataire enregistré :'} <b>${echapper(qui[0])}</b>${qui.slice(1).map(l => `<br>${echapper(l)}`).join('')}</p>`;
-  } else if (lettre) {
-    // Un gabarit qui dit « Madame, Monsieur, » ne laisse rien en rouge : ne l'annoncer que s'il y est.
-    adressee = `<p class="resume"${d.destinataire_en_rouge ? ' id="destinataire-rouge"' : ''}>${d.destinataire_en_rouge
-      ? "La lettre n'a pas de destinataire : elle le laisse en rouge dans le PDF, à compléter."
-      : 'La lettre ne nomme aucun destinataire.'}</p>`;
-  } else {
-    // Sans note, la lettre peut porter un destinataire d'avant : n'en rien affirmer.
-    adressee = `<p class="resume">Aucun destinataire n'est enregistré.</p>`;
-  }
-  // La référence part dans la lettre avec ou sans destinataire : elle se montre toujours.
-  const reference = montre.reference_annonce
-    ? `<p class="resume menu">Référence de l'annonce : ${echapper(montre.reference_annonce)}</p>` : '';
   const remplace = d.retouchee ? REGENERER_EFFACE : REGENERER_REMPLACE;
   const pieces = (d.pieces || []).length
     ? `<ul class="fichiers">${d.pieces.map(p => `<li class="fichier">
@@ -1934,38 +1969,55 @@ function afficherDossierPret(id, r) {
       « Copier ton kit sur le serveur »).</p>` : '';
   // Le PDF et le zip sont ceux de la lettre enregistrée : sans cette phrase, ils partiraient
   // sans la retouche qu'on croit faite.
-  const enAttente = d.lettre && lireBrouillon(id);
+  const enAttente = d.lettre && Boolean(lireBrouillon(id));
+  const nom = nomDuDestinataire(dest);
+  const lettre = d.lettre ? `
+    <section class="lettre-dossier" aria-label="La lettre">
+      <form id="form-destinataire">
+        <label class="champ">À qui s'adresse la lettre
+          <input id="destinataire-lettre" placeholder="Mme Durand" autocomplete="off" enterkeyhint="done" value="${echapper(nom)}"></label>
+        <button class="discret">Mettre dans la lettre</button>
+        <p class="menu">Facultatif : sans nom, la lettre garde une formule d'appel générique.</p>
+      </form>
+      <div class="lettre-lue" id="lettre-lue">Chargement de la lettre…</div>
+      <div class="actions gestes-lettre">
+        <button class="discret" id="btn-modifier-lettre">${enAttente ? 'Reprendre ma retouche' : 'Modifier'}</button>
+        <button class="discret" id="btn-rediger" hidden></button>
+      </div>
+      <div id="zone-reecrire"></div>
+    </section>` : '';
   montrerEtape(`${enAttente ? `<p class="avert grave">${RETOUCHE_EN_ATTENTE}</p>` : ''}${avertissementsDossier(r, d)}
-    <h2>${d.incomplet ? 'Dossier incomplet' : 'Dossier prêt'}</h2>
+    <h2>${intituleDossier(d.incomplet, d.a_completer)}</h2>
     ${provisoire}
     <div id="zone-redaction" aria-live="polite"></div>
     ${d.langue_a_choisir ? `<p class="resume">Choisis la langue de ta candidature : la lettre et
       les pièces se refont dans cette langue. ${d.lettre ? remplace : ''}</p>${boutonsLangue()}` : ''}
-    ${adressee}
-    ${reference}
-    ${d.lettre ? `<details class="repli" id="volet-lettre"><summary>Lire la lettre</summary>
-      <div class="lettre-lue"></div></details>
-      <div class="actions ligne-actions"><button class="discret" id="btn-modifier-lettre">${enAttente ? 'Reprendre ma retouche' : 'Modifier la lettre'}</button></div>` : ''}
+    ${d.a_completer ? `<div class="actions ligne-actions"><button id="btn-completer">Compléter la lettre (${Number(d.a_completer)})</button></div>` : ''}
+    ${lettre}
     ${pieces}
     <div class="actions ligne-actions">${paquet}</div>
     ${lienAnnonce(r.url, "Voir l'annonce ›")}
     <div class="actions ligne-actions">
-      <button id="btn-envoyee-pret">Je l'ai envoyée</button>
-      <button class="discret" id="btn-destinataire-pret">${qui.length || ecart ? 'Modifier le destinataire' : 'Ajouter un destinataire'}</button>
-      <button class="discret" id="btn-affiner-pret" hidden>Affiner la lettre</button>
-      ${d.archive ? '<button class="discret" id="btn-regenerer-pret">Régénérer le dossier</button>' : ''}
+      <button id="btn-envoyee-pret"${d.a_completer ? ' class="discret"' : ''}>Je l'ai envoyée</button>
     </div>
-    <div id="zone-regenerer"></div>
-    <div id="zone-destinataire"></div>
-    <div id="zone-affinement"></div>`);
-  brancherLecture(id);
+    ${d.archive ? `<details class="repli" id="autres-actions"><summary>Autres actions</summary>
+      <div class="actions ligne-actions"><button class="discret" id="btn-regenerer-pret">Régénérer le dossier</button></div>
+      <div id="zone-regenerer"></div></details>` : '<div id="zone-regenerer"></div>'}`);
   const refaireEnLangue = bouton => preparerCandidature(id, bouton, { regenerer: true });
   brancherLangue(id, refaireEnLangue);
   $('#btn-envoyee-pret').onclick = () => demanderCanal(id);
-  suivreRedaction(id);
+  chargerLecture(id);
+  suivreRedaction(id, r);
   const modifier = $('#btn-modifier-lettre');
   if (modifier) modifier.onclick = () => gesteNeuf(modifier, () => ouvrirEditeur(id));
-  // Chaque bouton s'efface devant ce qu'il montre : le bloc porte son propre titre.
+  const completer = $('#btn-completer');
+  if (completer) {
+    completer.onclick = () => gesteNeuf(completer, async () => {
+      await ouvrirEditeur(id);
+      $('#btn-passage').click();
+    });
+  }
+  // Le bouton s'efface devant ce qu'il montre : le bloc porte son propre titre.
   const confirmer = bouton => {
     bouton.hidden = true;
     $('#zone-regenerer').innerHTML = `<div class="bloc">
@@ -1985,146 +2037,157 @@ function afficherDossierPret(id, r) {
   const regenerer = $('#btn-regenerer');
   if (regenerer) regenerer.onclick = () => (d.retouchee ? confirmer(regenerer)
     : preparerCandidature(id, regenerer, { regenerer: true }));
-  $('#btn-destinataire-pret').onclick = ev => {
-    ev.currentTarget.hidden = true;
-    // Une lettre reprise de sa main ne se régénère pas pour un nom : il s'y met, et il relit.
-    if (d.retouchee || enAttente) {
-      $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et le mettre dans la lettre',
-        'Tes retouches restent : tu relis la lettre avant de l\'enregistrer.');
-      brancherDestinataire(id, bouton => gesteNeuf(bouton, () => poserDestinataire(id, [montre, dest])));
-      return;
-    }
-    $('#zone-destinataire').innerHTML = blocDestinataire(dest, 'Enregistrer et régénérer',
-      remplace);
-    brancherDestinataire(id, bouton => preparerCandidature(id, bouton, { regenerer: true }));
-  };
-  // Absent là où l'affinement ne peut pas servir : la rédaction, au-dessus, dit déjà si Claude manque.
-  const affiner = $('#btn-affiner-pret');
-  etatAffinement().then(e => { affiner.hidden = !e.possible; });
-  affiner.onclick = async ev => {
-    ev.currentTarget.hidden = true;
-    $('#zone-affinement').innerHTML = await blocAffinement(id);
-    brancherAffinement(id);
+  const formulaire = $('#form-destinataire');
+  if (!formulaire) return;
+  formulaire.onsubmit = ev => {
+    ev.preventDefault();
+    const bouton = $('button', formulaire);
+    if (bouton.disabled) return;
+    const saisi = $('#destinataire-lettre').value.trim();
+    // Pas touché, le nom ne se relit pas : le détail de l'offre a pu en dire plus que cette ligne.
+    const change = saisi === nom ? null : saisi;
+    gesteNeuf(bouton, async () => {
+      // Une retouche en attente n'est pas la lettre du dossier : le nom s'y met, et il relit.
+      if (lireBrouillon(id)) { await poserDestinataire(id, [d.destinataire_lettre || dest, dest], change); return; }
+      const etape = await api(`/api/offres/${Number(id)}/destinataire`, {
+        method: 'POST', body: JSON.stringify({ nom: change }),
+      });
+      remplacerDossierPret(id, etape);
+      message('La lettre et son PDF sont à jour.');
+    });
   };
 }
 
+// Le même écran, refait sans perdre où il en est de sa lecture.
+function remplacerDossierPret(id, r) {
+  const fenetre = $('#fenetre');
+  const position = fenetre.scrollTop;
+  const zones = ['#zone-redaction', '#lettre-lue'];
+  const hauteurs = zones.map(z => $(z)?.offsetHeight || 0);
+  afficherDossierPret(id, r);
+  // Le temps que la rédaction et la lettre se rechargent, leur place reste.
+  zones.forEach((z, i) => {
+    const neuve = $(z);
+    if (!neuve || !hauteurs[i]) return;
+    neuve.style.minHeight = `${hauteurs[i]}px`;
+    setTimeout(() => { neuve.style.minHeight = ''; }, 2000);
+  });
+  fenetre.scrollTop = position;
+  rafraichir();
+}
+
 // ---------------------------------------------------------------------------
-// La rédaction par Claude (ADR-0005)
+// La rédaction par Claude (ADR-0005, ADR-0007)
 //
 // Le serveur travaille en arrière-plan : fermer l'écran n'arrête rien, et le rouvrir reprend
 // où elle en est. La zone suit l'état toutes les trois secondes tant qu'elle est à l'écran.
-// Le brouillon prêt remplace la lettre ; chaque paragraphe montre d'où il vient.
+// Quand elle finit, l'écran entier se refait : le titre, les avertissements et la lettre changent.
 // ---------------------------------------------------------------------------
 
-async function suivreRedaction(id) {
+async function suivreRedaction(id, affiche) {
   const zone = $('#zone-redaction');
   if (!zone) return;
+  const suivre = () => setTimeout(() => { if (zone.isConnected) suivreRedaction(id, affiche); }, 3000);
   let r;
   try { r = await api(`/api/offres/${Number(id)}/redaction`); }
   catch (e) {
+    if (!zone.isConnected) return;
+    // Une coupure au milieu n'arrête pas le serveur : on continue de demander.
+    if (zone.dataset.etat === 'en_cours') { suivre(); return; }
     zone.innerHTML = `<p class="menu">La rédaction ne répond pas : ${echapper(e.message)}</p>`;
     return;
   }
   if (!zone.isConnected) return;
-  // Le brouillon vient de remplacer la lettre : celle qu'on lit se referme, et se relit à jour.
-  const lue = $('.lettre-lue')?.closest('details');
-  if (r.etat === 'prete' && zone.dataset.etat === 'en_cours') {
-    if (lue) lue.open = false;
-    const alertes = $('#avertissements-dossier');
-    if (alertes && r.avertissements) alertes.innerHTML = avertissementsEtape(r);
-    if (r.destinataire_en_rouge === false) $('#destinataire-rouge')?.remove();
+  const enCours = r.etat === 'en_cours';
+  if (!enCours && zone.dataset.etat === 'en_cours' && r.dossier) {
+    const anciens = affiche.dossier?.avertissements || [];
+    const autres = (affiche.avertissements || []).filter(a => !anciens.includes(a));
+    remplacerDossierPret(id, { ...affiche, dossier: r.dossier,
+      avertissements: [...autres, ...r.dossier.avertissements] });
+    return;
   }
   zone.dataset.etat = r.etat;
   zone.innerHTML = blocRedaction(r);
-  const lancer = $('#btn-rediger', zone);
-  if (lancer) lancer.onclick = async () => {
-    lancer.disabled = true;
-    try {
-      const suite = await api(`/api/offres/${Number(id)}/redaction`, { method: 'POST' });
-      if (suite.etat !== 'en_cours' && suite.message) message(suite.message, true);
-    } catch (e) { message(e.message, true); }
-    if (zone.isConnected) suivreRedaction(id);
-  };
-  $$('button[data-variante]', zone).forEach(b => {
-    b.onclick = async () => {
-      b.disabled = true;
-      const chiffree = b.dataset.chiffree === '1';
-      try {
-        await api(`/api/offres/${Number(id)}/redaction/variante`, {
-          method: 'POST', body: JSON.stringify({ paragraphe: Number(b.dataset.variante), chiffree }),
-        });
-        message(chiffree ? 'Ce paragraphe donne maintenant tes chiffres.' : 'Ce paragraphe est de nouveau sans chiffres.');
-        // La lettre a changé : celle qu'on lit se referme, et se relit à jour.
-        const ouverte = $('.lettre-lue')?.closest('details');
-        if (ouverte) ouverte.open = false;
-        if (zone.isConnected) await suivreRedaction(id);
-        const detail = $('details', zone);
-        if (detail) detail.open = true;
-      } catch (e) { message(e.message, true); b.disabled = false; }
-    };
-  });
-  const garder = $('#btn-garder-brouillon', zone);
-  if (garder) garder.onclick = async () => {
-    garder.disabled = true;
-    try {
-      await api(`/api/offres/${Number(id)}/affiner/appliquer`, { method: 'POST' });
-      message('Le brouillon de Claude est ta lettre. L\'ancienne est dans l\'historique.');
-      garder.remove();
-    } catch (e) { message(e.message, true); garder.disabled = false; }
-  };
-  if (r.etat === 'en_cours') {
-    setTimeout(() => { if (zone.isConnected) suivreRedaction(id); }, 3000);
+  // La lettre changée sous elle, la rédaction finirait à côté.
+  $$('#form-destinataire input, #form-destinataire button').forEach(e => { e.disabled = enCours; });
+  // Compléter une lettre que Claude est en train de remplacer serait du travail perdu.
+  const completer = $('#btn-completer');
+  if (completer) completer.hidden = enCours;
+  const rediger = $('#btn-rediger');
+  if (rediger) {
+    rediger.hidden = enCours || !r.possible;
+    rediger.textContent = { prete: 'Réécrire', a_part: 'Réécrire', refusee: 'Réessayer avec Claude',
+      echec: 'Réessayer avec Claude' }[r.etat] || 'Rédiger avec Claude';
+    rediger.onclick = () => demanderRedaction(id, r, affiche);
   }
+  const garder = $('#btn-garder-brouillon', zone);
+  if (garder) {
+    garder.onclick = () => gesteNeuf(garder, async () => {
+      await api(`/api/offres/${Number(id)}/affiner/appliquer`, { method: 'POST' });
+      message("Le brouillon de Claude est ta lettre. L'ancienne est dans les versions d'avant.");
+      const suite = await api(`/api/offres/${Number(id)}/redaction`);
+      remplacerDossierPret(id, { ...affiche, dossier: suite.dossier, avertissements: suite.dossier.avertissements });
+    });
+  }
+  if (enCours) suivre();
+}
+
+// « Rédiger avec Claude », « Réécrire » : aussitôt, sauf si le geste envoie son CV sans accord
+// donné, ou remplace une lettre reprise de sa main. Il se confirme alors, sous le bouton.
+function demanderRedaction(id, r, affiche) {
+  const bouton = $('#btn-rediger');
+  const lancer = b => gesteNeuf(b, async () => {
+    const suite = await api(`/api/offres/${Number(id)}/redaction`, { method: 'POST' });
+    if (suite.etat !== 'en_cours' && suite.message) {
+      message(suite.message, true);
+      b.disabled = false;
+    }
+    $('#zone-reecrire').innerHTML = '';
+    bouton.disabled = false;
+    await suivreRedaction(id, affiche);
+    if (suite.etat === 'en_cours') $('#zone-redaction')?.scrollIntoView({ block: 'nearest' });
+  });
+  const retouchee = Boolean(affiche.dossier?.retouchee);
+  if (r.accord && !retouchee) { lancer(bouton); return; }
+  bouton.hidden = true;
+  $('#zone-reecrire').innerHTML = `<div class="bloc">
+    ${retouchee ? `<p class="avert">Tu as retouché cette lettre : le brouillon de Claude prendra sa place.
+      La tienne restera dans les versions d'avant.</p>` : ''}
+    ${r.accord ? '' : `<p class="resume menu">${echapper(r.ce_qui_part)}</p>
+      <p class="menu">Pour l'accepter une fois pour toutes : Réglages, « Rédaction par Claude ».</p>`}
+    <div class="actions"><button id="btn-rediger-oui">${r.accord ? 'Remplacer ma lettre' : 'Envoyer et rédiger'}</button></div></div>`;
+  const oui = $('#btn-rediger-oui');
+  oui.onclick = () => lancer(oui);
+  oui.scrollIntoView({ block: 'nearest' });
 }
 
 function blocRedaction(r) {
-  const liste = (titre, lignes) => (lignes || []).length
-    ? `<p class="resume"><b>${titre}</b></p><ul>${lignes.map(l => `<li>${echapper(l)}</li>`).join('')}</ul>` : '';
-  const rediger = libelle => r.possible
-    ? `<div class="actions"><button class="discret" id="btn-rediger">${libelle}</button></div>` : '';
+  const repli = (titre, lignes) => (lignes || []).length
+    ? `<details class="repli"><summary>${titre}</summary><ul>${lignes.map(l => `<li>${echapper(l)}</li>`).join('')}</ul></details>` : '';
   if (r.etat === 'en_cours') {
-    return `<p class="avert"><b>Claude rédige ta lettre.</b><br>Compte une à quatre minutes. Tu peux
-      fermer cet écran : le brouillon t'attendra ici.</p>`;
+    return `<p class="avert"><b>Claude rédige ta lettre.</b><br>Compte quelques minutes, parfois une
+      dizaine. Tu peux fermer la console : une notification te dira quand elle est prête. D'ici là,
+      la lettre ci-dessous est celle de ton modèle.</p>`;
   }
   if (r.etat === 'prete' || r.etat === 'a_part') {
     const annonce = (r.de_l_annonce || []).length
       ? `<p class="avert">Repris de l'annonce, absent de ton CV : <b>${r.de_l_annonce.map(echapper).join(', ')}</b>.
           Vérifie que la lettre ne te les prête pas.</p>` : '';
-    const variante = (p, i) => {
-      if (!p.variante || r.etat !== 'prete') return '';
-      const bouton = p.chiffree === true || p.chiffree === false
-        ? `<div class="actions"><button class="discret" data-variante="${i}" data-chiffree="${p.chiffree ? '' : '1'}">${
-          p.chiffree ? 'Revenir sans chiffres' : 'Prendre avec mes chiffres'}</button></div>`
-        : '<p class="menu">Tu as changé ce paragraphe dans ta lettre : il ne s\'échange plus ici.</p>';
-      return `<p class="resume"><b>Avec tes chiffres${p.chiffree ? ', dans ta lettre' : ''} :</b>
-        ${echapper(p.variante)}</p>${p.a_revoir ? `<p class="avert">Un chiffre de ce paragraphe n'est plus confirmé :
-        reviens sans chiffres, ou confirme-le dans Réglages, « Mes chiffres ».</p>` : ''}${bouton}`;
-    };
-    const paragraphes = (r.paragraphes || []).map((p, i) => `<p>${echapper(p.texte)}</p>
-      ${p.sources.length ? `<p class="menu">D'après ${p.sources.map(s =>
-        `${echapper(s.piece)} : « ${echapper(s.extrait)} »`).join(' ; ')}</p>` : ''}${variante(p, i)}`).join('');
-    const chiffrables = (r.paragraphes || []).filter(p => p.variante && r.etat === 'prete').length;
-    return `<div class="bloc"><p class="avert bonne">${echapper(r.message)}</p>
-      ${annonce}
-      <details class="explication"><summary>Lire le brouillon, et d'où vient chaque paragraphe${
-        chiffrables ? ` (${chiffrables} avec une variante chiffrée)` : ''}</summary>
-        ${paragraphes}</details>
-      ${liste("Ce que l'annonce demande et que ton CV ne montre pas", r.manques)}
-      ${r.etat === 'a_part' ? '<div class="actions"><button id="btn-garder-brouillon">Prendre le brouillon de Claude</button></div>' : ''}
-      ${rediger('Demander un autre brouillon')}</div>`;
+    // À côté, le brouillon n'est pas la lettre affichée : il se lit ici, avant de la remplacer.
+    const aPart = r.etat === 'a_part' ? `<details class="repli"><summary>Lire le brouillon de Claude</summary>
+        ${(r.paragraphes || []).map(p => `<p>${echapper(p.texte)}</p>`).join('')}</details>
+      <div class="actions"><button class="discret" id="btn-garder-brouillon">Prendre le brouillon de Claude</button></div>` : '';
+    return `<p class="avert bonne">${echapper(r.message)}</p>${annonce}${aPart}
+      ${repli("Ce que l'annonce demande et que ton CV ne montre pas", r.manques)}`;
   }
   if (r.etat === 'refusee' || r.etat === 'echec') {
-    return `<div class="bloc"><p class="avert">${echapper(r.message)}</p>
-      ${liste('Ce qui l\'a fait refuser', r.refus)}
-      ${rediger('Réessayer avec Claude')}</div>`;
+    return `<p class="avert">${echapper(r.message)}</p>${repli("Ce qui l'a fait refuser", r.refus)}`;
   }
-  return r.possible
-    ? `<div class="bloc"><p class="resume menu">${echapper(r.ce_qui_part)}</p>${rediger('Rédiger avec Claude')}</div>`
-    : `<p class="menu">${echapper(r.raison)}</p>`;
+  return r.possible ? '' : `<p class="menu">${echapper(r.raison)}</p>`;
 }
 
 // ---------------------------------------------------------------------------
-// « Modifier la lettre » : l'éditeur, au téléphone d'abord
+// « Modifier » : l'éditeur de la lettre, au téléphone d'abord
 //
 // Une zone par paragraphe du PDF, dans l'ordre de la lettre. Une ligne vide en commence un
 // autre, une zone vidée le retire. « À compléter », sous le pouce, sélectionne le marqueur
@@ -2180,14 +2243,14 @@ const DESTINATAIRE_SANS_PLACE = "La lettre n'a pas de place pour ce destinataire
 // `anciens` : le destinataire de la lettre, et celui qui était enregistré, qu'une retouche en
 // attente porte peut-être déjà. Rien ne s'écrit : l'éditeur s'ouvre sur le
 // texte proposé, gardé comme une retouche qui attend.
-async function poserDestinataire(id, anciens) {
+async function poserDestinataire(id, anciens, nom) {
   const brouillon = lireBrouillon(id);
   const enregistree = await api(`/api/offres/${Number(id)}/lettre`);
   const depart = brouillon ? brouillon.depart : enregistree.empreinte;
   const r = await api(`/api/offres/${Number(id)}/lettre/destinataire`, {
     method: 'POST',
     body: JSON.stringify({
-      paragraphes: brouillon ? brouillon.paragraphes : enregistree.paragraphes, anciens,
+      paragraphes: brouillon ? brouillon.paragraphes : enregistree.paragraphes, anciens, nom,
     }),
   });
   const pose = r.remplacements.length > 0;
@@ -2210,7 +2273,7 @@ function afficherEditeur(id, enregistree, paragraphes, avis, avant = null, rempl
   montrerEtape(`<h2>Modifier la lettre</h2>
     ${avis ? `<p class="avert">${echapper(avis)}</p>
       ${remplacements.length ? `<ul class="remplacements">${remplacements.map(p =>
-        `<li>« ${echapper(p.avant)} » devient « ${echapper(p.apres)} »</li>`).join('')}</ul>` : ''}
+        `<li>${p.avant ? `« ${echapper(p.avant)} » devient « ${echapper(p.apres)} »` : `Ajouté : « ${echapper(p.apres)} »`}</li>`).join('')}</ul>` : ''}
       <div class="actions ligne-actions"><button class="discret" id="btn-oublier-brouillon">Repartir de la lettre enregistrée</button></div>` : ''}
     ${avant ? `<p class="resume">Le texte que tu n'avais pas enregistré est gardé à part, jusqu'à ce que tu enregistres.</p>
       <div class="actions ligne-actions"><button class="discret" id="btn-texte-avant">Retrouver mon texte</button></div>` : ''}
@@ -2433,7 +2496,7 @@ function ligneCandidature(o, groupe) {
   if (groupe === 'je_postule') {
     if (o.annonce_retiree) repere = 'annonce retirée';
     else if (!o.dossier) repere = 'à préparer';
-    else repere = o.dossier_incomplet ? 'dossier incomplet' : 'dossier prêt';
+    else repere = intituleDossier(o.dossier_incomplet, o.lettre_a_completer).toLowerCase();
   } else if (relanceAttendue(o)) repere = `relance le ${jourLisible(o.date_relance_due)}`;
   else if (o.statut === 'reponse_recue') {
     repere = `réponse d'attente${o.date_reprise ? `, reprendre contact le ${jourLisible(o.date_reprise)}` : ''}`;
@@ -3048,135 +3111,22 @@ async function remettreDansLeFlux(id, dansFiche = false) {
 // Trouver le nom d'un recruteur, c'est cinq minutes de travail. Ça ne doit pas
 // se perdre à la régénération suivante. Mais ça ne doit pas non plus bloquer :
 // il existe des offres où le nom n'est nulle part, et imposer la saisie
-// transformerait une aide en obstacle. Le PDF signale les manques en rouge.
+// transformerait une aide en obstacle. La lettre se tient sans lui.
 // ---------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------
-// Affinement — un bouton, jamais une étape
-//
-// La lettre assemblée existe déjà et suffit. L'affinement est une demande, sur
-// une candidature qui compte. Trois règles tenues ici :
-//   1. sans identifiants, il se dit indisponible, avec sa raison — pas d'erreur obscure ;
-//   2. ce qui part chez le tiers est dit AU MOMENT du clic, pas dans une doc ;
-//   3. il propose, il ne remplace pas : la version assemblée reste, et le
-//      retour arrière tient en un geste.
-// ---------------------------------------------------------------------------
-
-// Ce qui manque à l'affinement ou au relevé : la raison, et le geste à faire sur le serveur, replié.
+// Ce qui manque au relevé des exigences : la raison, et le geste à faire sur le serveur, replié.
 function indisponible(quoi, e) {
   return `<p class="menu">${quoi} : ${echapper(e.raison || 'raison inconnue')}.</p>
     ${e.remede ? `<details class="explication"><summary>À faire sur le serveur</summary>
       <p class="menu">${echapper(e.remede)}</p></details>` : ''}`;
 }
 
-let affinementPossible = null;
-
-async function etatAffinement() {
-  if (affinementPossible !== null) return affinementPossible;
-  try { affinementPossible = await api('/api/affinement'); }
-  catch { affinementPossible = { possible: false, raison: 'indisponible' }; }
-  return affinementPossible;
-}
-
-async function blocAffinement(id) {
-  const e = await etatAffinement();
-  if (!e.possible) {
-    // On le dit, sobrement, au lieu de laisser un bouton qui échoue.
-    return indisponible('Affinement indisponible', e);
-  }
-  return `<div class="bloc">
-    <h3>Affiner la lettre</h3>
-    <p class="resume">Retravaille les <b>transitions</b>, le <b>ton</b> et la
-      <b>longueur</b> du texte déjà assemblé. Il ne peut ni inventer un fait, ni
-      ajouter une compétence : un contrôle refuse le résultat s'il le fait.</p>
-    <p class="avert"><b>Ce qui part</b><br>${echapper(e.ce_qui_part)}</p>
-    <div class="actions">
-      <button id="btn-affiner">Proposer une version affinée</button>
-      <span class="menu" id="etat-affiner"></span>
-    </div>
-    <div id="resultat-affiner"></div>
-  </div>`;
-}
-
-function brancherAffinement(id) {
-  const b = $('#btn-affiner');
-  if (!b) return;
-  b.onclick = async () => {
-    b.disabled = true;
-    const zone = $('#resultat-affiner');
-    // Un bouton muet pendant 90 secondes passe pour cassé. Mesures du 02/10
-    // sur la MÊME lettre : 29 s, 42,7 s, 59,2 s, 60,2 s, 90,8 s, et une fois
-    // au-delà de 120 s. La durée varie du simple au quadruple d'un appel à
-    // l'autre, donc on ne peut rien promettre : on montre le temps qui passe,
-    // et on dit ce qui est en jeu — rien, la lettre assemblée reste.
-    const depart = Date.now();
-    zone.innerHTML = `<p class="resume" id="progres-affiner"></p>`;
-    const rendreProgres = () => {
-      const s = Math.round((Date.now() - depart) / 1000);
-      const p = $('#progres-affiner');
-      if (!p) return;
-      p.innerHTML = `<b>Lecture en cours — ${s} s.</b> Ça prend en général
-        entre une et deux minutes. Ta lettre assemblée reste en place quoi
-        qu'il arrive : tu ne risques rien à attendre.
-        ${s > 150 ? '<br>Au-delà de 180 s l’appel est interrompu et tu pourras réessayer.' : ''}`;
-    };
-    rendreProgres();
-    const minuteur = setInterval(rendreProgres, 1000);
-    try {
-      const r = await api(`/api/offres/${id}/affiner`, { method: 'POST' });
-      if (r.depassement) {
-        // Ce n'est pas un refus : rien n'a été proposé, donc rien n'a été
-        // rejeté. Le dire autrement, et sans rouge.
-        zone.innerHTML = `<p class="avert"><b>Trop long cette fois</b><br>
-          ${echapper(r.message)}</p>
-          <div class="actions"><button id="btn-reessayer-affiner">Réessayer</button></div>`;
-        const re = $('#btn-reessayer-affiner');
-        if (re) re.onclick = () => b.click();
-      } else if (!r.ok) {
-        zone.innerHTML = `<p class="avert grave"><b>Proposition refusée</b><br>
-          ${echapper(r.message)}</p>
-          ${r.refus && r.refus.length ? `<ul class="preuves">${r.refus.map(x =>
-            `<li class="contre"><span><b>${echapper(x)}</b></span></li>`).join('')}</ul>` : ''}`;
-      } else {
-        zone.innerHTML = `<p class="resume">${echapper(r.message)}</p>
-          <pre class="citation" style="white-space:pre-wrap">${echapper(r.texte.slice(0, 2500))}</pre>
-          <div class="actions">
-            <button id="btn-appliquer-affine">Garder cette version</button>
-            <button class="discret" id="btn-revenir-assemble">Revenir à la version assemblée</button>
-          </div>`;
-        $('#btn-appliquer-affine').onclick = async () => {
-          await api(`/api/offres/${id}/affiner/appliquer`, { method: 'POST' });
-          message('Version affinée appliquée — la version assemblée est conservée.');
-          // Une lettre qui n'était que le squelette ne l'est plus : la file le dit aussi.
-          rafraichir();
-        };
-        $('#btn-revenir-assemble').onclick = async () => {
-          try {
-            await api(`/api/offres/${id}/affiner/annuler`, { method: 'POST' });
-            message('Retour à la version assemblée.');
-          } catch (err) { message(err.message, true); }
-        };
-      }
-    } catch (e) { message(e.message, true); }
-    finally {
-      clearInterval(minuteur);
-      b.disabled = false;
-      $('#etat-affiner').textContent = '';
-      const p = $('#progres-affiner');
-      if (p) p.remove();
-    }
-  };
-}
-
-// `libelle` nomme le bouton : « Enregistrer » dans la vue détaillée, « Enregistrer et
-// régénérer » sur « Dossier prêt ». `precision`, facultative, se dit juste au-dessus : sur
-// « Dossier prêt », ce que la régénération remplace.
-function blocDestinataire(o, libelle = 'Enregistrer', precision = '') {
+function blocDestinataire(o) {
   const v = s => echapper(s || '');
   return `<div class="bloc">
     <h3>Le destinataire</h3>
-    <p class="resume menu">Facultatif. Rempli ici, il part dans la lettre ;
-      laissé vide, il apparaît en rouge dans le PDF pour que tu le voies.</p>
+    <p class="resume menu">Facultatif. Rempli ici, il part dans la lettre ; laissé vide, elle garde
+      une formule d'appel générique.</p>
     <label class="champ">Nom du recruteur
       <input id="d-contact" placeholder="Marie Durand" value="${v(o.contact_nom)}"></label>
     <label class="champ">Formule d'appel
@@ -3189,16 +3139,13 @@ function blocDestinataire(o, libelle = 'Enregistrer', precision = '') {
       <input id="d-reference" placeholder="laissé vide, la mention disparaît de la lettre"
              value="${v(o.reference_annonce)}"></label>
     <p class="menu" id="proposition-reference"></p>
-    ${precision ? `<p class="menu">${echapper(precision)}</p>` : ''}
-    <div class="actions"><button class="discret" id="btn-destinataire">${echapper(libelle)}</button>
+    <div class="actions"><button class="discret" id="btn-destinataire">Enregistrer</button>
       <span class="menu" id="etat-destinataire"></span></div>
   </div>`;
 }
 
-// `apres`, facultatif, suit l'enregistrement, avec le bouton : « Dossier prêt » y régénère la
-// lettre. Le bouton se désactive le temps d'enregistrer : un double toucher n'enregistre
-// qu'une fois.
-function brancherDestinataire(id, apres) {
+// Le bouton se désactive le temps d'enregistrer : un double toucher n'enregistre qu'une fois.
+function brancherDestinataire(id) {
   const b = $('#btn-destinataire');
   if (!b) return;
 
@@ -3237,7 +3184,6 @@ function brancherDestinataire(id, apres) {
     }
     b.disabled = false;
     $('#etat-destinataire').textContent = 'enregistré — il sera repris à chaque génération';
-    if (apres) apres(b);
   };
 }
 
@@ -3540,11 +3486,16 @@ function rafraichir() {
 // réussie ou non, ne fait plus rien.
 let offreEnAttente = null;
 
-async function ouvrirOffreDemandee(id) {
-  const demande = { id };
+async function ouvrirOffreDemandee(id, dossier = false) {
+  const demande = { id, dossier };
   offreEnAttente = demande;
   try {
     await ouvrirFiche(id, { demande });
+    // Le dossier existe déjà : la route le rend, sans rien préparer ni changer.
+    const bouton = $('#fenetre .fiche [data-action="preparer"].discret');
+    if (dossier && bouton && Number(bouton.closest('.fiche').dataset.id) === id) {
+      await preparerCandidature(id, bouton);
+    }
   } catch (e) {
     if (!(e instanceof ConsoleInjoignable) && demande === offreEnAttente) offreEnAttente = null;
     message(e.message, true);
@@ -3553,7 +3504,7 @@ async function ouvrirOffreDemandee(id) {
 
 function reprendre() {
   const attendue = offreEnAttente;
-  return Promise.all([rafraichir(), attendue && ouvrirOffreDemandee(attendue.id)]);
+  return Promise.all([rafraichir(), attendue && ouvrirOffreDemandee(attendue.id, attendue.dossier)]);
 }
 
 // « Réessayer », dans le bandeau de la panne ou dans un écran resté vide. Éteint pendant l'essai.
@@ -4028,7 +3979,7 @@ synchroniserPush();
 // entrée morte, et son `popstate`, sur la même vue, ne la recharge pas. Sinon, « À faire » est la
 // première entrée, à l'adresse `/`. La notification de plusieurs offres ouvre `/?filtre=nouveau` :
 // la file, qu'elle annonce. Celle d'une seule ouvre `/?offre=<id>` : sa fiche, sur « À faire », que
-// le retour referme. Un ancien lien d'entrée ouvre « Toutes les offres », posée au-dessus d'« À faire »
+// le retour referme ; celle d'une lettre, `/?dossier=<id>`, son dossier. Un ancien lien d'entrée ouvre « Toutes les offres », posée au-dessus d'« À faire »
 // (décision 3 du plan du lot 3) : `?filtre=<statut>`, que le serveur traduit en état
 // (`data-etat-demande`, le JS ne traduit aucun statut), ou `?atout=`.
 //
@@ -4046,12 +3997,13 @@ if (entreeChargee && entreeChargee.vue) {
   const etatDemande = document.body.dataset.etatDemande || '';
   const demande = new URLSearchParams(location.search);
   const atoutDemande = demande.get('atout') || '';
-  const offreDemandee = Number(demande.get('offre'));
+  const dossierDemande = Number(demande.get('dossier'));
+  const offreDemandee = dossierDemande || Number(demande.get('offre'));
   history.replaceState({ vue: 'a-faire', precedente: null, profondeur: 0 }, '', '/');
   if (etatDemande) $('#f-etat').value = etatDemande;
   atoutFiltre = atoutDemande;
   afficherVue(etatDemande || atoutDemande ? 'offres' : 'a-faire');
   if (Number.isInteger(offreDemandee) && offreDemandee > 0) {
-    ouvrirOffreDemandee(offreDemandee);
+    ouvrirOffreDemandee(offreDemandee, Boolean(dossierDemande));
   }
 }
