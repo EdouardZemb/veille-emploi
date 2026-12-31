@@ -20,14 +20,20 @@ import re
 from collections import Counter
 from collections.abc import Mapping
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
-from . import accord, db, dossier, etats, lettre, preparation, rendu
+from . import accord, db, destinataire, dossier, etats, lettre, preparation, rendu
 
 log = logging.getLogger(__name__)
 
 ETIQUETTE = "redigee"
+ETIQUETTE_DESTINATAIRE = "destinataire"
+SANS_PLACE = (
+    "La lettre n'a pas de place que la console reconnaisse pour ce destinataire : écris-le toi-même, "
+    "avec « Modifier »."
+)
 
 
 class LettreAbsente(LookupError):
@@ -74,21 +80,108 @@ MARQUEURS = {
 
 
 def poser_destinataire(offre_id: int, paragraphes: list[str],
-                       anciens: list[Mapping[str, str]]) -> dict[str, Any]:
+                       anciens: list[Mapping[str, str]], saisie: str | None = None) -> dict[str, Any]:
     """Les paragraphes de l'éditeur, avec le destinataire enregistré à la place des marqueurs et de
     ceux d'avant : celui de la lettre, et celui qu'une retouche pas enregistrée porte peut-être
-    déjà. N'écrit rien : un nom peut se lire ailleurs dans la lettre, donc il relit, puis
-    enregistre. `remplacements` dit chaque passage changé, avec les mots qui l'entourent."""
+    déjà. N'écrit pas la lettre : un nom peut se lire ailleurs dans la lettre, donc il relit, puis
+    enregistre. `saisie`, le nom tapé en tête de la lettre, s'enregistre d'abord dans l'offre.
+    `remplacements` dit chaque passage changé, avec les mots qui l'entourent."""
     offre = db.lire_offre(offre_id)
     if offre is None:
         raise preparation.OffreInconnue
     _repertoire(offre)
-    valeurs = {marqueur: (offre.get(champ) or "").strip() for champ, marqueur in MARQUEURS.items()}
-    anciennes = {(marqueur, (ancien.get(champ) or "").strip())
-                 for ancien in anciens for champ, marqueur in MARQUEURS.items()}
+    if saisie is not None:
+        _noter_le_destinataire(offre_id, saisie)
+        offre = db.lire_offre(offre_id)
+    valeurs, anciennes = _valeurs(offre), _anciennes(anciens)
     remplacements: list[dict[str, str]] = []
     poses = [_poser(p, valeurs, anciennes, remplacements) for p in paragraphes]
-    return {"paragraphes": poses, "remplacements": remplacements}
+    adresses = [b for b, _ in destinataire.mettre(
+        [(p, "\n\n") for p in poses], valeurs, str(offre.get("employeur") or ""),
+        dossier._langue_du_gabarit("\n\n".join(poses)) == "en")]
+    for geste, i, j, k, m in SequenceMatcher(None, poses, adresses, autojunk=False).get_opcodes():
+        if geste != "equal":
+            remplacements.append({"avant": "\n\n".join(poses[i:j]), "apres": "\n\n".join(adresses[k:m])})
+    return {"paragraphes": adresses, "remplacements": remplacements}
+
+
+def _valeurs(offre: Mapping[str, Any]) -> dict[str, str]:
+    return {marqueur: (offre.get(champ) or "").strip() for champ, marqueur in MARQUEURS.items()}
+
+
+def _anciennes(anciens: list[Mapping[str, str]]) -> set[tuple[str, str]]:
+    return {(marqueur, (ancien.get(champ) or "").strip())
+            for ancien in anciens for champ, marqueur in MARQUEURS.items()}
+
+
+def _noter_le_destinataire(offre_id: int, saisie: str) -> None:
+    """Enregistre le nom saisi d'une ligne, sa civilité à part, dans la langue de la lettre."""
+    offre = db.lire_offre(offre_id)
+    if offre is None:
+        raise preparation.OffreInconnue
+    texte = (_repertoire(offre) / lettre.NOM_LETTRE).read_text(encoding="utf-8")
+    civilite, nom = destinataire.lire_saisie(saisie, dossier._langue_du_gabarit(texte) == "en")
+    db.maj_champs(offre_id, contact_civilite=civilite, contact_nom=nom)
+
+
+def adresser(offre_id: int, saisie: str | None) -> preparation.Etape:
+    """Met ce destinataire dans la lettre, ou l'en retire si la saisie est vide, et refait le PDF.
+    None y met celui qui est enregistré, tel que le détail de l'offre l'a laissé.
+    Rien d'autre ne bouge : ni les retouches, ni le corps écrit par Claude. La lettre d'avant reste
+    dans l'historique."""
+    avant = db.lire_offre(offre_id)
+    if avant is None:
+        raise preparation.OffreInconnue
+    if etats.etat_de(avant) not in preparation.ETATS_PREPARABLES:
+        raise preparation.EtatIncompatible
+    base = _repertoire(avant)
+    if saisie is not None:
+        _noter_le_destinataire(offre_id, saisie)
+    offre = db.lire_offre(offre_id)
+    valeurs = _valeurs(offre)
+    anciennes = _anciennes([dossier.lire_note_destinataire(base) or {}, avant])
+    squelette = dossier.avertissement_squelette(base)
+    retouchee = lettre.est_retouchee(base)
+    en_place = (base / lettre.NOM_LETTRE).read_text(encoding="utf-8")
+    texte = _adresser(en_place, valeurs, anciennes, offre, notes_comprises=retouchee)
+    if texte != en_place:
+        if retouchee:
+            _remplacer(base, texte)
+        else:
+            lettre.historiser_si_inconnue(base, preparation.ETIQUETTE_ASSEMBLEE)
+            (base / lettre.NOM_PDF_A_REFAIRE).touch()
+            (base / lettre.NOM_LETTRE).write_text(texte, encoding="utf-8")
+            # Sa provenance décrivait la lettre remplacée.
+            (base / lettre.NOM_META).unlink(missing_ok=True)
+            lettre.historiser(base, ETIQUETTE_DESTINATAIRE)
+        proposition = base / lettre.NOM_PROPOSITION
+        if proposition.is_file():
+            # Le brouillon qui attend à côté s'adresse à la même personne.
+            proposition.write_text(
+                _adresser(proposition.read_text(encoding="utf-8"), valeurs, anciennes, offre),
+                encoding="utf-8")
+        db.journaliser(offre_id, "destinataire_change", "")
+    dossier.ecrire_note_destinataire(base, offre, squelette=squelette)
+    rendu_pdf = dossier.regenerer_pdf(base)
+    if not rendu_pdf["ok"]:
+        log.warning("offre %s : destinataire changé, PDF non refait : %s", offre_id, rendu_pdf["message"])
+    pret = preparation.dossier_pret(offre)
+    montre = "\n\n".join(rendu.blocs_rendus(texte, notes_comprises=retouchee))
+    sans_place = any(valeurs[c] and valeurs[c] not in montre for c in ("contact", "adresse_entreprise"))
+    return preparation.Etape(
+        "pret", url=offre["url"] or offre["url_canonique"] or "", dossier=pret,
+        avertissements=[*([SANS_PLACE] if sans_place else []), *pret["avertissements"]],
+    )
+
+
+def _adresser(texte: str, valeurs: dict[str, str], anciennes: set[tuple[str, str]],
+              offre: Mapping[str, Any], notes_comprises: bool = False) -> str:
+    blocs = lettre.decouper(texte)
+    n = len(blocs) if notes_comprises else destinataire.avant_les_notes(blocs)
+    poses = [(_poser(b, valeurs, anciennes, []), s) for b, s in blocs[:n]]
+    return lettre.recoller([*destinataire.mettre(
+        poses, valeurs, str(offre.get("employeur") or ""),
+        dossier._langue_du_gabarit(texte) == "en"), *blocs[n:]])
 
 
 # « Madame, Monsieur » s'adresse à qui l'on ne connaît pas : aucun des deux n'y est le destinataire.
@@ -163,6 +256,7 @@ LIBELLES = {
     preparation.ETIQUETTE_ASSEMBLEE: "générée",
     preparation.ETIQUETTE_REGENERATION: "avant une régénération",
     ETIQUETTE: "retouchée",
+    ETIQUETTE_DESTINATAIRE: "destinataire changé",
     "affinee": "affinée",
     "brouillon-claude": "écrite par Claude",
     "avant-redaction": "avant la rédaction par Claude",

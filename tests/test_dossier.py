@@ -607,7 +607,7 @@ def test_le_squelette_du_depot_est_signale_comme_tel(tmp_path, monkeypatch):
     assert choisie.parent != dossier.CHEMIN_KIT
     assert "squelette" in alerte and "en français" in alerte
     # Lu au téléphone : quoi faire, sans nom de fichier.
-    assert "« Modifier la lettre »" in alerte
+    assert "« Modifier »" in alerte
     assert ".md" not in alerte
 
 
