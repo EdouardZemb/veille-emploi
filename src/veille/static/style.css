@@ -248,6 +248,7 @@ details.plus-tard > .liste{margin-top:6px}
 .etape{overflow-wrap:anywhere}
 .etape:focus{outline:none}
 .etape details.repli{border-block:1px solid var(--trait);margin-block:10px}
+.etape #zone-redaction details.repli{border-bottom:0;margin-bottom:0}
 .etape details.repli > summary{min-height:44px;padding-block:11px;cursor:pointer;color:var(--doux);font-weight:600}
 .lettre-lue{line-height:1.55;padding-bottom:10px}
 .lettre-lue p{margin:0 0 .9em}
