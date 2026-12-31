@@ -145,7 +145,8 @@ def test_regenerer_une_lettre_retouchee_le_dit(telephone, dossier_invente, monke
     _bouton(telephone, "Enregistrer").click()
     fenetre = telephone.locator("#fenetre")
     expect(fenetre.locator("h2")).to_have_text(ECRAN_DU_DOSSIER)
-    if pdf == "rendu":
+    # Le job « navigateur » de la CI n'a pas WeasyPrint : « rendu » n'y a pas de zip non plus.
+    if fenetre.locator("#autres-actions").count():
         fenetre.locator("#autres-actions summary").click()
     fenetre.locator("#btn-regenerer, #btn-regenerer-pret").click()
     expect(fenetre).to_contain_text("régénérer la refait sans tes retouches")
