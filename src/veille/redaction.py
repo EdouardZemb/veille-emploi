@@ -209,9 +209,9 @@ les atouts, sans excuse. Une exigence secondaire se tait, et va dans `manques`.
 accents.
 - Elle se lit comme un mail soigné, écrit par quelqu'un dont c'est la langue. Les idées \
 s'enchaînent d'une phrase à l'autre ; des phrases courtes posées côte à côte font une fiche.
-- Le CV donne les faits, pas les tournures. Une formule de CV (« exécutable sans connaissance \
-préalable du domaine ») se redit comme on l'expliquerait à quelqu'un : « il fallait bien connaître \
-le métier pour s'en servir ». Le jargon ne sert que si l'annonce l'emploie.
+- Le CV donne les faits, pas les tournures. Une formule de CV (« mise en œuvre d'un \
+contrôle automatisé des inventaires ») se redit comme on l'expliquerait à quelqu'un, sans changer \
+de sens : « j'ai automatisé le contrôle des inventaires ». Le jargon ne sert que si l'annonce l'emploie.
 - La lettre n'explique pas au recruteur son métier : ni maxime, ni définition, ni leçon (« La \
 validation repose sur… »).
 - Aucune motivation inventée : si rien ne dit pourquoi la personne veut ce poste, la lettre montre \
